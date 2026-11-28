@@ -12996,3 +12996,7 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .qt-combo-parts li > span { min-width: 0; overflow-wrap: anywhere; }
 .qt-combo-color { flex: 0 0 auto; min-height: 30px; max-width: 150px; padding: 2px 6px; border: 1px solid #d6cdc2; border-radius: 8px; background: #fff; color: var(--text-primary); font: inherit; font-size: 0.78rem; font-weight: 700; }
 @media (pointer: coarse) { .qt-combo-color { min-height: 38px; } }
+
+/* Historial: línea de combo en la edición (no se cambia por otro producto) */
+.edit-combo-row { display: flex; flex-direction: column; gap: 2px; padding: 6px 2px; }
+.edit-combo-row small { color: var(--text-muted, #6b7280); line-height: 1.35; }

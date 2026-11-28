@@ -866,6 +866,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
       .map((row) => {
         const sku = String(row.sku || '').toUpperCase();
         const product = availableProducts.find((item) => item.sku === sku);
+        const rowIsCombo = Boolean(row.isCombo) || isComboSku(sku);
         const qty = Number.parseInt(row.qty, 10);
         const safeQty = Number.isInteger(qty) && qty > 0 ? qty : 1;
         const fallbackUnit = Number(
@@ -882,8 +883,9 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
           qty: safeQty,
           unitPrice,
           lineTotal: unitPrice * safeQty,
-          isCombo: false,
-          comboItems: []
+          // Los combos conservan sus componentes (y colores elegidos) al editar.
+          isCombo: rowIsCombo,
+          comboItems: rowIsCombo && Array.isArray(row.comboItems) ? row.comboItems : []
         };
       });
 
@@ -1954,16 +1956,31 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                       {(Array.isArray(editingQuote.line_items) ? editingQuote.line_items : []).map((row, index) => (
                         <tr key={`${row.sku || 'sku'}-${index}`}>
                           <td data-label="Producto">
-                            <select
-                              value={row.sku || ''}
-                              onChange={(e) => updateEditRowSku(index, e.target.value)}
-                            >
-                              {productCatalog.map((item) => (
-                                <option key={item.sku} value={item.sku}>
-                                  {item.name}
-                                </option>
-                              ))}
-                            </select>
+                            {row.isCombo ? (
+                              <div className="edit-combo-row">
+                                <strong>{row.displayName || row.sku}</strong>
+                                {Array.isArray(row.comboItems) && row.comboItems.length > 0 && (
+                                  <small>
+                                    {row.comboItems.map((comboItem) => {
+                                      const comboSku = String(comboItem?.sku || '').toUpperCase();
+                                      const comboProduct = availableProducts.find((item) => String(item.sku || '').toUpperCase() === comboSku);
+                                      return `${comboItem?.quantity || 1} × ${comboProduct?.name || comboSku}`;
+                                    }).join(' · ')}
+                                  </small>
+                                )}
+                              </div>
+                            ) : (
+                              <select
+                                value={row.sku || ''}
+                                onChange={(e) => updateEditRowSku(index, e.target.value)}
+                              >
+                                {productCatalog.map((item) => (
+                                  <option key={item.sku} value={item.sku}>
+                                    {item.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </td>
                           <td data-label="Cantidad">
                             <input
