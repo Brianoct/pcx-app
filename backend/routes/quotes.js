@@ -2,7 +2,7 @@ const express = require('express');
 const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
 const { getPedidosAccessScope } = require('../lib/inventory');
-const { FINALIZED_QUOTE_STATUSES, QUOTE_PAYMENT_ALLOWED_STATUSES, QUOTE_PAYMENT_METHODS, QUOTE_SAVE_IDEMPOTENCY_TTL_MS, QUOTE_STATUSES, deductStockForQuote, effectiveGiftItems, getQuoteSaveIdempotencyCacheKey, giftItemsFingerprint, lineItemsFingerprint, normalizeDeliveryFields, normalizeGiftItems, normalizeQuotePaymentMethod, parseAndNormalizeQuoteRows, pruneQuoteSaveIdempotencyCache, quoteSaveIdempotencyCache, resolveGiftItemsForQuote, resolveGiftSelectionForQuote } = require('../lib/quotes');
+const { FINALIZED_QUOTE_STATUSES, QUOTE_PAYMENT_ALLOWED_STATUSES, QUOTE_PAYMENT_METHODS, QUOTE_SAVE_IDEMPOTENCY_TTL_MS, QUOTE_STATUSES, deductStockForQuote, effectiveGiftItems, getQuoteSaveIdempotencyCacheKey, giftItemsFingerprint, lineItemsFingerprint, normalizeDeliveryFields, normalizeGiftItems, normalizeQuotePaymentMethod, parseAndNormalizeQuoteRows, pruneQuoteSaveIdempotencyCache, quoteSaveIdempotencyCache, resolveComboComponents, resolveGiftItemsForQuote, resolveGiftSelectionForQuote } = require('../lib/quotes');
 const { ROLE_KEYS, canAccessPanel, normalizeRole, normalizeText, sanitizePanelAccess } = require('../lib/rbac');
 const { findCustomerOwnerByPhone, markCustomerWonByPhone, upsertCustomerFromQuote } = require('../lib/customers');
 const { applySegmentationFromQuote, parseQuoteSegmentation } = require('../lib/segmentacion');
@@ -588,10 +588,6 @@ router.get('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
     }
 
     const rawLineItems = Array.isArray(quote.line_items) ? quote.line_items : [];
-    const parseComboIdFromSku = (skuValue = '') => {
-      const match = String(skuValue || '').trim().toUpperCase().match(/^COMBO_(\d+)$/);
-      return match ? Number.parseInt(match[1], 10) : null;
-    };
     const formatRowLabel = (row) => {
       const rawLabel = String(row?.displayName || row?.skuDisplay || row?.sku || 'Producto desconocido').trim() || 'Producto desconocido';
       const comboMatch = String(row?.sku || '').trim().toUpperCase().match(/^COMBO_(\d+)$/);
@@ -614,50 +610,11 @@ router.get('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
     };
 
     const resolveComboItems = async (row) => {
-      const comboId = parseComboIdFromSku(row?.sku);
-      if (Number.isInteger(comboId) && comboId > 0) {
-        const comboItemsRes = await pool.query(
-          `SELECT ci.sku, ci.quantity, p.name
-           FROM combo_items ci
-           LEFT JOIN products p ON UPPER(p.sku) = UPPER(ci.sku)
-           WHERE ci.combo_id = $1
-           ORDER BY ci.sku ASC`,
-          [comboId]
-        );
-        const normalizedFromDb = (comboItemsRes.rows || [])
-          .map((comboItem) => ({
-            sku: String(comboItem?.sku || '').trim().toUpperCase(),
-            quantity: Number.parseInt(comboItem?.quantity, 10),
-            name: String(comboItem?.name || '').trim()
-          }))
-          .filter((comboItem) => comboItem.sku && Number.isInteger(comboItem.quantity) && comboItem.quantity > 0);
-        if (normalizedFromDb.length > 0) {
-          return normalizedFromDb;
-        }
-      }
-
-      const inlineItems = Array.isArray(row?.comboItems) ? row.comboItems : [];
-      const normalizedInline = inlineItems
-        .map((comboItem) => ({
-          sku: String(comboItem?.sku || '').trim().toUpperCase(),
-          quantity: Number.parseInt(comboItem?.quantity, 10),
-          name: String(comboItem?.name || comboItem?.displayName || '').trim()
-        }))
-        .filter((comboItem) => comboItem.sku && Number.isInteger(comboItem.quantity) && comboItem.quantity > 0);
-      if (normalizedInline.length === 0) {
-        return [];
-      }
-      const missingNameSkus = normalizedInline
-        .filter((comboItem) => !comboItem.name)
-        .map((comboItem) => comboItem.sku);
-      if (missingNameSkus.length === 0) {
-        return normalizedInline;
-      }
+      const components = await resolveComboComponents(pool, row);
+      if (components.length === 0) return [];
       const namesRes = await pool.query(
-        `SELECT sku, name
-         FROM products
-         WHERE UPPER(sku) = ANY($1::text[])`,
-        [missingNameSkus]
+        'SELECT sku, name FROM products WHERE UPPER(sku) = ANY($1::text[])',
+        [components.map((component) => component.sku)]
       );
       const namesBySku = new Map(
         (namesRes.rows || []).map((productRow) => [
@@ -665,9 +622,9 @@ router.get('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
           String(productRow?.name || '').trim()
         ])
       );
-      return normalizedInline.map((comboItem) => ({
-        ...comboItem,
-        name: comboItem.name || namesBySku.get(comboItem.sku) || comboItem.sku
+      return components.map((component) => ({
+        ...component,
+        name: namesBySku.get(component.sku) || component.sku
       }));
     };
 
@@ -1094,6 +1051,16 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
     const oldStatus = String(currentQuote.status || 'Cotizado');
     const oldStore = currentQuote.store_location;
     const oldLineItems = Array.isArray(currentQuote.line_items) ? currentQuote.line_items : [];
+    // Un combo editado sin componentes (p. ej. desde una pantalla antigua)
+    // conserva los que ya tenía guardados, incluidos los colores elegidos.
+    lineItemsWithDisplay = lineItemsWithDisplay.map((row) => {
+      if (!row.isCombo || row.comboItems.length > 0) return row;
+      const previous = oldLineItems.find((oldRow) => (
+        String(oldRow?.sku || '').trim().toUpperCase() === row.sku
+        && Array.isArray(oldRow?.comboItems) && oldRow.comboItems.length > 0
+      ));
+      return previous ? { ...row, comboItems: previous.comboItems } : row;
+    });
     const wasFinalized = FINALIZED_QUOTE_STATUSES.includes(oldStatus);
     const willBeFinalized = FINALIZED_QUOTE_STATUSES.includes(normalizedStatus);
     const oldStoreKey = normalizeText(oldStore);
@@ -1398,39 +1365,7 @@ async function restockStockForQuote(client, storeLocation, lineItems, giftSelect
 
   if (!warehouseField) throw new Error('Almacén no válido');
 
-  const parseComboIdFromSku = (skuValue = '') => {
-    const match = String(skuValue || '').trim().toUpperCase().match(/^COMBO_(\d+)$/);
-    return match ? Number.parseInt(match[1], 10) : null;
-  };
-
-  const resolveComboItems = async (row) => {
-    const comboId = parseComboIdFromSku(row?.sku);
-    if (Number.isInteger(comboId) && comboId > 0) {
-      const comboItemsRes = await client.query(
-        `SELECT sku, quantity
-         FROM combo_items
-         WHERE combo_id = $1`,
-        [comboId]
-      );
-      const normalizedFromDb = (comboItemsRes.rows || [])
-        .map((comboItem) => ({
-          sku: String(comboItem?.sku || '').trim().toUpperCase(),
-          quantity: Number.parseInt(comboItem?.quantity, 10)
-        }))
-        .filter((comboItem) => comboItem.sku && Number.isInteger(comboItem.quantity) && comboItem.quantity > 0);
-      if (normalizedFromDb.length > 0) {
-        return normalizedFromDb;
-      }
-    }
-
-    const inlineItems = Array.isArray(row?.comboItems) ? row.comboItems : [];
-    return inlineItems
-      .map((comboItem) => ({
-        sku: String(comboItem?.sku || '').trim().toUpperCase(),
-        quantity: Number.parseInt(comboItem?.quantity, 10)
-      }))
-      .filter((comboItem) => comboItem.sku && Number.isInteger(comboItem.quantity) && comboItem.quantity > 0);
-  };
+  const resolveComboItems = (row) => resolveComboComponents(client, row);
 
   for (const row of lineItems || []) {
     const rowQty = Number.parseInt(row?.qty, 10);

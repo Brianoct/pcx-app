@@ -101,7 +101,10 @@ const parseAndNormalizeQuoteRows = (rows) => {
       };
     });
 
-    if (isCombo && normalizedComboItems.length === 0) {
+    // Un combo del catálogo (COMBO_n) puede llegar sin componentes: el
+    // servidor los toma de la configuración del combo al guardar.
+    const isCatalogCombo = /^COMBO_\d+$/.test(sku);
+    if (isCombo && normalizedComboItems.length === 0 && !isCatalogCombo) {
       throw createHttpError(400, `Línea ${index + 1}: el combo no tiene productos`);
     }
 
@@ -309,6 +312,42 @@ const lineItemsFingerprint = (lineItems = []) => {
 };
 
 // ─── Helper: Deduct stock for a quote ───────────────────────────────────────
+// Componentes reales de una línea de combo. Para un combo del catálogo
+// (COMBO_n) parte de su configuración y respeta los colores elegidos al
+// cotizar, siempre que sean variantes válidas. Lo usan el descuento de stock,
+// la devolución de stock y la lista de embalaje: los tres deben coincidir.
+const resolveComboComponents = async (db, row, { strict = false } = {}) => {
+  const normalize = (items) => (Array.isArray(items) ? items : [])
+    .map((comboItem) => ({
+      sku: String(comboItem?.sku || '').trim().toUpperCase(),
+      quantity: Number.parseInt(comboItem?.quantity, 10)
+    }))
+    .filter((comboItem) => comboItem.sku && Number.isInteger(comboItem.quantity) && comboItem.quantity > 0);
+
+  const chosen = normalize(row?.comboItems);
+  const match = String(row?.sku || '').trim().toUpperCase().match(/^COMBO_(\d+)$/);
+  const comboId = match ? Number.parseInt(match[1], 10) : null;
+  if (!Number.isInteger(comboId) || comboId <= 0) return chosen;
+
+  const comboItemsRes = await db.query(
+    'SELECT sku, quantity FROM combo_items WHERE combo_id = $1 ORDER BY sku ASC',
+    [comboId]
+  );
+  const configured = normalize(comboItemsRes.rows);
+  if (configured.length === 0) {
+    if (strict) throw new Error(`Combo COMBO_${comboId} no tiene productos configurados`);
+    return chosen;
+  }
+  if (chosen.length === 0) return configured;
+  const skus = [...new Set([...configured, ...chosen].map((item) => item.sku))];
+  const productsRes = await db.query(
+    'SELECT UPPER(sku) AS sku, name, product_type, attributes FROM products WHERE UPPER(sku) = ANY($1::text[])',
+    [skus]
+  );
+  const productBySku = new Map(productsRes.rows.map((product) => [product.sku, product]));
+  return applyComboColorChoices(configured, chosen, productBySku);
+};
+
 async function deductStockForQuote(client, quoteId, storeLocation, lineItems, giftSelection = null) {
   const warehouseField = {
     'Cochabamba': 'stock_cochabamba',
@@ -318,50 +357,7 @@ async function deductStockForQuote(client, quoteId, storeLocation, lineItems, gi
 
   if (!warehouseField) throw new Error('Almacén no válido');
 
-  const parseComboIdFromSku = (skuValue = '') => {
-    const match = String(skuValue || '').trim().toUpperCase().match(/^COMBO_(\d+)$/);
-    return match ? Number.parseInt(match[1], 10) : null;
-  };
-
-  const resolveComboItems = async (row) => {
-    const comboId = parseComboIdFromSku(row?.sku);
-    if (Number.isInteger(comboId) && comboId > 0) {
-      const comboItemsRes = await client.query(
-        `SELECT sku, quantity
-         FROM combo_items
-         WHERE combo_id = $1`,
-        [comboId]
-      );
-      const normalizedFromDb = (comboItemsRes.rows || [])
-        .map((comboItem) => ({
-          sku: String(comboItem?.sku || '').trim().toUpperCase(),
-          quantity: Number.parseInt(comboItem?.quantity, 10)
-        }))
-        .filter((comboItem) => comboItem.sku && Number.isInteger(comboItem.quantity) && comboItem.quantity > 0);
-      if (normalizedFromDb.length > 0) {
-        // Colores elegidos al cotizar: vale lo que viene en la línea solo si
-        // es el mismo combo con variantes de color (se valida aquí).
-        const chosen = Array.isArray(row?.comboItems) ? row.comboItems : [];
-        if (chosen.length === 0) return normalizedFromDb;
-        const skus = [...new Set([...normalizedFromDb, ...chosen].map((item) => String(item?.sku || '').trim().toUpperCase()).filter(Boolean))];
-        const productsRes = await client.query(
-          'SELECT UPPER(sku) AS sku, name, product_type, attributes FROM products WHERE UPPER(sku) = ANY($1::text[])',
-          [skus]
-        );
-        const productBySku = new Map(productsRes.rows.map((product) => [product.sku, product]));
-        return applyComboColorChoices(normalizedFromDb, chosen, productBySku);
-      }
-      throw new Error(`Combo COMBO_${comboId} no tiene productos configurados`);
-    }
-
-    const inlineItems = Array.isArray(row?.comboItems) ? row.comboItems : [];
-    return inlineItems
-      .map((comboItem) => ({
-        sku: String(comboItem?.sku || '').trim().toUpperCase(),
-        quantity: Number.parseInt(comboItem?.quantity, 10)
-      }))
-      .filter((comboItem) => comboItem.sku && Number.isInteger(comboItem.quantity) && comboItem.quantity > 0);
-  };
+  const resolveComboItems = (row) => resolveComboComponents(client, row, { strict: true });
 
   for (const row of lineItems || []) {
     const rowQty = Number.parseInt(row?.qty, 10);
@@ -443,6 +439,7 @@ module.exports = {
   normalizeDeliveryFields,
   normalizeGiftItems,
   normalizeGiftSelection,
+  resolveComboComponents,
   resolveGiftItemsForQuote,
   normalizeQuotePaymentMethod,
   parseAndNormalizeQuoteRows,
