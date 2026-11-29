@@ -1,11 +1,41 @@
 import jsPDF from 'jspdf';
 import logoAsset from './assets/logo.png';
+import { getPdfCampaign } from './cyberMonday';
 
 const BRAND_RED = [225, 29, 72];
 const TEXT_DARK = [15, 23, 42];
 const TEXT_MUTED = [100, 116, 139];
 const BORDER_SOFT = [226, 232, 240];
 const BG_SOFT = [248, 250, 252];
+
+// Temas de campaña. Cada uno define el fondo oscuro, el color de acento y los
+// textos. El PDF normal no usa nada de esto.
+const PDF_THEMES = {
+  bf: {
+    dark: [17, 17, 17],
+    accent: [250, 204, 21],
+    onAccent: [17, 17, 17],
+    soft: [254, 249, 195],
+    softText: [113, 63, 18],
+    words: ['BLACK', 'FRIDAY'],
+    tagline: '15% de descuento en todos los productos',
+    until: 'HASTA EL DOMINGO 29',
+    footer: 'Precio Black Friday válido hasta el domingo 29 de noviembre  ·  Gracias por confiar en PCX',
+    saving: 'con Black Friday'
+  },
+  cm: {
+    dark: [11, 18, 48],
+    accent: [34, 211, 238],
+    onAccent: [11, 18, 48],
+    soft: [224, 242, 254],
+    softText: [12, 74, 110],
+    words: ['CYBER', 'MONDAY'],
+    tagline: 'Precios especiales en tableros y accesorios',
+    until: 'HASTA EL MIÉRCOLES 2',
+    footer: 'Precio Cyber Monday válido hasta el miércoles 2 de diciembre  ·  Gracias por confiar en PCX',
+    saving: 'con Cyber Monday'
+  }
+};
 
 // The raw logo is RGBA; jsPDF composites its alpha unpredictably (black
 // boxes / red smears) and the old fixed 34×14 box squashed it. Pre-render it
@@ -80,8 +110,13 @@ export function generateModernQuotePdf({
   total = 0,
   deliveryFee = null,
   promos = [],
-  autoSave = true
+  autoSave = true,
+  // undefined: se decide por la fecha. null: sin tema. 'bf' | 'cm': forzado.
+  campaign,
+  themeVariant = 'banner'
 }) {
+  const theme = PDF_THEMES[campaign === undefined ? getPdfCampaign() : campaign] || null;
+  const barColor = theme ? theme.dark : BRAND_RED;
   const doc = new jsPDF();
 
   const pageW = 210;
@@ -91,8 +126,70 @@ export function generateModernQuotePdf({
   const tableW = right - left;
 
   const drawTopBar = () => {
-    doc.setFillColor(...BRAND_RED);
+    doc.setFillColor(...barColor);
     doc.rect(0, 0, pageW, 3, 'F');
+    if (theme) {
+      doc.setFillColor(...theme.accent);
+      doc.rect(0, 3, pageW, 0.9, 'F');
+    }
+  };
+
+  // Franja de campaña bajo el encabezado. Devuelve cuánto baja el resto.
+  const drawCampaign = (y) => {
+    if (!theme) return 0;
+    const [wordA, wordB] = theme.words;
+    if (themeVariant === 'franja') {
+      const h = 8;
+      doc.setFillColor(...theme.dark);
+      doc.roundedRect(left, y, tableW, h, 1.6, 1.6, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(255, 255, 255);
+      doc.text(wordA, left + 4, y + 5.4);
+      const wA = doc.getTextWidth(`${wordA} `);
+      doc.setTextColor(...theme.accent);
+      doc.text(wordB, left + 4 + wA, y + 5.4);
+      const wB = doc.getTextWidth(`${wordB}  `);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(255, 255, 255);
+      doc.text(theme.tagline, left + 4 + wA + wB + 2, y + 5.4);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(...theme.accent);
+      doc.text(theme.until, right - 4, y + 5.3, { align: 'right' });
+      return h + 4;
+    }
+    const h = 24;
+    doc.setFillColor(...theme.dark);
+    doc.roundedRect(left, y, tableW, h, 2.4, 2.4, 'F');
+    // Barras inclinadas de acento a la derecha, como una cinta de oferta.
+    doc.setFillColor(...theme.accent);
+    for (let i = 0; i < 4; i += 1) {
+      const x = right - 76 + i * 5.2;
+      doc.triangle(x, y + h, x + 3, y + h, x + 9, y, 'F');
+      doc.triangle(x, y + h, x + 9, y, x + 6, y, 'F');
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(27);
+    doc.setTextColor(255, 255, 255);
+    doc.text(wordA, left + 7, y + 12.5);
+    const wA = doc.getTextWidth(`${wordA} `);
+    doc.setTextColor(...theme.accent);
+    doc.text(wordB, left + 7 + wA, y + 12.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(229, 231, 235);
+    doc.text(theme.tagline, left + 7, y + 19.5);
+    // Sello de vigencia.
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    const pillW = doc.getTextWidth(theme.until) + 8;
+    doc.setFillColor(...theme.accent);
+    doc.roundedRect(right - 5 - pillW, y + 8.2, pillW, 7.6, 1.8, 1.8, 'F');
+    doc.setTextColor(...theme.onAccent);
+    doc.text(theme.until, right - 5 - pillW / 2, y + 13.2, { align: 'center' });
+    return h + 4;
   };
 
   const drawTableHeader = (y, continuation = false) => {
@@ -106,7 +203,7 @@ export function generateModernQuotePdf({
     doc.text('Cant.', 128, y + 6, { align: 'center' });
     doc.text('P. Unit.', 160, y + 6, { align: 'right' });
     doc.text('Subtotal', right - 3, y + 6, { align: 'right' });
-    doc.setFillColor(...BRAND_RED);
+    doc.setFillColor(...(theme ? theme.accent : BRAND_RED));
     doc.rect(left, y + 9, tableW, 0.8, 'F');
     return y + 9.8;
   };
@@ -144,8 +241,10 @@ export function generateModernQuotePdf({
     `Fecha: ${dateText || '—'}`
   ];
 
+  const campaignOffset = drawCampaign(28.5);
+
   let chipX = left;
-  let chipY = 33;
+  let chipY = 33 + campaignOffset;
   metaChips.forEach((chip) => {
     const chipW = doc.getTextWidth(chip) + 8;
     if (chipX + chipW > right) {
@@ -173,8 +272,8 @@ export function generateModernQuotePdf({
   doc.setDrawColor(...BORDER_SOFT);
   doc.roundedRect(left, cursorY, tableW, 24, 2, 2, 'FD');
 
-  // Red accent on the client card's left edge.
-  doc.setFillColor(...BRAND_RED);
+  // Accent on the client card's left edge.
+  doc.setFillColor(...(theme ? theme.dark : BRAND_RED));
   doc.roundedRect(left, cursorY, 1.6, 24, 0.8, 0.8, 'F');
 
   doc.setFont('helvetica', 'bold');
@@ -297,7 +396,11 @@ export function generateModernQuotePdf({
       ? [{ label: 'Envío local', value: `${toMoney(deliveryFee)} Bs` }]
       : [])
   ];
-  const summaryH = 10 + summaryLines.length * 7 + 13;
+  // En campaña, si hay descuento, se destaca lo que el cliente ahorra.
+  const savedBs = (Number(discountPercent || 0) > 0 ? discountValue : 0)
+    + (accessoryDiscount ? Number(accessoryDiscount.amount || 0) : 0);
+  const showSaving = Boolean(theme) && savedBs > 0;
+  const summaryH = 10 + summaryLines.length * 7 + 13 + (showSaving ? 6 : 0);
 
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(...BORDER_SOFT);
@@ -315,14 +418,24 @@ export function generateModernQuotePdf({
   });
 
   // TOTAL band in brand red — the number the customer looks for.
-  doc.setFillColor(...BRAND_RED);
+  doc.setFillColor(...barColor);
   doc.roundedRect(summaryX + 2.5, summaryY - 2.5, summaryW - 5, 10, 1.8, 1.8, 'F');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11.5);
   doc.setTextColor(255, 255, 255);
   doc.text('TOTAL', summaryX + 6, summaryY + 4);
+  if (theme) doc.setTextColor(...theme.accent);
   doc.text(`${toMoney(total)} Bs`, right - 6, summaryY + 4, { align: 'right' });
   summaryY += 10;
+  if (showSaving) {
+    doc.setFillColor(...theme.soft);
+    doc.roundedRect(summaryX + 2.5, summaryY - 1, summaryW - 5, 7, 1.6, 1.6, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...theme.softText);
+    doc.text(`Ahorras ${toMoney(savedBs)} Bs ${theme.saving}`, summaryX + summaryW / 2, summaryY + 3.7, { align: 'center' });
+    summaryY += 9;
+  }
 
   // Promos del toolchest (snapshot del servidor): impresas a la izquierda del
   // resumen, con el corte visto por el cliente. Sin emojis: helvetica no los trae.
@@ -443,8 +556,8 @@ export function generateModernQuotePdf({
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...TEXT_MUTED);
-  doc.text('Cotización válida por 7 días  ·  Gracias por confiar en PCX', pageW / 2, footerY, { align: 'center' });
-  doc.setFillColor(...BRAND_RED);
+  doc.text(theme ? theme.footer : 'Cotización válida por 7 días  ·  Gracias por confiar en PCX', pageW / 2, footerY, { align: 'center' });
+  doc.setFillColor(...barColor);
   doc.rect(0, pageH - 3, pageW, 3, 'F');
 
   if (autoSave) {

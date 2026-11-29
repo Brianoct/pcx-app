@@ -54,4 +54,12 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
   return { ...CYBER_MONDAY, key: 'cm', name: 'Cyber Monday', endsLabel: 'hasta el miércoles 2 de diciembre', phase, live: phase === 'live', teaser };
 };
 
+// Tema de los PDF de cotización: Black Friday hasta el domingo 29 a medianoche
+// y Cyber Monday desde ahí hasta que termina la oferta. Fuera de fechas, nada.
+export const getPdfCampaign = (now = Date.now()) => {
+  if (now >= BLACK_FRIDAY.startsAt && now < BLACK_FRIDAY.endsAt) return 'bf';
+  if (now >= CYBER_MONDAY.startsAt && now < CYBER_MONDAY.endsAt) return 'cm';
+  return null;
+};
+
 export const applyPercent = (amount, percent) => Math.round(Number(amount || 0) * (100 - percent)) / 100;

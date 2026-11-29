@@ -48,3 +48,17 @@ describe('applyPercent', () => {
     expect(applyPercent(105, 20)).toBe(84);
   });
 });
+
+describe('tema del PDF de cotización', () => {
+  it('Black Friday hasta el domingo 29 a medianoche de Bolivia', async () => {
+    const { getPdfCampaign } = await import('./cyberMonday');
+    expect(getPdfCampaign(Date.parse('2026-11-29T23:59:00-04:00'))).toBe('bf');
+    expect(getPdfCampaign(Date.parse('2026-11-30T00:00:00-04:00'))).toBe('cm');
+  });
+  it('Cyber Monday hasta el miércoles 2 a medianoche, luego sin tema', async () => {
+    const { getPdfCampaign } = await import('./cyberMonday');
+    expect(getPdfCampaign(Date.parse('2026-12-02T23:59:00-04:00'))).toBe('cm');
+    expect(getPdfCampaign(Date.parse('2026-12-03T00:00:00-04:00'))).toBe(null);
+    expect(getPdfCampaign(Date.parse('2026-11-25T12:00:00-04:00'))).toBe(null);
+  });
+});
