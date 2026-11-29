@@ -20,7 +20,6 @@ const PDF_THEMES = {
     words: ['BLACK', 'FRIDAY'],
     tagline: '15% de descuento en todos los productos',
     until: 'HASTA EL DOMINGO 29',
-    footer: 'Precio Black Friday válido hasta el domingo 29 de noviembre  ·  Gracias por confiar en PCX',
     saving: 'con Black Friday'
   },
   cm: {
@@ -32,7 +31,6 @@ const PDF_THEMES = {
     words: ['CYBER', 'MONDAY'],
     tagline: 'Precios especiales en tableros y accesorios',
     until: 'HASTA EL MIÉRCOLES 2',
-    footer: 'Precio Cyber Monday válido hasta el miércoles 2 de diciembre  ·  Gracias por confiar en PCX',
     saving: 'con Cyber Monday'
   }
 };
@@ -556,7 +554,7 @@ export function generateModernQuotePdf({
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(...TEXT_MUTED);
-  doc.text(theme ? theme.footer : 'Cotización válida por 7 días  ·  Gracias por confiar en PCX', pageW / 2, footerY, { align: 'center' });
+  doc.text('Cotización válida por 7 días  ·  Gracias por confiar en PCX', pageW / 2, footerY, { align: 'center' });
   doc.setFillColor(...barColor);
   doc.rect(0, pageH - 3, pageW, 3, 'F');
 
