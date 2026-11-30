@@ -68,12 +68,14 @@ router.get('/api/site/products', async (req, res) => {
         sku: row.sku,
         name: row.name,
         price: Number(row.sf || 0),
+        // Con factura: si no hay precio propio, vale el de sin factura.
+        price_cf: Number(row.cf || 0) > 0 ? Number(row.cf) : Number(row.sf || 0),
         image_url: normalizeCatalogImageUrl(req, row.image_url || '', row.sku),
         product_type: normalizeType(row.product_type) || (row.sku.startsWith('T') ? 'tablero' : 'accesorio'),
         product_line: normalizeLine(row.product_line)
       }));
     const combosRes = await pool.query(
-      `SELECT c.id, c.name, c.sf_price, c.image_url, c.product_line,
+      `SELECT c.id, c.name, c.sf_price, c.cf_price, c.image_url, c.product_line,
               COALESCE(json_agg(json_build_object('sku', ci.sku, 'quantity', ci.quantity)) FILTER (WHERE ci.sku IS NOT NULL), '[]') AS items
        FROM combos c
        LEFT JOIN combo_items ci ON ci.combo_id = c.id
@@ -86,6 +88,7 @@ router.get('/api/site/products', async (req, res) => {
         sku: `COMBO_${combo.id}`,
         name: `${combo.name} (Combo)`,
         price: Number(combo.sf_price || 0),
+        price_cf: Number(combo.cf_price || 0) > 0 ? Number(combo.cf_price) : Number(combo.sf_price || 0),
         image_url: combo.image_url || null,
         product_type: 'combo',
         product_line: normalizeLine(combo.product_line),
