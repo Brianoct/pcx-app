@@ -29,14 +29,21 @@ const LINES = [
     detail: 'Orden para escritorio, cocina, entrada, manualidades y lavandería.'
   }
 ];
+// El cliente dice si necesita factura antes de ver productos: cambia el
+// precio, y Ventas lo recibe escrito en el pedido.
+const INVOICE_OPTIONS = [
+  { key: 'sf', label: 'Sin factura', detail: 'El precio más bajo.' },
+  { key: 'cf', label: 'Con factura', detail: 'A tu nombre o al de tu empresa.' }
+];
 const lineOf = (item) => String(item?.product_line || '');
 // Lo que no tiene línea asignada se ofrece en las dos.
 const inLine = (item, key) => !lineOf(item) || lineOf(item) === key;
 
 // `percent` > 0: el pedido lo armó el cliente solo durante Cyber Monday. El
 // mensaje lo dice para que Ventas aplique ese descuento al cotizar.
-const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Monday' }) => {
+const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Monday', invoice = '' }) => {
   const parts = [String(intro || 'Hola PCX, quiero hacer este pedido:').trim(), ''];
+  if (invoice) parts.splice(1, 0, invoice === 'cf' ? 'Pedido CON factura' : 'Pedido SIN factura');
   // Con productos de las dos líneas, el mensaje los separa para que Ventas
   // revise la compatibilidad antes de cotizar.
   const groups = LINES
@@ -68,14 +75,16 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
   const [qtyBySku, setQtyBySku] = useState({});
   const [sent, setSent] = useState(false);
   const [activeLine, setActiveLine] = useState('acero');
+  // '' hasta que el cliente elige: los productos se muestran después.
+  const [invoice, setInvoice] = useState('');
 
   useEffect(() => {
     let alive = true;
     apiRequest('/api/site/products')
       .then((data) => {
         if (!alive) return;
-        const products = (data?.products || []).map((p) => ({ ...p, sf: p.price, cf: p.price, displayName: p.name }));
-        const combos = section.show_combos === false ? [] : (data?.combos || []).map((c) => ({ ...c, sf: c.price, cf: c.price, displayName: c.name, isCombo: true }));
+        const products = (data?.products || []).map((p) => ({ ...p, sf: p.price, cf: p.price_cf ?? p.price, displayName: p.name }));
+        const combos = section.show_combos === false ? [] : (data?.combos || []).map((c) => ({ ...c, sf: c.price, cf: c.price_cf ?? c.price, displayName: c.name, isCombo: true }));
         setItems([...products, ...combos]);
       })
       .catch((err) => { if (alive) setError(err.message || 'No se pudieron cargar los productos'); });
@@ -88,9 +97,9 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
     if (!items) return [];
     return rows.map(({ sku, qty }) => {
       const item = items.find((it) => String(it.sku).toUpperCase() === sku);
-      return item ? { sku, qty, name: item.name, price: Number(item.price || 0), line: lineOf(item) } : null;
+      return item ? { sku, qty, name: item.name, price: Number((invoice === 'cf' ? item.cf : item.sf) || 0), line: lineOf(item) } : null;
     }).filter(Boolean);
-  }, [rows, items]);
+  }, [rows, items, invoice]);
 
   // El selector de línea solo aparece si de verdad hay productos de las dos.
   const availableLines = useMemo(
@@ -127,7 +136,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
 
   const number = String(whatsapp?.number || '').replace(/\D/g, '');
   const percent = campaign?.live ? Number(campaign.selfPercent || 0) : 0;
-  const message = buildOrderMessage({ intro: section.message_intro, lines, total, percent, promo: campaign?.name });
+  const message = buildOrderMessage({ intro: section.message_intro, lines, total, percent, promo: campaign?.name, invoice });
   const waUrl = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
 
   return (
@@ -145,6 +154,30 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
 
       {error && <p className="lp-quote-error">{error}</p>}
       {!items && !error && <p className="lp-quote-loading">Cargando productos…</p>}
+      {items && (
+        <div className={`lp-invoice ${invoice ? 'is-chosen' : ''}`}>
+          <div className="lp-invoice-text">
+            <h3>{invoice ? 'Tu pedido es' : 'Primero: ¿necesitas factura?'}</h3>
+            <p>{invoice ? 'Puedes cambiarlo cuando quieras. Los precios se actualizan solos.' : 'El precio cambia según tu respuesta. Elige para ver los productos con el precio correcto.'}</p>
+          </div>
+          <div className="lp-invoice-options" role="radiogroup" aria-label="¿Necesitas factura?">
+            {INVOICE_OPTIONS.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                role="radio"
+                aria-checked={invoice === option.key}
+                className={`lp-invoice-option ${invoice === option.key ? 'is-selected' : ''}`}
+                onClick={() => { setInvoice(option.key); setSent(false); }}
+              >
+                <strong>{option.label}</strong>
+                <span>{option.detail}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {items && hasLines && (
         <div className="lp-lines" role="tablist" aria-label="Línea de productos">
           {availableLines.map((def) => {
@@ -173,7 +206,11 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
         </div>
       )}
 
-      {items && (
+      {items && !invoice && (
+        <p className="lp-invoice-wait" id="cotizar-linea">Elige arriba si necesitas factura y verás aquí los productos con su precio.</p>
+      )}
+
+      {items && invoice && (
         <div className="lp-quote-picker" id="cotizar-linea">
           {currentLine && (
             <div className={`lp-line-head lp-line-head--${currentLine.key}`}>
@@ -186,18 +223,24 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
               </button>
             </div>
           )}
+          <p className="lp-invoice-prices">Precios {invoice === 'cf' ? 'con factura' : 'sin factura'}.</p>
           <QuoteCatalogPicker
             key={currentLine?.key || 'todo'}
             items={visibleItems}
             rows={rows}
-            ventaType="sf"
+            ventaType={invoice}
             onSetQty={setQty}
             showLineFilter={!hasLines}
           />
         </div>
       )}
 
-      {section.note && <p className="lp-note lp-quote-note">{section.note}</p>}
+      {/* La nota del editor habla de precios "sin factura": sigue la elección. */}
+      {section.note && invoice && (
+        <p className="lp-note lp-quote-note">
+          {invoice === 'cf' ? String(section.note).replace(/sin factura/gi, 'con factura') : section.note}
+        </p>
+      )}
 
       <div className={`lp-quote-bar ${lines.length > 0 ? 'is-active' : ''}`}>
         <div className="lp-quote-summary">
@@ -213,6 +256,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
               ) : (
                 <strong>{units} {units === 1 ? 'unidad' : 'unidades'} · {formatBs(total)}</strong>
               )}
+              <span className="lp-quote-invoice">{invoice === 'cf' ? 'Con factura' : 'Sin factura'}</span>
               {isMixed && (
                 <span className="lp-quote-mixed">
                   Tu pedido tiene Acero y Armonía. Los accesorios de una línea no siempre sirven en los tableros de la otra.

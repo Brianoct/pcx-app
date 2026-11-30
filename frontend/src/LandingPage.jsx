@@ -151,7 +151,7 @@ const INFO_ITEMS = [
   { q: '¿Hacen envíos?', a: 'A toda Bolivia. La mayoría llega al día siguiente. El envío lo paga el cliente y suele costar entre 40 y 60 Bs.' },
   { q: '¿Puedo recoger o pedir entrega en mi ciudad?', a: 'En Cochabamba y Santa Cruz puedes recoger tu pedido o pedir entrega dentro de la ciudad, que cuesta entre 30 y 65 Bs.' },
   { q: '¿Cómo pago?', a: 'Con QR o en efectivo. El pago se hace antes del envío.' },
-  { q: '¿Dan factura?', a: 'Sí, si la pides. Los precios de la página son sin factura; con factura el precio cambia y te lo confirmamos al cotizar.' },
+  { q: '¿Dan factura?', a: 'Sí. Al armar tu pedido eliges primero si la necesitas y ves el precio que corresponde, con o sin factura.' },
   { q: '¿Y si algo llega dañado?', a: 'Te enviamos la pieza nueva.' }
 ];
 

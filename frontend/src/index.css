@@ -13059,3 +13059,30 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 }
 @media (prefers-reduced-motion: reduce) { .lp-line { transition: none; } }
 .lp-quote-lines button { min-height: 0; min-width: 0; flex: none; }
+
+/* Inicio público: con o sin factura se decide antes de ver productos. */
+.lp-invoice { max-width: 1200px; margin: 0 auto 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 18px 22px; border-radius: 18px; background: #fff; border: 2px solid var(--lp-red); box-shadow: 0 10px 28px rgba(225, 29, 46, 0.1); }
+.lp-invoice.is-chosen { border: 1px solid var(--lp-line); box-shadow: none; padding: 12px 18px; }
+.lp-invoice-text { flex: 1 1 280px; min-width: 0; }
+.lp-invoice-text h3 { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; }
+.lp-invoice.is-chosen .lp-invoice-text h3 { font-size: 1rem; }
+.lp-invoice-text p { color: var(--lp-muted); font-size: 0.92rem; line-height: 1.45; margin-top: 2px; }
+.lp-invoice-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; flex: 1 1 340px; max-width: 480px; }
+.lp-invoice-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; font: inherit; cursor: pointer; padding: 12px 16px; min-height: 60px; border-radius: 12px; background: var(--lp-paper); border: 2px solid var(--lp-line); color: var(--lp-ink); transition: border-color 0.15s ease, background 0.15s ease; }
+.lp-invoice-option:hover { border-color: var(--lp-ink); }
+.lp-invoice-option strong { font-size: 1rem; font-weight: 800; }
+.lp-invoice-option span { font-size: 0.8rem; color: var(--lp-muted); line-height: 1.3; }
+.lp-invoice-option.is-selected { background: var(--lp-charcoal); border-color: var(--lp-charcoal); color: #fff; }
+.lp-invoice-option.is-selected span { color: rgba(255, 255, 255, 0.72); }
+.lp-invoice-option:focus-visible { outline: 3px solid var(--lp-red); outline-offset: 2px; }
+.lp-invoice.is-chosen .lp-invoice-option { min-height: 44px; padding: 8px 14px; }
+.lp-invoice.is-chosen .lp-invoice-option span { display: none; }
+.lp-invoice-wait { max-width: 1200px; margin: 0 auto 18px; padding: 34px 20px; text-align: center; color: var(--lp-muted); border: 2px dashed var(--lp-line); border-radius: 18px; }
+.lp-invoice-prices { font-size: 0.86rem; font-weight: 700; color: var(--lp-muted); margin-bottom: 10px; }
+.lp-quote-invoice { align-self: flex-start; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); }
+@media (max-width: 720px) {
+  .lp-invoice { padding: 14px; }
+  .lp-invoice-options { max-width: none; }
+  .lp-invoice-option { padding: 10px 12px; }
+}
+@media (max-width: 720px) { .lp-invoice.is-chosen .lp-invoice-text p { display: none; } }
