@@ -29,7 +29,8 @@ const LINE_FILTERS = [
  * Visual product picker for the quoting page. Reads quantities from the same
  * quote rows used by the list view, so both views always agree.
  */
-export default function QuoteCatalogPicker({ items, rows, ventaType, onSetQty }) {
+// `showLineFilter={false}`: quien llama ya eligió la línea y pasa solo sus productos.
+export default function QuoteCatalogPicker({ items, rows, ventaType, onSetQty, showLineFilter = true }) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('todos');
   const [lineFilter, setLineFilter] = useState('todas');
@@ -103,6 +104,7 @@ export default function QuoteCatalogPicker({ items, rows, ventaType, onSetQty })
             </button>
           ))}
         </div>
+        {showLineFilter && (
         <div className="quote-catalog-filters is-lines">
           <span className="quote-catalog-filter-label">Línea</span>
           {LINE_FILTERS.map((filter) => (
@@ -116,6 +118,7 @@ export default function QuoteCatalogPicker({ items, rows, ventaType, onSetQty })
             </button>
           ))}
         </div>
+        )}
       </div>
 
       {visibleItems.length === 0 && (

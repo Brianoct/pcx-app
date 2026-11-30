@@ -9,12 +9,48 @@ import { applyPercent } from './cyberMonday';
 
 const formatBs = (value) => `Bs ${Number(value || 0).toLocaleString('es-BO', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
+// Las dos líneas se compran por separado: sus accesorios no siempre son
+// compatibles entre sí. Acero es la principal y la que se muestra primero.
+const LINES = [
+  {
+    key: 'acero',
+    name: 'PCX Acero',
+    short: 'Acero',
+    tag: 'Línea principal',
+    audience: 'Para talleres, fábricas y garajes',
+    detail: 'Tableros y accesorios de trabajo pesado para herramientas.'
+  },
+  {
+    key: 'armonia',
+    name: 'PCX Armonía',
+    short: 'Armonía',
+    tag: 'Hogar',
+    audience: 'Para hogar y oficina',
+    detail: 'Orden para escritorio, cocina, entrada, manualidades y lavandería.'
+  }
+];
+const lineOf = (item) => String(item?.product_line || '');
+// Lo que no tiene línea asignada se ofrece en las dos.
+const inLine = (item, key) => !lineOf(item) || lineOf(item) === key;
+
 // `percent` > 0: el pedido lo armó el cliente solo durante Cyber Monday. El
 // mensaje lo dice para que Ventas aplique ese descuento al cotizar.
 const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Monday' }) => {
   const parts = [String(intro || 'Hola PCX, quiero hacer este pedido:').trim(), ''];
-  for (const line of lines) {
-    parts.push(`• ${line.qty} × ${line.name} — ${formatBs(line.qty * line.price)}`);
+  // Con productos de las dos líneas, el mensaje los separa para que Ventas
+  // revise la compatibilidad antes de cotizar.
+  const groups = LINES
+    .map((def) => ({ def, items: lines.filter((line) => line.line === def.key) }))
+    .filter((group) => group.items.length > 0);
+  const loose = lines.filter((line) => !line.line);
+  const pushLine = (line) => parts.push(`• ${line.qty} × ${line.name} — ${formatBs(line.qty * line.price)}`);
+  if (groups.length === 1 && loose.length === 0) parts.splice(1, 0, `Línea ${groups[0].def.name}`);
+  if (groups.length > 1) {
+    groups.forEach((group) => { parts.push(`${group.def.name}:`); group.items.forEach(pushLine); parts.push(''); });
+    loose.forEach(pushLine);
+    if (loose.length === 0) parts.pop();
+  } else {
+    lines.forEach(pushLine);
   }
   if (percent > 0) {
     parts.push('', `Subtotal: ${formatBs(total)}`);
@@ -31,6 +67,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
   const [error, setError] = useState('');
   const [qtyBySku, setQtyBySku] = useState({});
   const [sent, setSent] = useState(false);
+  const [activeLine, setActiveLine] = useState('acero');
 
   useEffect(() => {
     let alive = true;
@@ -51,9 +88,34 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
     if (!items) return [];
     return rows.map(({ sku, qty }) => {
       const item = items.find((it) => String(it.sku).toUpperCase() === sku);
-      return item ? { sku, qty, name: item.name, price: Number(item.price || 0) } : null;
+      return item ? { sku, qty, name: item.name, price: Number(item.price || 0), line: lineOf(item) } : null;
     }).filter(Boolean);
   }, [rows, items]);
+
+  // El selector de línea solo aparece si de verdad hay productos de las dos.
+  const availableLines = useMemo(
+    () => LINES.filter((def) => (items || []).some((item) => lineOf(item) === def.key)),
+    [items]
+  );
+  const hasLines = availableLines.length > 1;
+  const currentLine = hasLines
+    ? (availableLines.find((def) => def.key === activeLine) || availableLines[0])
+    : null;
+  const otherLine = hasLines ? availableLines.find((def) => def.key !== currentLine.key) : null;
+  const visibleItems = useMemo(
+    () => (items && currentLine ? items.filter((item) => inLine(item, currentLine.key)) : items),
+    [items, currentLine]
+  );
+  const unitsByLine = useMemo(() => {
+    const map = {};
+    lines.forEach((line) => { if (line.line) map[line.line] = (map[line.line] || 0) + line.qty; });
+    return map;
+  }, [lines]);
+  const isMixed = Object.keys(unitsByLine).length > 1;
+  const pickLine = (key) => {
+    setActiveLine(key);
+    document.getElementById('cotizar-linea')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
 
   const total = lines.reduce((sum, line) => sum + line.qty * line.price, 0);
   const units = lines.reduce((sum, line) => sum + line.qty, 0);
@@ -83,9 +145,55 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
 
       {error && <p className="lp-quote-error">{error}</p>}
       {!items && !error && <p className="lp-quote-loading">Cargando productos…</p>}
+      {items && hasLines && (
+        <div className="lp-lines" role="tablist" aria-label="Línea de productos">
+          {availableLines.map((def) => {
+            const selected = def.key === currentLine.key;
+            const inCart = unitsByLine[def.key] || 0;
+            return (
+              <button
+                key={def.key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                className={`lp-line lp-line--${def.key} ${selected ? 'is-selected' : ''}`}
+                onClick={() => pickLine(def.key)}
+              >
+                <span className="lp-line-tag">{def.tag}</span>
+                <span className="lp-line-name">{def.name}</span>
+                <span className="lp-line-audience">{def.audience}</span>
+                <span className="lp-line-detail">{def.detail}</span>
+                <span className="lp-line-state">
+                  {selected ? 'Viendo esta línea' : `Ver ${def.short}`}
+                  {inCart > 0 && <em>{inCart} en tu pedido</em>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {items && (
-        <div className="lp-quote-picker">
-          <QuoteCatalogPicker items={items} rows={rows} ventaType="sf" onSetQty={setQty} />
+        <div className="lp-quote-picker" id="cotizar-linea">
+          {currentLine && (
+            <div className={`lp-line-head lp-line-head--${currentLine.key}`}>
+              <div>
+                <h3>{currentLine.name} <span>{currentLine.audience.replace(/^Para /, '· ')}</span></h3>
+                <p>Todo lo que ves aquí combina entre sí: tableros y accesorios de la misma línea.</p>
+              </div>
+              <button type="button" className="lp-line-swap" onClick={() => pickLine(otherLine.key)}>
+                ¿Buscas algo {otherLine.audience.toLowerCase()}? Ver {otherLine.short}
+              </button>
+            </div>
+          )}
+          <QuoteCatalogPicker
+            key={currentLine?.key || 'todo'}
+            items={visibleItems}
+            rows={rows}
+            ventaType="sf"
+            onSetQty={setQty}
+            showLineFilter={!hasLines}
+          />
         </div>
       )}
 
@@ -105,9 +213,15 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
               ) : (
                 <strong>{units} {units === 1 ? 'unidad' : 'unidades'} · {formatBs(total)}</strong>
               )}
+              {isMixed && (
+                <span className="lp-quote-mixed">
+                  Tu pedido tiene Acero y Armonía. Los accesorios de una línea no siempre sirven en los tableros de la otra.
+                </span>
+              )}
               <ul className="lp-quote-lines">
                 {lines.map((line) => (
                   <li key={line.sku}>
+                    {isMixed && line.line && <b className={`lp-quote-line-tag is-${line.line}`}>{LINES.find((def) => def.key === line.line)?.short}</b>}
                     <span>{line.qty} × {line.name}</span>
                     <button type="button" aria-label={`Quitar ${line.name}`} onClick={() => setQty(line.sku, 0)}>×</button>
                   </li>
