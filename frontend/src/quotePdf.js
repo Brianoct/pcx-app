@@ -30,7 +30,7 @@ const PDF_THEMES = {
     softText: [12, 74, 110],
     words: ['CYBER', 'MONDAY'],
     tagline: 'Precios especiales en tableros y accesorios',
-    until: 'HASTA EL MIÉRCOLES 2',
+    until: 'HASTA EL JUEVES 3',
     saving: 'con Cyber Monday'
   }
 };

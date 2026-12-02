@@ -1,7 +1,7 @@
 // Cyber Monday 2026 en el inicio público.
 //   · Pedido armado por el cliente, sin asesor: 20 % de descuento.
 //   · Pedido con ayuda de un asesor por WhatsApp: 15 %.
-// Vale del lunes 30 de noviembre al miércoles 2 de diciembre, hora de Bolivia
+// Vale del lunes 30 de noviembre al jueves 3 de diciembre, hora de Bolivia
 // (UTC−4). Fuera de esas fechas la página sigue ofreciendo las dos formas de
 // comprar, sin descuento. El descuento lo aplica Ventas al cotizar: el mensaje
 // de WhatsApp dice cuál corresponde.
@@ -9,10 +9,10 @@ export const CYBER_MONDAY = {
   // La franja de anuncio aparece sola el domingo 29, un día antes.
   teaserAt: Date.parse('2026-11-29T04:00:00Z'),
   startsAt: Date.parse('2026-11-30T04:00:00Z'),
-  endsAt: Date.parse('2026-12-03T04:00:00Z'),
+  endsAt: Date.parse('2026-12-04T04:00:00Z'),
   selfPercent: 20,
   assistedPercent: 15,
-  datesLabel: 'del lunes 30 de noviembre al miércoles 2 de diciembre'
+  datesLabel: 'del lunes 30 de noviembre al jueves 3 de diciembre'
 };
 
 // Black Friday 2026: 15 % en todos los productos, con o sin asesor, del jueves
@@ -51,7 +51,7 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
   const phase = cyberPhase(now, override);
   // Antes del domingo no se anuncia nada (salvo al revisar con ?cyber=before).
   const teaser = phase === 'before' && (override === 'before' || now >= CYBER_MONDAY.teaserAt);
-  return { ...CYBER_MONDAY, key: 'cm', name: 'Cyber Monday', endsLabel: 'hasta el miércoles 2 de diciembre', phase, live: phase === 'live', teaser };
+  return { ...CYBER_MONDAY, key: 'cm', name: 'Cyber Monday', endsLabel: 'hasta el jueves 3 de diciembre', phase, live: phase === 'live', teaser };
 };
 
 // Tema de los PDF de cotización: Black Friday hasta el domingo 29 a medianoche
