@@ -8,9 +8,9 @@ describe('cyberPhase', () => {
     expect(cyberPhase(at('2026-11-30T03:59:59Z'), '')).toBe('before');
     expect(cyberPhase(at('2026-11-30T04:00:00Z'), '')).toBe('live');
   });
-  it('vale todo el miércoles 2 y termina a medianoche', () => {
-    expect(cyberPhase(at('2026-12-03T03:59:59Z'), '')).toBe('live');
-    expect(cyberPhase(at('2026-12-03T04:00:00Z'), '')).toBe('after');
+  it('vale todo el jueves 3 y termina a medianoche', () => {
+    expect(cyberPhase(at('2026-12-04T03:59:59Z'), '')).toBe('live');
+    expect(cyberPhase(at('2026-12-04T04:00:00Z'), '')).toBe('after');
   });
   it('se puede forzar para revisar la página', () => {
     expect(cyberPhase(at('2026-11-25T12:00:00Z'), 'live')).toBe('live');
@@ -55,10 +55,10 @@ describe('tema del PDF de cotización', () => {
     expect(getPdfCampaign(Date.parse('2026-11-29T23:59:00-04:00'))).toBe('bf');
     expect(getPdfCampaign(Date.parse('2026-11-30T00:00:00-04:00'))).toBe('cm');
   });
-  it('Cyber Monday hasta el miércoles 2 a medianoche, luego sin tema', async () => {
+  it('Cyber Monday hasta el jueves 3 a medianoche, luego sin tema', async () => {
     const { getPdfCampaign } = await import('./cyberMonday');
-    expect(getPdfCampaign(Date.parse('2026-12-02T23:59:00-04:00'))).toBe('cm');
-    expect(getPdfCampaign(Date.parse('2026-12-03T00:00:00-04:00'))).toBe(null);
+    expect(getPdfCampaign(Date.parse('2026-12-03T23:59:00-04:00'))).toBe('cm');
+    expect(getPdfCampaign(Date.parse('2026-12-04T00:00:00-04:00'))).toBe(null);
     expect(getPdfCampaign(Date.parse('2026-11-25T12:00:00-04:00'))).toBe(null);
   });
 });
