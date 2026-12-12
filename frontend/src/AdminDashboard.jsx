@@ -6,6 +6,7 @@ import BoliviaSalesMap from './BoliviaSalesMap';
 import MorningBrief from './MorningBrief';
 import RentabilidadCard from './RentabilidadCard';
 import LineStatsCard from './LineStatsCard';
+import CampaignStatsCard from './CampaignStatsCard';
 import SegmentacionCard from './SegmentacionCard';
 
 const getNiceAxisMax = (value) => {
@@ -738,7 +739,10 @@ function AdminDashboard({ token }) {
       </div>
 
       {(cardGroup === 'todos' || cardGroup === 'ventas') && (
-        <SegmentacionCard token={token} month={selectedMonth} year={selectedYear} />
+        <>
+          <CampaignStatsCard token={token} />
+          <SegmentacionCard token={token} month={selectedMonth} year={selectedYear} />
+        </>
       )}
 
       {(cardGroup === 'todos' || cardGroup === 'productos') && (

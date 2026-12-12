@@ -13086,3 +13086,13 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
   .lp-invoice-option { padding: 10px 12px; }
 }
 @media (max-width: 720px) { .lp-invoice.is-chosen .lp-invoice-text p { display: none; } }
+
+/* Estadísticas: resultado de Black Friday y Cyber Monday */
+.cs-tile--bf { border-top: 4px solid #111; }
+.cs-tile--cm { border-top: 4px solid #0e7490; }
+.cs-tile--antes { background: transparent; border-style: dashed; }
+.cs-revenue { font-size: 1.05rem; font-weight: 700; color: #0b0b0b; }
+.cs-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.cs-seller td { color: #52514e; }
+.cs-seller:first-of-type td, .ls-table tr:not(.cs-seller) + .cs-seller td { border-top: 2px solid #e1e0d9; }
+.cs-note { font-size: 0.8rem; }
