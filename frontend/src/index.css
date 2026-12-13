@@ -13244,3 +13244,9 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 @media (prefers-reduced-motion: reduce) { .lp .lp-use { transition: none; } }
 .lp .lp-use img { aspect-ratio: 2 / 1; max-height: 230px; }
 .lp .lp-flow-change { display: inline-block; text-align: left; line-height: 1.35; }
+
+/* Fotos de las líneas: son cuadradas, de un tablero sobre fondo blanco. Se
+   muestran enteras, sin recortar el tablero. */
+.lp .lp-use img, .lp .lp-fx-line img { aspect-ratio: 4 / 3; max-height: 340px; object-fit: contain; background: #fff; }
+.lp .lp-fx-line img { max-height: 320px; }
+@media (max-width: 720px) { .lp .lp-use img { aspect-ratio: 1; } }

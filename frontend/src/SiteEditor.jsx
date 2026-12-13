@@ -415,8 +415,8 @@ function HolidaysEditor({ content, set, token }) {
         </div>
       ))}
       <TextField label="Fecha límite para que llegue en Navidad" value={holidays.christmas_deadline} onChange={(v) => set(['holidays', 'christmas_deadline'], v)} placeholder="Ej.: sábado 19 de diciembre" hint="Se muestra como: Pide antes del …" />
-      <ImageField label="Foto PCX Acero" value={holidays.acero_image} onChange={(v) => set(['holidays', 'acero_image'], v)} token={token} hint="Horizontal, un taller con el tablero. También se usa al elegir dónde lo vas a usar." />
-      <ImageField label="Foto PCX Armonía" value={holidays.armonia_image} onChange={(v) => set(['holidays', 'armonia_image'], v)} token={token} hint="Horizontal, casa u oficina. También se usa al elegir dónde lo vas a usar." />
+      <ImageField label="Foto PCX Acero" value={holidays.acero_image} onChange={(v) => set(['holidays', 'acero_image'], v)} token={token} hint="Opcional: reemplaza la foto que ya trae el sitio. Cuadrada." />
+      <ImageField label="Foto PCX Armonía" value={holidays.armonia_image} onChange={(v) => set(['holidays', 'armonia_image'], v)} token={token} hint="Opcional: reemplaza la foto que ya trae el sitio. Cuadrada." />
     </>
   );
 }

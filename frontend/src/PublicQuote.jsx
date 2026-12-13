@@ -7,6 +7,7 @@ import { apiRequest } from './apiClient';
 import QuoteCatalogPicker from './QuoteCatalogPicker';
 import { applyPercent } from './cyberMonday';
 import { imageSrc } from './siteMedia';
+import { linePhoto } from './holidays';
 
 const formatBs = (value) => `Bs ${Number(value || 0).toLocaleString('es-BO', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
@@ -199,7 +200,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
                   <h3>¿Dónde lo vas a usar?</h3>
                   <div className="lp-uses" role="group" aria-label="¿Dónde lo vas a usar?">
                     {availableLines.map((def) => {
-                      const photo = imageSrc(linePhotos?.[`${def.key}_image`]);
+                      const photo = imageSrc(linePhoto({ holidays: linePhotos }, def.key));
                       return (
                         <button key={def.key} type="button" className={`lp-use lp-use--${def.key}`} onClick={() => pickLine(def.key)}>
                           {photo && <img src={photo} alt={def.photoAlt} loading="lazy" />}

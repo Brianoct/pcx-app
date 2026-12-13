@@ -2,7 +2,7 @@
 // promos y las dos líneas con su foto. Reemplaza a "Compra tu tablero como
 // prefieras" mientras dura la campaña (ver holidays.js).
 import { imageSrc } from './siteMedia';
-import { holidayPromo } from './holidays';
+import { holidayPromo, linePhoto } from './holidays';
 
 const FLAKES = [
   [4, 5, 0.5, 11, 0], [11, 3, 0.35, 15, 3], [19, 6, 0.45, 9, 6], [27, 4, 0.3, 13, 1],
@@ -161,7 +161,7 @@ export function HolidayTop({ holiday, content, preview, assistedUrl }) {
         </div>
         <div className="lp-fx-lines">
           {LINES.map((line) => {
-            const photo = imageSrc(content?.holidays?.[`${line.key}_image`]);
+            const photo = imageSrc(linePhoto(content, line.key));
             return (
               <article key={line.key} className="lp-fx-line">
                 {photo && <img src={photo} alt={line.alt} loading="lazy" />}
