@@ -62,3 +62,28 @@ describe('tema del PDF de cotización', () => {
     expect(getPdfCampaign(Date.parse('2026-11-25T12:00:00-04:00'))).toBe(null);
   });
 });
+
+describe('Navidad y Año Nuevo', () => {
+  it('semana activa por fecha, hora de Bolivia', async () => {
+    const { getHolidays } = await import('./holidays');
+    const at = (iso) => getHolidays(Date.parse(iso), { override: '' });
+    expect(at('2026-12-13T23:59:00-04:00')).toBe(null);
+    expect(at('2026-12-14T00:00:00-04:00').index).toBe(0);
+    expect(at('2026-12-20T23:59:00-04:00').index).toBe(0);
+    expect(at('2026-12-21T00:00:00-04:00').index).toBe(1);
+    expect(at('2026-12-31T12:00:00-04:00').index).toBe(2);
+    expect(at('2027-01-10T23:59:00-04:00').index).toBe(3);
+    expect(at('2027-01-11T00:00:00-04:00')).toBe(null);
+  });
+  it('los gráficos navideños se quedan hasta el 25', async () => {
+    const { getHolidays } = await import('./holidays');
+    expect(getHolidays(Date.parse('2026-12-25T23:00:00-04:00'), { override: '' }).christmas).toBe(true);
+    expect(getHolidays(Date.parse('2026-12-26T00:00:00-04:00'), { override: '' }).christmas).toBe(false);
+  });
+  it('el PDF usa el tema de fiestas en esas fechas', async () => {
+    const { getPdfCampaign } = await import('./cyberMonday');
+    expect(getPdfCampaign(Date.parse('2026-12-13T23:59:00-04:00'))).toBe(null);
+    expect(getPdfCampaign(Date.parse('2026-12-14T00:00:00-04:00'))).toBe('fiestas');
+    expect(getPdfCampaign(Date.parse('2027-01-11T00:00:00-04:00'))).toBe(null);
+  });
+});

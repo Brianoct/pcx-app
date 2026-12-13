@@ -120,8 +120,8 @@ export const DEFAULT_HOME = {
           {
             "city": "Santa Cruz",
             "kind": "Tienda",
-            "address": "Av. Prefecto Rivas y Lagunillas, Zona Alto San Pedro",
-            "maps": "https://maps.app.goo.gl/xtVC8d6JJ2qLwNPY9",
+            "address": "Calle Río Apere, Local N° 8, al lado de Western Union",
+            "maps": "https://www.google.com/maps/search/?api=1&query=-17.75471968219731,-63.16571521955436",
             "image": ""
           }
         ],
@@ -243,6 +243,29 @@ export const DEFAULT_HOME = {
   ],
   "footer": {
     "text": "PCX · Hecho en Bolivia · Cochabamba · Santa Cruz"
+  },
+  "holidays": {
+    "weeks": [
+      {
+        "title": "",
+        "detail": ""
+      },
+      {
+        "title": "",
+        "detail": ""
+      },
+      {
+        "title": "",
+        "detail": ""
+      },
+      {
+        "title": "",
+        "detail": ""
+      }
+    ],
+    "christmas_deadline": "",
+    "acero_image": "",
+    "armonia_image": ""
   },
   "catalogs": [
     {

@@ -1,3 +1,5 @@
+import { HOLIDAY_WEEKS, HOLIDAYS_END } from './holidays';
+
 // Cyber Monday 2026 en el inicio público.
 //   · Pedido armado por el cliente, sin asesor: 20 % de descuento.
 //   · Pedido con ayuda de un asesor por WhatsApp: 15 %.
@@ -55,10 +57,12 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
 };
 
 // Tema de los PDF de cotización: Black Friday hasta el domingo 29 a medianoche
-// y Cyber Monday desde ahí hasta que termina la oferta. Fuera de fechas, nada.
+// y Cyber Monday desde ahí hasta que termina la oferta. Del 14 de diciembre al
+// 10 de enero, Navidad y Año Nuevo. Fuera de fechas, nada.
 export const getPdfCampaign = (now = Date.now()) => {
   if (now >= BLACK_FRIDAY.startsAt && now < BLACK_FRIDAY.endsAt) return 'bf';
   if (now >= CYBER_MONDAY.startsAt && now < CYBER_MONDAY.endsAt) return 'cm';
+  if (now >= HOLIDAY_WEEKS[0].startsAt && now < HOLIDAYS_END) return 'fiestas';
   return null;
 };
 

@@ -64,7 +64,7 @@ const DEFAULT_HOME = {
         subtitle: 'Visítanos en nuestras tiendas:',
         items: [
           { city: 'Cochabamba', kind: 'Fábrica + Showroom', address: 'Av. Elías Meneses y Llaunquenquiri, Zona El Paso', maps: 'https://maps.app.goo.gl/HRVW4sFXYWUmFQea8', image: '' },
-          { city: 'Santa Cruz', kind: 'Tienda', address: 'Av. Prefecto Rivas y Lagunillas, Zona Alto San Pedro', maps: 'https://maps.app.goo.gl/xtVC8d6JJ2qLwNPY9', image: '' }
+          { city: 'Santa Cruz', kind: 'Tienda', address: 'Calle Río Apere, Local N° 8, al lado de Western Union', maps: 'https://www.google.com/maps/search/?api=1&query=-17.75471968219731,-63.16571521955436', image: '' }
         ],
         note_title: 'Envíos a nivel nacional',
         note: 'No tenemos tienda en La Paz, estamos en Cochabamba y Santa Cruz.'
@@ -138,6 +138,14 @@ const DEFAULT_HOME = {
     }
   ],
   footer: { text: 'PCX · Hecho en Bolivia · Cochabamba · Santa Cruz' },
+  // Navidad y Año Nuevo 2026: una promo por semana (ver frontend/src/holidays.js
+  // para las fechas). Marketing escribe cada promo y sube las dos fotos.
+  holidays: {
+    weeks: [{ title: '', detail: '' }, { title: '', detail: '' }, { title: '', detail: '' }, { title: '', detail: '' }],
+    christmas_deadline: '',
+    acero_image: '',
+    armonia_image: ''
+  },
   // Catálogos PDF de la página /catalogos. Marketing los reemplaza desde el
   // editor; los archivos suben a site_assets como las fotos.
   catalogs: [
@@ -205,8 +213,33 @@ const collectAssetKeys = (content) => {
 // Cuando el código suma una sección nueva (p. ej. el cotizador), el
 // contenido ya guardado no la tiene: se agrega con su valor inicial, después
 // de la última sección que la precede en el orden de fábrica.
+// La tienda de Santa Cruz se mudó (diciembre 2026). El contenido ya guardado
+// por el editor todavía trae la dirección anterior: se corrige al leerlo.
+const OLD_SCZ_ADDRESS = 'Av. Prefecto Rivas y Lagunillas, Zona Alto San Pedro';
+const NEW_SCZ_STORE = {
+  address: 'Calle Río Apere, Local N° 8, al lado de Western Union',
+  maps: 'https://www.google.com/maps/search/?api=1&query=-17.75471968219731,-63.16571521955436'
+};
+const fixMovedStores = (content) => {
+  const sections = content.sections.map((section) => {
+    const items = section?.stores?.items;
+    if (!Array.isArray(items) || !items.some((store) => store?.address === OLD_SCZ_ADDRESS)) return section;
+    return {
+      ...section,
+      stores: {
+        ...section.stores,
+        items: items.map((store) => (store?.address === OLD_SCZ_ADDRESS ? { ...store, ...NEW_SCZ_STORE } : store))
+      }
+    };
+  });
+  return { ...content, sections };
+};
+
 const ensureSections = (content) => {
   if (!content || !Array.isArray(content.sections)) return content;
+  content = fixMovedStores(content);
+  // Contenido guardado antes de la campaña de Navidad y Año Nuevo.
+  if (!content.holidays || typeof content.holidays !== 'object') content = { ...content, holidays: JSON.parse(JSON.stringify(DEFAULT_HOME.holidays)) };
   // Contenido guardado antes de que existieran los catálogos editables.
   if (!Array.isArray(content.catalogs)) content = { ...content, catalogs: JSON.parse(JSON.stringify(DEFAULT_HOME.catalogs)) };
   const present = new Set(content.sections.map((s) => s?.type));
