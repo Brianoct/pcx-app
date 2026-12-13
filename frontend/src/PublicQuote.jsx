@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from './apiClient';
 import QuoteCatalogPicker from './QuoteCatalogPicker';
 import { applyPercent } from './cyberMonday';
+import { imageSrc } from './siteMedia';
 
 const formatBs = (value) => `Bs ${Number(value || 0).toLocaleString('es-BO', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
@@ -18,7 +19,12 @@ const LINES = [
     short: 'Acero',
     tag: 'Línea principal',
     audience: 'Para talleres, fábricas y garajes',
-    detail: 'Tableros y accesorios de trabajo pesado para herramientas.'
+    detail: 'Tableros y accesorios de trabajo pesado para herramientas.',
+    // El cliente elige por dónde lo va a usar, no por el nombre de la línea.
+    use: 'En mi taller, fábrica o garaje',
+    useShort: 'Taller, fábrica o garaje',
+    useDetail: 'Para herramientas y trabajo pesado.',
+    photoAlt: 'Tablero PCX Acero en un taller'
   },
   {
     key: 'armonia',
@@ -26,7 +32,11 @@ const LINES = [
     short: 'Armonía',
     tag: 'Hogar',
     audience: 'Para hogar y oficina',
-    detail: 'Orden para escritorio, cocina, entrada, manualidades y lavandería.'
+    detail: 'Orden para escritorio, cocina, entrada, manualidades y lavandería.',
+    use: 'En mi casa u oficina',
+    useShort: 'Casa u oficina',
+    useDetail: 'Para escritorio, cocina, entrada y lavandería.',
+    photoAlt: 'Tablero PCX Armonía en casa'
   }
 ];
 // El cliente dice si necesita factura antes de ver productos: cambia el
@@ -74,7 +84,7 @@ const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Mo
 // El pedido se arma en tres pasos y cada pregunta se hace una sola vez:
 // 1 línea, 2 factura, 3 productos. `lineFromTop`: la línea ya se eligió
 // arriba en la página (inicio de fiestas), así que aquí no se repite.
-export default function PublicQuote({ section, whatsapp, preview = false, campaign = null, promoNote = '', lineFromTop = false }) {
+export default function PublicQuote({ section, whatsapp, preview = false, campaign = null, promoNote = '', lineFromTop = false, linePhotos = null }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
   const [qtyBySku, setQtyBySku] = useState({});
@@ -137,12 +147,9 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
   const pickLine = (key) => { setActiveLine(key); setLinePicked(true); };
   // Con una sola línea en catálogo no hay nada que elegir: son dos pasos.
   const lineDone = !hasLines || linePicked;
-  const steps = [
-    ...(hasLines ? [{ key: 'line', label: 'Línea', done: lineDone, value: lineDone ? currentLine.short : '' }] : []),
-    { key: 'invoice', label: 'Factura', done: Boolean(invoice), value: invoice === 'cf' ? 'Con factura' : invoice === 'sf' ? 'Sin factura' : '' },
-    { key: 'products', label: 'Productos', done: false, value: '' }
-  ];
-  const currentStep = steps.findIndex((step) => !step.done);
+  // Número de cada paso: sin elección de línea, la factura es el paso 1.
+  const stepNo = { line: 1, invoice: hasLines ? 2 : 1, products: hasLines ? 3 : 2 };
+  const unsureUrl = `https://wa.me/${String(whatsapp?.number || '').replace(/\D/g, '')}?text=${encodeURIComponent('Hola PCX, no sé qué tablero me conviene. ¿Me ayudan a elegir?')}`;
 
   const total = lines.reduce((sum, line) => sum + line.qty * line.price, 0);
   const units = lines.reduce((sum, line) => sum + line.qty, 0);
@@ -172,90 +179,102 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
 
       {error && <p className="lp-quote-error">{error}</p>}
       {!items && !error && <p className="lp-quote-loading">Cargando productos…</p>}
+      {/* Los pasos van numerados sobre cada pregunta, uno debajo del otro. Un
+          paso respondido se reduce a una línea con su respuesta. */}
       {items && (
-        <ol className="lp-steps" aria-label="Pasos para armar tu pedido">
-          {steps.map((step, i) => (
-            <li key={step.key} className={`${step.done ? 'is-done' : ''} ${i === currentStep ? 'is-current' : ''}`} aria-current={i === currentStep ? 'step' : undefined}>
-              <span className="lp-step-num">{i + 1}</span>
-              <span className="lp-step-label">{step.label}{step.value && <em>{step.value}</em>}</span>
+        <ol className="lp-flow">
+          {hasLines && (
+            <li className={`lp-flow-step ${linePicked ? 'is-done' : 'is-open'}`}>
+              <span className="lp-flow-num" aria-hidden="true">{stepNo.line}</span>
+              {linePicked ? (
+                <div className="lp-flow-done">
+                  <p><strong>{currentLine.useShort}</strong> · Línea {currentLine.name}</p>
+                  <button type="button" className="lp-flow-change" onClick={() => pickLine(otherLine.key)}>
+                    Cambiar a {otherLine.useShort.toLowerCase()}
+                    {(unitsByLine[otherLine.key] || 0) > 0 && <em> · {unitsByLine[otherLine.key]} en tu pedido</em>}
+                  </button>
+                </div>
+              ) : (
+                <div className="lp-flow-body">
+                  <h3>¿Dónde lo vas a usar?</h3>
+                  <div className="lp-uses" role="group" aria-label="¿Dónde lo vas a usar?">
+                    {availableLines.map((def) => {
+                      const photo = imageSrc(linePhotos?.[`${def.key}_image`]);
+                      return (
+                        <button key={def.key} type="button" className={`lp-use lp-use--${def.key}`} onClick={() => pickLine(def.key)}>
+                          {photo && <img src={photo} alt={def.photoAlt} loading="lazy" />}
+                          <span className="lp-use-text">
+                            <strong>{def.use}</strong>
+                            <span>{def.useDetail}</span>
+                            <small>Línea {def.name}</small>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <a className="lp-flow-unsure" data-tt-event="Contact" href={preview ? undefined : unsureUrl} target="_blank" rel="noopener noreferrer">
+                    No estoy seguro, que un asesor me ayude
+                  </a>
+                </div>
+              )}
             </li>
-          ))}
+          )}
+
+          <li className={`lp-flow-step ${invoice ? 'is-done' : lineDone ? 'is-open' : 'is-next'}`}>
+            <span className="lp-flow-num" aria-hidden="true">{stepNo.invoice}</span>
+            {invoice ? (
+              <div className="lp-flow-done">
+                <p><strong>{invoice === 'cf' ? 'Con factura' : 'Sin factura'}</strong> · Precios {invoice === 'cf' ? 'con' : 'sin'} factura</p>
+                <button type="button" className="lp-flow-change" onClick={() => { setInvoice(invoice === 'cf' ? 'sf' : 'cf'); setSent(false); }}>
+                  Cambiar a {invoice === 'cf' ? 'sin factura' : 'con factura'}
+                </button>
+              </div>
+            ) : (
+              <div className="lp-flow-body">
+                <h3>¿Necesitas factura?</h3>
+                {lineDone && (
+                  <>
+                    <p className="lp-flow-hint">El precio cambia según tu respuesta.</p>
+                    <div className="lp-invoice-options" role="radiogroup" aria-label="¿Necesitas factura?">
+                      {INVOICE_OPTIONS.map((option) => (
+                        <button
+                          key={option.key}
+                          type="button"
+                          role="radio"
+                          aria-checked={false}
+                          className="lp-invoice-option"
+                          onClick={() => { setInvoice(option.key); setSent(false); }}
+                        >
+                          <strong>{option.label}</strong>
+                          <span>{option.detail}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </li>
+
+          <li className={`lp-flow-step ${lineDone && invoice ? 'is-open' : 'is-next'}`}>
+            <span className="lp-flow-num" aria-hidden="true">{stepNo.products}</span>
+            <div className="lp-flow-body">
+              <h3>Elige tus productos</h3>
+              {lineDone && invoice && (
+                <div className="lp-quote-picker" id="cotizar-linea">
+                  <QuoteCatalogPicker
+                    key={currentLine?.key || 'todo'}
+                    items={visibleItems}
+                    rows={rows}
+                    ventaType={invoice}
+                    onSetQty={setQty}
+                    showLineFilter={!hasLines}
+                  />
+                </div>
+              )}
+            </div>
+          </li>
         </ol>
-      )}
-
-      {/* Paso 1: la línea. Las tarjetas grandes solo hasta que se elige. */}
-      {items && hasLines && !linePicked && (
-        <>
-          <h3 className="lp-step-title">¿Para dónde es tu tablero?</h3>
-          <div className="lp-lines" role="group" aria-label="Línea de productos">
-            {availableLines.map((def) => (
-              <button
-                key={def.key}
-                type="button"
-                className={`lp-line lp-line--${def.key}`}
-                onClick={() => pickLine(def.key)}
-              >
-                <span className="lp-line-tag">{def.tag}</span>
-                <span className="lp-line-name">{def.name}</span>
-                <span className="lp-line-audience">{def.audience}</span>
-                <span className="lp-line-detail">{def.detail}</span>
-                <span className="lp-line-state">Elegir {def.short}</span>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-      {items && hasLines && linePicked && (
-        <div className={`lp-line-head lp-line-head--${currentLine.key}`}>
-          <div>
-            <h3>{currentLine.name} <span>{currentLine.audience.replace(/^Para /, '· ')}</span></h3>
-            <p>Tableros y accesorios de la misma línea: todo combina entre sí.</p>
-          </div>
-          <button type="button" className="lp-line-swap" onClick={() => pickLine(otherLine.key)}>
-            Cambiar a {otherLine.short}
-            {(unitsByLine[otherLine.key] || 0) > 0 && <em> · {unitsByLine[otherLine.key]} en tu pedido</em>}
-          </button>
-        </div>
-      )}
-
-      {/* Paso 2: con o sin factura. */}
-      {items && lineDone && (
-        <div className={`lp-invoice ${invoice ? 'is-chosen' : ''}`}>
-          <div className="lp-invoice-text">
-            <h3>{invoice ? 'Tu pedido es' : '¿Necesitas factura?'}</h3>
-            <p>{invoice ? 'Puedes cambiarlo cuando quieras. Los precios se actualizan solos.' : 'El precio cambia según tu respuesta. Elige y verás los productos con el precio correcto.'}</p>
-          </div>
-          <div className="lp-invoice-options" role="radiogroup" aria-label="¿Necesitas factura?">
-            {INVOICE_OPTIONS.map((option) => (
-              <button
-                key={option.key}
-                type="button"
-                role="radio"
-                aria-checked={invoice === option.key}
-                className={`lp-invoice-option ${invoice === option.key ? 'is-selected' : ''}`}
-                onClick={() => { setInvoice(option.key); setSent(false); }}
-              >
-                <strong>{option.label}</strong>
-                <span>{option.detail}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Paso 3: los productos. */}
-      {items && lineDone && invoice && (
-        <div className="lp-quote-picker" id="cotizar-linea">
-          <p className="lp-invoice-prices">Precios {invoice === 'cf' ? 'con factura' : 'sin factura'}.</p>
-          <QuoteCatalogPicker
-            key={currentLine?.key || 'todo'}
-            items={visibleItems}
-            rows={rows}
-            ventaType={invoice}
-            onSetQty={setQty}
-            showLineFilter={!hasLines}
-          />
-        </div>
       )}
 
       {/* La nota del editor habla de precios "sin factura": sigue la elección. */}

@@ -315,7 +315,7 @@ function Testimonials({ section }) {
   );
 }
 
-const Quote = ({ section, content, preview, campaign, promoNote, lineFromTop }) => <PublicQuote section={section} whatsapp={content.whatsapp} preview={preview} campaign={campaign} promoNote={promoNote} lineFromTop={lineFromTop} />;
+const Quote = ({ section, content, preview, campaign, promoNote, lineFromTop }) => <PublicQuote section={section} whatsapp={content.whatsapp} preview={preview} campaign={campaign} promoNote={promoNote} lineFromTop={lineFromTop} linePhotos={content.holidays} />;
 
 // Render puro del contenido: lo usa la página pública y también la vista
 // previa del editor de Marketing (con el borrador en vez de lo publicado).
