@@ -84,8 +84,8 @@ const goToLine = (line) => {
 };
 
 const LINES = [
-  { key: 'acero', tag: 'Línea principal', title: 'Un taller donde todo se encuentra', text: 'PCX Acero. Para talleres, fábricas y garajes.', cta: 'Ver Acero', alt: 'Tablero PCX Acero en un taller', main: true },
-  { key: 'armonia', tag: 'Hogar', title: 'Una casa sin cosas tiradas', text: 'PCX Armonía. Para hogar y oficina.', cta: 'Ver Armonía', alt: 'Tablero PCX Armonía en casa', main: false }
+  { key: 'acero', tag: 'Línea PCX Acero', title: 'Para mi taller, fábrica o garaje', text: 'Un taller donde todo se encuentra. Para herramientas y trabajo pesado.', cta: 'Es para mi taller', alt: 'Tablero PCX Acero en un taller', main: true },
+  { key: 'armonia', tag: 'Línea PCX Armonía', title: 'Para mi casa u oficina', text: 'Una casa sin cosas tiradas. Para escritorio, cocina, entrada y lavandería.', cta: 'Es para mi casa u oficina', alt: 'Tablero PCX Armonía en casa', main: false }
 ];
 
 export function HolidayTop({ holiday, content, preview, assistedUrl }) {
@@ -156,8 +156,8 @@ export function HolidayTop({ holiday, content, preview, assistedUrl }) {
         </ol>
 
         <div className="lp-fx-head">
-          <h2>Tu propósito de año nuevo</h2>
-          <p>Elige por dónde empezar.</p>
+          <h2>¿Dónde lo vas a usar?</h2>
+          <p>Tu propósito de año nuevo empieza por elegir el lugar.</p>
         </div>
         <div className="lp-fx-lines">
           {LINES.map((line) => {
