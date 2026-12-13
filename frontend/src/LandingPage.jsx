@@ -315,7 +315,7 @@ function Testimonials({ section }) {
   );
 }
 
-const Quote = ({ section, content, preview, campaign, promoNote }) => <PublicQuote section={section} whatsapp={content.whatsapp} preview={preview} campaign={campaign} promoNote={promoNote} />;
+const Quote = ({ section, content, preview, campaign, promoNote, lineFromTop }) => <PublicQuote section={section} whatsapp={content.whatsapp} preview={preview} campaign={campaign} promoNote={promoNote} lineFromTop={lineFromTop} />;
 
 // Render puro del contenido: lo usa la página pública y también la vista
 // previa del editor de Marketing (con el borrador en vez de lo publicado).
@@ -347,7 +347,8 @@ export function LandingContent({ content, preview = false }) {
   // La galería no se dibuja sin fotos: su enlace del menú tampoco.
   const hasGallery = Boolean(gallery && (gallery.items || []).some((it) => it.before || it.after || it.image));
   const navLinks = SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
-  const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle };
+  // En fiestas la línea se elige arriba ("Ver Acero"): el pedido no la vuelve a preguntar.
+  const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle, lineFromTop: Boolean(holiday) };
   return (
     <div className={`lp ${holiday ? 'is-fiestas' : ''}`}>
       <CampaignStrip campaign={campaign} />
