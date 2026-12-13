@@ -45,3 +45,8 @@ export const holidayPromo = (content, index) => {
   const entry = content?.holidays?.weeks?.[index] || {};
   return { title: String(entry.title || '').trim(), detail: String(entry.detail || '').trim() };
 };
+
+// Foto de cada línea (taller / casa): la que Marketing subió en el editor o,
+// si no subió ninguna, la que viene con el sitio.
+const LINE_PHOTOS = { acero: '/lineas/acero.jpg', armonia: '/lineas/armonia.jpg' };
+export const linePhoto = (content, line) => String(content?.holidays?.[`${line}_image`] || '').trim() || LINE_PHOTOS[line] || '';
