@@ -13172,3 +13172,24 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
   .lp .lp-fx-year { display: none; }
   .lp .lp-fx-greeting .lp-fx-inner { text-align: center; }
 }
+
+/* Inicio público: el pedido en tres pasos (línea, factura, productos) */
+.lp .lp-steps { list-style: none; max-width: 1200px; margin: 0 auto 20px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 10px; }
+.lp .lp-steps li { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px; background: #fff; border: 1px solid var(--lp-line); color: var(--lp-muted); font-size: 0.9rem; font-weight: 700; }
+.lp .lp-step-num { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: #ece7df; color: #57534e; font-size: 0.82rem; font-weight: 800; }
+.lp .lp-steps li.is-current { border-color: var(--lp-red); color: var(--lp-ink); }
+.lp .lp-steps li.is-current .lp-step-num { background: var(--lp-red); color: #fff; }
+.lp .lp-steps li.is-done { color: var(--lp-ink); }
+.lp .lp-steps li.is-done .lp-step-num { background: var(--lp-charcoal); color: #fff; }
+.lp .lp-step-label em { font-style: normal; font-weight: 600; color: var(--lp-muted); margin-left: 6px; }
+.lp .lp-step-title { max-width: 1200px; margin: 0 auto 12px; font-size: 1.25rem; font-weight: 800; letter-spacing: -0.01em; }
+.lp .lp-quote > .lp-line-head { max-width: 1200px; margin: 0 auto 14px; padding: 12px 18px; background: #fff; border: 1px solid var(--lp-line); border-left: 4px solid var(--lp-red); border-radius: 14px; align-items: center; }
+.lp .lp-quote > .lp-line-head--armonia { border-left-color: #a16207; }
+.lp .lp-quote > .lp-line-head h3 { font-size: 1.05rem; }
+.lp .lp-quote > .lp-line-head p { font-size: 0.86rem; }
+.lp .lp-line-swap { min-height: 44px; padding: 8px 14px; border: 1px solid var(--lp-line); border-radius: 10px; text-decoration: none; background: var(--lp-paper); }
+.lp .lp-line-swap:hover { border-color: var(--lp-ink); color: var(--lp-ink); }
+.lp .lp-line-swap em { font-style: normal; font-weight: 600; color: var(--lp-muted); }
+/* La barra del pedido aparece recién cuando hay algo en el pedido: vacía solo
+   tapaba los pasos, sobre todo en el teléfono. */
+.lp .lp-quote-bar:not(.is-active) { display: none; }
