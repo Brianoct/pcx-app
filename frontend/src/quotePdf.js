@@ -32,6 +32,19 @@ const PDF_THEMES = {
     tagline: 'Precios especiales en tableros y accesorios',
     until: 'HASTA EL JUEVES 3',
     saving: 'con Cyber Monday'
+  },
+  // Navidad y Año Nuevo: azul noche y dorado, como el inicio público.
+  fiestas: {
+    dark: [11, 18, 38],
+    accent: [242, 207, 115],
+    onAccent: [11, 18, 38],
+    soft: [251, 243, 214],
+    softText: [113, 78, 12],
+    words: ['FELICES', 'FIESTAS'],
+    tagline: 'Cierra el año en orden. Empieza 2027 con todo en su lugar.',
+    until: 'NAVIDAD Y AÑO NUEVO',
+    saving: 'con la promo de fiestas',
+    snow: true
   }
 };
 
@@ -167,6 +180,12 @@ export function generateModernQuotePdf({
       const x = right - 76 + i * 5.2;
       doc.triangle(x, y + h, x + 3, y + h, x + 9, y, 'F');
       doc.triangle(x, y + h, x + 9, y, x + 6, y, 'F');
+    }
+    // Copos de nieve sueltos sobre la franja (solo el tema de fiestas).
+    if (theme.snow) {
+      doc.setFillColor(255, 255, 255);
+      [[96, 4, 0.6], [108, 15, 0.4], [117, 7, 0.5], [128, 19, 0.45], [171, 4, 0.5], [178, 20, 0.4], [150, 21, 0.35], [186, 6, 0.4]]
+        .forEach(([dx, dy, r]) => doc.circle(left + dx, y + dy, r, 'F'));
     }
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(27);

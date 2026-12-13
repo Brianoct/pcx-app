@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest } from './apiClient';
 import { LandingContent } from './LandingPage';
+import { HOLIDAY_WEEKS } from './holidays';
 import { imageSrc, videoEmbedUrl } from './siteMedia';
 import { useToast } from './ui/toastContext';
 
@@ -399,6 +400,27 @@ function GeneralEditor({ content, set }) {
   );
 }
 
+// Navidad y Año Nuevo: una promo por semana y las fotos de las dos líneas.
+// Las fechas de cada semana están fijas en frontend/src/holidays.js.
+function HolidaysEditor({ content, set, token }) {
+  const holidays = content.holidays || {};
+  const weeks = Array.isArray(holidays.weeks) ? holidays.weeks : [];
+  return (
+    <>
+      <p className="se-empty">Cada promo aparece sola el lunes de su semana. Puedes escribirlas todas por adelantado: las siguientes se muestran como "Se revela el lunes".</p>
+      {HOLIDAY_WEEKS.map((week, i) => (
+        <div key={week.tag}>
+          <TextField label={`Semana ${i + 1} · ${week.dates}`} value={weeks[i]?.title} onChange={(v) => set(['holidays', 'weeks', i, 'title'], v)} placeholder="Ej.: 15% en tableros Acero" />
+          <TextField label="Detalle (opcional)" value={weeks[i]?.detail} onChange={(v) => set(['holidays', 'weeks', i, 'detail'], v)} placeholder="Condiciones o qué incluye" />
+        </div>
+      ))}
+      <TextField label="Fecha límite para que llegue en Navidad" value={holidays.christmas_deadline} onChange={(v) => set(['holidays', 'christmas_deadline'], v)} placeholder="Ej.: sábado 19 de diciembre" hint="Se muestra como: Pide antes del …" />
+      <ImageField label="Foto PCX Acero" value={holidays.acero_image} onChange={(v) => set(['holidays', 'acero_image'], v)} token={token} hint="Horizontal, un taller con el tablero" />
+      <ImageField label="Foto PCX Armonía" value={holidays.armonia_image} onChange={(v) => set(['holidays', 'armonia_image'], v)} token={token} hint="Horizontal, casa u oficina" />
+    </>
+  );
+}
+
 function CatalogsEditor({ content, set, token }) {
   return (
     <>
@@ -586,6 +608,10 @@ export default function SiteEditor({ token }) {
           <details className="se-section" open={openKey === 'general'} onToggle={(e) => { if (e.target.open) setOpenKey('general'); }}>
             <summary><span>General</span><small>WhatsApp · menú · pie</small></summary>
             <div className="se-section-body"><GeneralEditor content={draft} set={set} /></div>
+          </details>
+          <details className="se-section" open={openKey === 'holidays'} onToggle={(e) => { if (e.target.open) setOpenKey('holidays'); }}>
+            <summary><span>Navidad y Año Nuevo</span><small>promo de cada semana · fotos</small></summary>
+            <div className="se-section-body"><HolidaysEditor content={draft} set={set} token={token} /></div>
           </details>
           <details className="se-section" open={openKey === 'catalogs'} onToggle={(e) => { if (e.target.open) setOpenKey('catalogs'); }}>
             <summary><span>Catálogos PDF</span><small>página /catalogos</small></summary>

@@ -12,6 +12,8 @@ import { DEFAULT_HOME } from './siteDefaults';
 import { imageSrc, videoEmbedUrl } from './siteMedia';
 import PublicQuote from './PublicQuote';
 import { getCampaign } from './cyberMonday';
+import { getHolidays, holidayPromo } from './holidays';
+import { HolidayGreeting, HolidayTop } from './HolidayHome';
 
 const waUrl = (whatsapp) => {
   const number = String(whatsapp?.number || '').replace(/\D/g, '');
@@ -208,10 +210,14 @@ function Info({ stores }) {
           {places.map((store, i) => (
             <span key={i}>
               {i > 0 && ' · '}
+              {/* Toda la dirección es el enlace: abre el punto en Google Maps. */}
               {store.maps
-                ? <a href={store.maps} target="_blank" rel="noopener noreferrer">{store.city}</a>
-                : store.city}
-              {store.address ? `, ${store.address}` : ''}
+                ? (
+                  <a href={store.maps} target="_blank" rel="noopener noreferrer" title={`Abrir ${store.city} en Google Maps`}>
+                    {store.city}{store.address ? `, ${store.address}` : ''}
+                  </a>
+                )
+                : `${store.city}${store.address ? `, ${store.address}` : ''}`}
             </span>
           ))}
         </p>
@@ -309,14 +315,23 @@ function Testimonials({ section }) {
   );
 }
 
-const Quote = ({ section, content, preview, campaign }) => <PublicQuote section={section} whatsapp={content.whatsapp} preview={preview} campaign={campaign} />;
+const Quote = ({ section, content, preview, campaign, promoNote }) => <PublicQuote section={section} whatsapp={content.whatsapp} preview={preview} campaign={campaign} promoNote={promoNote} />;
 
 // Render puro del contenido: lo usa la página pública y también la vista
 // previa del editor de Marketing (con el borrador en vez de lo publicado).
 export function LandingContent({ content, preview = false }) {
   const campaign = useMemo(() => getCampaign(), []);
+  // Navidad y Año Nuevo: en la vista previa del editor se muestra siempre,
+  // para que Marketing vea sus promos antes de la fecha.
+  const holiday = useMemo(() => getHolidays(undefined, { force: preview }), [preview]);
+  const promoTitle = holiday ? holidayPromo(content, holiday.index).title : '';
+  const holidayMessage = promoTitle
+    ? `Hola PCX, quiero que un asesor me ayude con mi pedido. Vi la promo de la semana: ${promoTitle}.`
+    : 'Hola PCX, quiero que un asesor me ayude a armar mi pedido y conocer la promo de la semana.';
   // Durante la oferta, todo botón genérico de WhatsApp es la vía con asesor.
-  const whatsappUrl = campaign.live ? waLink(content.whatsapp, assistedMessage(campaign)) : waUrl(content.whatsapp);
+  const whatsappUrl = holiday
+    ? waLink(content.whatsapp, holidayMessage)
+    : campaign.live ? waLink(content.whatsapp, assistedMessage(campaign)) : waUrl(content.whatsapp);
   // El inicio vende: dos puertas, catálogo, cómo elegir, talleres reales,
   // envíos y pagos, y testimonios. Del contenido que edita Marketing se usan
   // solo esas secciones; el resto (portada, rangos de precio, cierre) ya no
@@ -332,20 +347,23 @@ export function LandingContent({ content, preview = false }) {
   // La galería no se dibuja sin fotos: su enlace del menú tampoco.
   const hasGallery = Boolean(gallery && (gallery.items || []).some((it) => it.before || it.after || it.image));
   const navLinks = SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
-  const shared = { content, whatsappUrl, preview, campaign };
+  const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle };
   return (
-    <div className="lp">
+    <div className={`lp ${holiday ? 'is-fiestas' : ''}`}>
       <CampaignStrip campaign={campaign} />
       <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel="Cotizar por WhatsApp" showLogin={false} />
       <main>
         <PromoBanner campaign={campaign} content={content} preview={preview} />
-        <Doors campaign={campaign} content={content} preview={preview} />
+        {holiday
+          ? <HolidayTop holiday={holiday} content={content} preview={preview} assistedUrl={whatsappUrl} />
+          : <Doors campaign={campaign} content={content} preview={preview} />}
         {quote && <Quote section={quote} {...shared} />}
         <Guide />
         {video && <Video section={video} {...shared} />}
         {gallery && <Gallery section={gallery} {...shared} />}
         <Info stores={stores} />
         {testimonials && <Testimonials section={testimonials} {...shared} />}
+        {holiday && <HolidayGreeting holiday={holiday} />}
       </main>
       <footer className="lp-footer">
         <span>{content.footer?.text || 'PCX · Hecho en Bolivia'}</span>

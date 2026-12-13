@@ -41,7 +41,7 @@ const inLine = (item, key) => !lineOf(item) || lineOf(item) === key;
 
 // `percent` > 0: el pedido lo armó el cliente solo durante Cyber Monday. El
 // mensaje lo dice para que Ventas aplique ese descuento al cotizar.
-const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Monday', invoice = '' }) => {
+const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Monday', invoice = '', promoNote = '' }) => {
   const parts = [String(intro || 'Hola PCX, quiero hacer este pedido:').trim(), ''];
   if (invoice) parts.splice(1, 0, invoice === 'cf' ? 'Pedido CON factura' : 'Pedido SIN factura');
   // Con productos de las dos líneas, el mensaje los separa para que Ventas
@@ -66,10 +66,12 @@ const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Mo
   } else {
     parts.push('', `Total referencial: ${formatBs(total)}`);
   }
+  // Promo de la semana (Navidad y Año Nuevo): Ventas la aplica al cotizar.
+  if (promoNote) parts.push(`Promo de la semana: ${promoNote}`);
   return parts.join('\n');
 };
 
-export default function PublicQuote({ section, whatsapp, preview = false, campaign = null }) {
+export default function PublicQuote({ section, whatsapp, preview = false, campaign = null, promoNote = '' }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
   const [qtyBySku, setQtyBySku] = useState({});
@@ -90,6 +92,13 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
       .catch((err) => { if (alive) setError(err.message || 'No se pudieron cargar los productos'); });
     return () => { alive = false; };
   }, [section.show_combos]);
+
+  // El inicio de fiestas abre el pedido directo en una línea ("Ver Acero").
+  useEffect(() => {
+    const onLine = (event) => { if (event.detail === 'acero' || event.detail === 'armonia') setActiveLine(event.detail); };
+    window.addEventListener('pcx:line', onLine);
+    return () => window.removeEventListener('pcx:line', onLine);
+  }, []);
 
   const rows = useMemo(() => Object.entries(qtyBySku).filter(([, qty]) => qty > 0).map(([sku, qty]) => ({ sku, qty })), [qtyBySku]);
 
@@ -136,7 +145,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
 
   const number = String(whatsapp?.number || '').replace(/\D/g, '');
   const percent = campaign?.live ? Number(campaign.selfPercent || 0) : 0;
-  const message = buildOrderMessage({ intro: section.message_intro, lines, total, percent, promo: campaign?.name, invoice });
+  const message = buildOrderMessage({ intro: section.message_intro, lines, total, percent, promo: campaign?.name, invoice, promoNote });
   const waUrl = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
 
   return (

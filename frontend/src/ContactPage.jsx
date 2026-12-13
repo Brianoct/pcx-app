@@ -21,11 +21,10 @@ const SEDES = [
   {
     key: 'scz',
     title: 'Sucursal · Santa Cruz',
-    address: 'Av. Prefecto Rivas y Lagunillas, Zona Alto San Pedro',
+    address: 'Calle Río Apere, Local N° 8, al lado de Western Union',
     city: 'Santa Cruz de la Sierra, Bolivia',
-    // Enlace de Compartir del local «PCX SCZ» en Google Maps: abre la ficha
-    // del negocio, no solo un punto.
-    maps: 'https://maps.app.goo.gl/xtVC8d6JJ2qLwNPY9'
+    // Local nuevo desde diciembre de 2026: punto exacto por coordenadas.
+    maps: 'https://www.google.com/maps/search/?api=1&query=-17.75471968219731,-63.16571521955436'
   }
 ];
 const mapsUrl = (sede) => sede.maps || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(sede.coords)}`;
