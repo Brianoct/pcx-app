@@ -63,7 +63,7 @@ const DEFAULT_HOME = {
         title: 'Tiendas físicas',
         subtitle: 'Visítanos en nuestras tiendas:',
         items: [
-          { city: 'Cochabamba', kind: 'Fábrica + Showroom', address: 'Av. Elías Meneses y Llaunquenquiri, Zona El Paso', maps: 'https://maps.app.goo.gl/HRVW4sFXYWUmFQea8', image: '' },
+          { city: 'Cochabamba', kind: 'Fábrica + Showroom', address: 'Av. Elías Meneses y Llaunquenquiri, Zona El Paso', maps: 'https://www.google.com/maps/search/?api=1&query=-17.36172910302026,-66.25685966278849', image: '' },
           { city: 'Santa Cruz', kind: 'Tienda', address: 'Calle Río Apere, Local N° 8, al lado de Western Union', maps: 'https://www.google.com/maps/search/?api=1&query=-17.75471968219731,-63.16571521955436', image: '' }
         ],
         note_title: 'Envíos a nivel nacional',
@@ -220,17 +220,23 @@ const NEW_SCZ_STORE = {
   address: 'Calle Río Apere, Local N° 8, al lado de Western Union',
   maps: 'https://www.google.com/maps/search/?api=1&query=-17.75471968219731,-63.16571521955436'
 };
+// Cochabamba: el enlace pasa al punto exacto de la fábrica. Se corrige si el
+// contenido guardado no trae enlace o trae el enlace corto anterior.
+const CBBA_MAPS = 'https://www.google.com/maps/search/?api=1&query=-17.36172910302026,-66.25685966278849';
+const OLD_CBBA_MAPS = 'https://maps.app.goo.gl/HRVW4sFXYWUmFQea8';
+const fixStore = (store) => {
+  if (store?.address === OLD_SCZ_ADDRESS) return { ...store, ...NEW_SCZ_STORE };
+  const maps = String(store?.maps || '').trim();
+  if (store?.city === 'Cochabamba' && (!maps || maps === OLD_CBBA_MAPS)) return { ...store, maps: CBBA_MAPS };
+  return store;
+};
 const fixMovedStores = (content) => {
   const sections = content.sections.map((section) => {
     const items = section?.stores?.items;
-    if (!Array.isArray(items) || !items.some((store) => store?.address === OLD_SCZ_ADDRESS)) return section;
-    return {
-      ...section,
-      stores: {
-        ...section.stores,
-        items: items.map((store) => (store?.address === OLD_SCZ_ADDRESS ? { ...store, ...NEW_SCZ_STORE } : store))
-      }
-    };
+    if (!Array.isArray(items)) return section;
+    const fixed = items.map(fixStore);
+    if (fixed.every((store, i) => store === items[i])) return section;
+    return { ...section, stores: { ...section.stores, items: fixed } };
   });
   return { ...content, sections };
 };

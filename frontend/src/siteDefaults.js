@@ -114,7 +114,7 @@ export const DEFAULT_HOME = {
             "city": "Cochabamba",
             "kind": "Fábrica + Showroom",
             "address": "Av. Elías Meneses y Llaunquenquiri, Zona El Paso",
-            "maps": "https://maps.app.goo.gl/HRVW4sFXYWUmFQea8",
+            "maps": "https://www.google.com/maps/search/?api=1&query=-17.36172910302026,-66.25685966278849",
             "image": ""
           },
           {
