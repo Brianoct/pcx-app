@@ -44,7 +44,9 @@ const PDF_THEMES = {
     tagline: 'Cierra el año en orden. Empieza 2027 con todo en su lugar.',
     until: 'NAVIDAD Y AÑO NUEVO',
     saving: 'con la promo de fiestas',
-    snow: true
+    snow: true,
+    // En vez de las barras inclinadas, el nacimiento del inicio público.
+    art: 'nativity'
   }
 };
 
@@ -145,6 +147,52 @@ export function generateModernQuotePdf({
     }
   };
 
+  // Nacimiento en línea dorada (el mismo dibujo del inicio público, que mide
+  // 360 × 150). `x0`,`y0`: esquina superior izquierda; `w`: ancho en mm.
+  const drawNativity = (x0, y0, w) => {
+    const k = w / 360;
+    const X = (v) => x0 + v * k;
+    const Y = (v) => y0 + v * k;
+    const gold = theme.accent;
+    doc.setDrawColor(...gold);
+    doc.setLineWidth(0.35);
+    doc.setLineCap('round');
+    doc.setLineJoin('round');
+    // Estrella y su rayo.
+    doc.setFillColor(...gold);
+    doc.lines([[4, 12], [12, 4], [-12, 4], [-4, 12], [-4, -12], [-12, -4], [12, -4]], X(180), Y(6), [k, k], 'F', true);
+    doc.line(X(180), Y(42), X(180), Y(54));
+    // Establo: techo, postes y suelo.
+    doc.line(X(70), Y(92), X(180), Y(50));
+    doc.line(X(180), Y(50), X(290), Y(92));
+    doc.line(X(90), Y(86), X(90), Y(140));
+    doc.line(X(270), Y(86), X(270), Y(140));
+    doc.line(X(40), Y(140), X(320), Y(140));
+    // María y José: cabeza y manto.
+    doc.setFillColor(...theme.dark);
+    doc.lines([[-16, 6, -18, 24, -16, 40], [32, 0], [2, -14, -2, -32, -16, -40]], X(132), Y(100), [k, k], 'FD', true);
+    doc.circle(X(132), Y(92), 8 * k, 'FD');
+    doc.lines([[-16, 8, -18, 30, -16, 50], [32, 0], [2, -20, 0, -42, -16, -50]], X(230), Y(90), [k, k], 'FD', true);
+    doc.circle(X(230), Y(82), 8 * k, 'FD');
+    doc.line(X(250), Y(96), X(250), Y(140));
+    // Pesebre con el niño.
+    doc.line(X(160), Y(140), X(200), Y(118));
+    doc.line(X(200), Y(140), X(160), Y(118));
+    doc.lines([[12, 10, 36, 10, 48, 0]], X(156), Y(118), [k, k], 'FD', true);
+    doc.circle(X(180), Y(110), 11 * k, 'S');
+    doc.setFillColor(244, 241, 232);
+    doc.setDrawColor(244, 241, 232);
+    doc.circle(X(180), Y(110), 6 * k, 'FD');
+    // Oveja.
+    doc.setDrawColor(201, 206, 224);
+    doc.setFillColor(...theme.dark);
+    doc.ellipse(X(298), Y(129), 11 * k, 7 * k, 'FD');
+    doc.line(X(294), Y(136), X(294), Y(140));
+    doc.line(X(302), Y(136), X(302), Y(140));
+    doc.setLineCap('butt');
+    doc.setLineJoin('miter');
+  };
+
   // Franja de campaña bajo el encabezado. Devuelve cuánto baja el resto.
   const drawCampaign = (y) => {
     if (!theme) return 0;
@@ -174,17 +222,22 @@ export function generateModernQuotePdf({
     const h = 24;
     doc.setFillColor(...theme.dark);
     doc.roundedRect(left, y, tableW, h, 2.4, 2.4, 'F');
-    // Barras inclinadas de acento a la derecha, como una cinta de oferta.
-    doc.setFillColor(...theme.accent);
-    for (let i = 0; i < 4; i += 1) {
-      const x = right - 76 + i * 5.2;
-      doc.triangle(x, y + h, x + 3, y + h, x + 9, y, 'F');
-      doc.triangle(x, y + h, x + 9, y, x + 6, y, 'F');
+    if (theme.art === 'nativity') {
+      // El dibujo ocupa el lado derecho de la franja, en lugar del sello.
+      drawNativity(right - 52, y + 2.6, 45);
+    } else {
+      // Barras inclinadas de acento a la derecha, como una cinta de oferta.
+      doc.setFillColor(...theme.accent);
+      for (let i = 0; i < 4; i += 1) {
+        const x = right - 76 + i * 5.2;
+        doc.triangle(x, y + h, x + 3, y + h, x + 9, y, 'F');
+        doc.triangle(x, y + h, x + 9, y, x + 6, y, 'F');
+      }
     }
     // Copos de nieve sueltos sobre la franja (solo el tema de fiestas).
     if (theme.snow) {
       doc.setFillColor(255, 255, 255);
-      [[96, 4, 0.6], [108, 15, 0.4], [117, 7, 0.5], [128, 19, 0.45], [171, 4, 0.5], [178, 20, 0.4], [150, 21, 0.35], [186, 6, 0.4]]
+      [[96, 4, 0.6], [108, 15, 0.4], [117, 7, 0.5], [126, 20, 0.45], [122, 12, 0.35], [112, 21, 0.4]]
         .forEach(([dx, dy, r]) => doc.circle(left + dx, y + dy, r, 'F'));
     }
     doc.setFont('helvetica', 'bold');
@@ -198,14 +251,16 @@ export function generateModernQuotePdf({
     doc.setFontSize(10);
     doc.setTextColor(229, 231, 235);
     doc.text(theme.tagline, left + 7, y + 19.5);
-    // Sello de vigencia.
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.5);
-    const pillW = doc.getTextWidth(theme.until) + 8;
-    doc.setFillColor(...theme.accent);
-    doc.roundedRect(right - 5 - pillW, y + 8.2, pillW, 7.6, 1.8, 1.8, 'F');
-    doc.setTextColor(...theme.onAccent);
-    doc.text(theme.until, right - 5 - pillW / 2, y + 13.2, { align: 'center' });
+    // Sello de vigencia (los temas con dibujo no lo llevan).
+    if (!theme.art) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      const pillW = doc.getTextWidth(theme.until) + 8;
+      doc.setFillColor(...theme.accent);
+      doc.roundedRect(right - 5 - pillW, y + 8.2, pillW, 7.6, 1.8, 1.8, 'F');
+      doc.setTextColor(...theme.onAccent);
+      doc.text(theme.until, right - 5 - pillW / 2, y + 13.2, { align: 'center' });
+    }
     return h + 4;
   };
 
