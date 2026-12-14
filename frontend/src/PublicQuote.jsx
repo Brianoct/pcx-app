@@ -53,7 +53,7 @@ const inLine = (item, key) => !lineOf(item) || lineOf(item) === key;
 
 // `percent` > 0: el pedido lo armó el cliente solo durante Cyber Monday. El
 // mensaje lo dice para que Ventas aplique ese descuento al cotizar.
-const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Monday', invoice = '', promoNote = '' }) => {
+const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Monday', invoice = '', promoNote = '', giftNote = '' }) => {
   const parts = [String(intro || 'Hola PCX, quiero hacer este pedido:').trim(), ''];
   if (invoice) parts.splice(1, 0, invoice === 'cf' ? 'Pedido CON factura' : 'Pedido SIN factura');
   // Con productos de las dos líneas, el mensaje los separa para que Ventas
@@ -80,19 +80,21 @@ const buildOrderMessage = ({ intro, lines, total, percent = 0, promo = 'Cyber Mo
   }
   // Promo de la semana (Navidad y Año Nuevo): Ventas la aplica al cotizar.
   if (promoNote) parts.push(`Promo de la semana: ${promoNote}`);
+  if (giftNote) parts.push(giftNote);
   return parts.join('\n');
 };
 
 // El pedido se arma en tres pasos y cada pregunta se hace una sola vez:
 // 1 línea, 2 factura, 3 productos. `lineFromTop`: la línea ya se eligió
 // arriba en la página (inicio de fiestas), así que aquí no se repite.
-export default function PublicQuote({ section, whatsapp, preview = false, campaign = null, promoNote = '', lineFromTop = false, linePhotos = null }) {
+export default function PublicQuote({ section, whatsapp, preview = false, campaign = null, promoNote = '', lineFromTop = false, linePhotos = null, gift = null }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
   const [qtyBySku, setQtyBySku] = useState({});
   const [sent, setSent] = useState(false);
   const [activeLine, setActiveLine] = useState('acero');
   const [linePicked, setLinePicked] = useState(lineFromTop);
+  const [giftSku, setGiftSku] = useState('');
   // '' hasta que el cliente elige: los productos se muestran después.
   const [invoice, setInvoice] = useState('');
 
@@ -134,7 +136,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
     if (!items) return [];
     return rows.map(({ sku, qty }) => {
       const item = items.find((it) => String(it.sku).toUpperCase() === sku);
-      return item ? { sku, qty, name: item.name, price: Number((invoice === 'cf' ? item.cf : item.sf) || 0), line: lineOf(item) } : null;
+      return item ? { sku, qty, name: item.name, price: Number((invoice === 'cf' ? item.cf : item.sf) || 0), sf: Number(item.sf || 0), line: lineOf(item) } : null;
     }).filter(Boolean);
   }, [rows, items, invoice]);
 
@@ -181,7 +183,19 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
 
   const number = String(whatsapp?.number || '').replace(/\D/g, '');
   const percent = campaign?.live ? Number(campaign.selfPercent || 0) : 0;
-  const message = buildOrderMessage({ intro: section.message_intro, lines, total, percent, promo: campaign?.name, invoice, promoNote });
+  // Promo de regalo: la compra mínima se mide en precio sin factura, aunque el
+  // pedido sea con factura.
+  const sfTotal = lines.reduce((sum, line) => sum + line.qty * line.sf, 0);
+  const giftOptions = gift ? (gift.gifts || []).filter((item) => item.remaining !== 0) : [];
+  const giftMissing = gift ? Math.max(0, Number(gift.min_total || 0) - sfTotal) : 0;
+  const giftEarned = Boolean(gift) && giftOptions.length > 0 && lines.length > 0 && giftMissing === 0;
+  const giftIsChoice = gift?.mode === 'eleccion' && giftOptions.length > 1;
+  const chosenGift = giftOptions.find((item) => item.sku === giftSku) || giftOptions[0] || null;
+  const giftNote = !giftEarned ? ''
+    : gift.mode === 'eleccion'
+      ? `Regalo elegido: ${chosenGift.name}`
+      : `Regalo: ${giftOptions.map((item) => item.name).join(' + ')}`;
+  const message = buildOrderMessage({ intro: section.message_intro, lines, total, percent, promo: campaign?.name, invoice, promoNote, giftNote });
   const waUrl = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
 
   return (
@@ -319,6 +333,25 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
                 <strong>{units} {units === 1 ? 'unidad' : 'unidades'} · {formatBs(total)}</strong>
               )}
               <span className="lp-quote-invoice">{invoice === 'cf' ? 'Con factura' : 'Sin factura'}</span>
+              {gift && giftOptions.length > 0 && giftMissing > 0 && (
+                <span className="lp-quote-gift">
+                  Te faltan {formatBs(giftMissing)}{invoice === 'cf' ? ' en precio sin factura' : ''} para llevarte un regalo.
+                </span>
+              )}
+              {giftEarned && (
+                <span className="lp-quote-gift is-earned">
+                  {giftIsChoice ? (
+                    <label>
+                      Tu regalo:
+                      <select value={chosenGift.sku} onChange={(e) => setGiftSku(e.target.value)}>
+                        {giftOptions.map((item) => (
+                          <option key={item.sku} value={item.sku}>{item.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : `Tu pedido lleva de regalo: ${gift.mode === 'eleccion' ? chosenGift.name : giftOptions.map((item) => item.name).join(' + ')}`}
+                </span>
+              )}
               {isMixed && (
                 <span className="lp-quote-mixed">
                   Tu pedido tiene Acero y Armonía. Los accesorios de una línea no siempre sirven en los tableros de la otra.

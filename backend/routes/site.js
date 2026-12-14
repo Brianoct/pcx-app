@@ -8,6 +8,7 @@ const { loadUserContext } = require('../lib/users');
 const { DEFAULT_HOME, loadHomeContent, ensureSections, sanitizeHomeContent, collectAssetKeys } = require('../lib/site');
 const { loadProductCatalogRows } = require('../lib/products');
 const { normalizeCatalogImageUrl } = require('../lib/customerMenu');
+const { getActivePromoTools, giftRemaining, loadGiftUsage } = require('../lib/promos');
 
 const router = express.Router();
 
@@ -58,6 +59,51 @@ const normalizeType = (value) => {
   const v = String(value || '').toLowerCase().trim();
   return v === 'tablero' || v === 'accesorio' || v === 'combo' ? v : null;
 };
+
+// Promo de regalo vigente para el sitio: regalo a elección con compra mínima
+// (Promos → Regalo por compra). Muestra cuántos quedan de cada uno; solo las
+// ventas pagadas descuentan. Sin promo de regalo activa devuelve promo: null.
+router.get('/api/site/gift-promo', async (req, res) => {
+  try {
+    const tools = (await getActivePromoTools()).filter((tool) => tool.tool === 'regalo'
+      && Array.isArray(tool.config?.gift_items) && tool.config.gift_items.length > 0);
+    // Si hay varias, manda la de elección; si no, la primera.
+    const tool = tools.find((t) => t.config.gift_mode === 'eleccion') || tools[0];
+    res.set('Cache-Control', 'public, max-age=30');
+    if (!tool) return res.json({ promo: null });
+    const usage = await loadGiftUsage([tool]);
+    const skus = tool.config.gift_items.map((item) => String(item.sku || '').toUpperCase());
+    const prodRes = await pool.query(
+      'SELECT UPPER(sku) AS sku, name, image_url FROM products WHERE UPPER(sku) = ANY($1::text[]) AND is_active = TRUE',
+      [skus]
+    );
+    const bySku = new Map(prodRes.rows.map((row) => [row.sku, row]));
+    const limit = Number(tool.config.gift_limit || 0) || null;
+    const gifts = tool.config.gift_items
+      .map((item) => ({ sku: String(item.sku || '').toUpperCase(), qty: Math.max(1, Number.parseInt(item.qty, 10) || 1) }))
+      .filter((item) => bySku.has(item.sku))
+      .map((item) => ({
+        ...item,
+        name: bySku.get(item.sku).name,
+        image_url: normalizeCatalogImageUrl(req, bySku.get(item.sku).image_url || '', item.sku),
+        limit,
+        remaining: giftRemaining(tool, usage, item.sku)
+      }));
+    return res.json({
+      promo: {
+        id: tool.id,
+        name: tool.name,
+        mode: tool.config.gift_mode === 'eleccion' ? 'eleccion' : 'paquete',
+        min_total: Number(tool.config.min_total || 0),
+        ends_on: tool.ends_on || null,
+        gifts
+      }
+    });
+  } catch (err) {
+    console.error('Error cargando la promo de regalo del sitio:', err);
+    return res.json({ promo: null });
+  }
+});
 
 router.get('/api/site/products', async (req, res) => {
   try {
