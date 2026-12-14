@@ -848,6 +848,18 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
       total: Number(quote.total || 0),
       status: quote.status || 'Cotizado',
       gift_sku: String(quote.gift_sku || '').trim().toUpperCase(),
+      // Regalo de la venta, editable: sirve para corregir una cantidad mal
+      // cargada. Solo viaja al guardar si alguien lo tocó (giftTouched).
+      gift_items: (Array.isArray(quote.gift_items) && quote.gift_items.length > 0
+        ? quote.gift_items
+        : (quote.gift_sku ? [{ sku: quote.gift_sku, qty: quote.gift_qty, name: quote.gift_name }] : []))
+        .map((item) => ({
+          sku: String(item?.sku || '').trim().toUpperCase(),
+          qty: Math.max(1, Number.parseInt(item?.qty, 10) || 1),
+          name: String(item?.name || '').trim()
+        }))
+        .filter((item) => item.sku),
+      giftTouched: false,
       gift_qty: Math.max(1, Number.parseInt(quote.gift_qty, 10) || 1),
       gift_name: String(quote.gift_name || '').trim(),
       delivery_fee_bs: quote.delivery_fee_bs !== null && quote.delivery_fee_bs !== undefined
@@ -972,9 +984,11 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
         seller_user_id: canViewGlobalHistory && editingQuote.seller_user_id ? Number(editingQuote.seller_user_id) : null,
         venta_type: editingQuote.venta_type || 'sf',
         discount_percent: Number(editingQuote.discount_percent || 0),
-        // Gift fields deliberately NOT sent: regalos of historical quotes
-        // (from the retired prize wheel) must survive edits untouched (the
-        // backend preserves gift when the fields are absent).
+        // El regalo solo viaja si se corrigió en este formulario. Si nadie lo
+        // tocó, el servidor lo conserva tal cual (regalos históricos).
+        ...(editingQuote.giftTouched
+          ? { gift_items: (editingQuote.gift_items || []).map((item) => ({ sku: item.sku, qty: item.qty })) }
+          : {}),
         rows: (Array.isArray(editingQuote.line_items) ? editingQuote.line_items : []).map((row) => ({
           sku: String(row.sku || '').toUpperCase(),
           qty: Number.parseInt(row.qty, 10) || 1,
@@ -1852,17 +1866,48 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                   title="Monto a rebajar en Bs; el porcentaje se calcula solo"
                 />
               </label>
-              <label>
-                Regalo (histórico)
-                <input
-                  type="text"
-                  value={editingQuote.gift_sku
-                    ? `${availableProducts.find((item) => String(item.sku || '').toUpperCase() === String(editingQuote.gift_sku).toUpperCase())?.name || editingQuote.gift_sku} (x${Math.max(1, Number.parseInt(editingQuote.gift_qty, 10) || 1)})`
-                    : (editingQuote.gift_name || 'Sin regalo')}
-                  disabled
-                  title="Regalo histórico de esta cotización; se conserva al editar"
-                />
-              </label>
+              <div className="edit-gift">
+                <span className="edit-gift-title">Regalo de esta venta</span>
+                {(editingQuote.gift_items || []).length === 0 ? (
+                  <span className="edit-gift-none">{editingQuote.giftTouched ? 'Sin regalo (se quitará al guardar)' : (editingQuote.gift_name || 'Sin regalo')}</span>
+                ) : (
+                  (editingQuote.gift_items || []).map((item) => {
+                    const giftName = item.name
+                      || availableProducts.find((product) => String(product.sku || '').toUpperCase() === item.sku)?.name
+                      || item.sku;
+                    return (
+                      <div key={item.sku} className="edit-gift-row">
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          inputMode="numeric"
+                          aria-label={`Unidades de ${giftName} de regalo`}
+                          value={item.qty}
+                          onChange={(e) => setEditingQuote((prev) => (prev ? {
+                            ...prev,
+                            giftTouched: true,
+                            gift_items: prev.gift_items.map((g) => (g.sku === item.sku
+                              ? { ...g, qty: Math.max(1, Math.min(100, Number.parseInt(e.target.value, 10) || 1)) }
+                              : g))
+                          } : prev))}
+                        />
+                        <span>× {giftName}</span>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setEditingQuote((prev) => (prev ? { ...prev, giftTouched: true, gift_items: prev.gift_items.filter((g) => g.sku !== item.sku) } : prev))}
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+                {editingQuote.giftTouched && (
+                  <small>Al guardar se ajusta el stock y el contador de la promo.</small>
+                )}
+              </div>
               {editingQuote.delivery_fee_bs !== null && editingQuote.delivery_fee_bs !== undefined && (
                 <label>
                   Envío local (se suma al total)

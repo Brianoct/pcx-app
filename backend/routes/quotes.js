@@ -1261,6 +1261,20 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
       await client.query('UPDATE quotes SET promos = $1 WHERE id = $2', [JSON.stringify(refreshedPromos), quoteId]);
     }
 
+    // Regalo corregido al editar: la promo estampada debe decir lo que la
+    // venta se lleva de verdad. De ahí salen el texto de la proforma y el
+    // contador de regalos que quedan en el sitio.
+    if (giftChanged) {
+      const stamped = refreshedPromos || currentQuote.promos;
+      if (Array.isArray(stamped) && stamped.some((promo) => promo?.tool === 'regalo')) {
+        const gifts = effectiveGiftItems(nextGiftSelection);
+        const synced = stamped
+          .filter((promo) => !(promo?.tool === 'regalo' && gifts.length === 0))
+          .map((promo) => (promo?.tool === 'regalo' ? { ...promo, gift_items: gifts } : promo));
+        await client.query('UPDATE quotes SET promos = $1 WHERE id = $2', [JSON.stringify(synced), quoteId]);
+      }
+    }
+
     // Comisión: si cambió el total, el vendedor o el estado, el libro se ajusta.
     await syncCommissionLedger(client, quoteId);
 
