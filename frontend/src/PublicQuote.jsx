@@ -8,6 +8,7 @@ import QuoteCatalogPicker from './QuoteCatalogPicker';
 import { applyPercent } from './cyberMonday';
 import { imageSrc } from './siteMedia';
 import { linePhoto } from './holidays';
+import { track } from './siteTrack';
 
 const formatBs = (value) => `Bs ${Number(value || 0).toLocaleString('es-BO', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
@@ -115,6 +116,18 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
     return () => window.removeEventListener('pcx:line', onLine);
   }, []);
 
+  // Estadísticas: el visitante llegó a "Arma tu pedido".
+  useEffect(() => {
+    if (preview || typeof IntersectionObserver === 'undefined') return undefined;
+    const node = document.getElementById('cotizar');
+    if (!node) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) { track('order_start', {}, { once: true }); observer.disconnect(); }
+    }, { threshold: 0.15 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [preview]);
+
   const rows = useMemo(() => Object.entries(qtyBySku).filter(([, qty]) => qty > 0).map(([sku, qty]) => ({ sku, qty })), [qtyBySku]);
 
   const lines = useMemo(() => {
@@ -145,7 +158,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
     return map;
   }, [lines]);
   const isMixed = Object.keys(unitsByLine).length > 1;
-  const pickLine = (key) => { setActiveLine(key); setLinePicked(true); };
+  const pickLine = (key) => { setActiveLine(key); setLinePicked(true); if (!preview) track('line', { line: key }); };
   // Con una sola línea en catálogo no hay nada que elegir: son dos pasos.
   const lineDone = !hasLines || linePicked;
   // Número de cada paso: sin elección de línea, la factura es el paso 1.
@@ -157,6 +170,12 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
 
   const setQty = (sku, qty) => {
     setSent(false);
+    const key = String(sku).toUpperCase();
+    // Estadísticas: cuenta cuando un producto entra al pedido (de 0 a 1 o más).
+    if (!preview && Number(qty) > 0 && !(qtyBySku[key] > 0)) {
+      const item = (items || []).find((it) => String(it.sku).toUpperCase() === key);
+      track('add', { sku: key, line: lineOf(item) });
+    }
     setQtyBySku((prev) => ({ ...prev, [String(sku).toUpperCase()]: Math.max(0, Number(qty) || 0) }));
   };
 
@@ -244,7 +263,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
                           role="radio"
                           aria-checked={false}
                           className="lp-invoice-option"
-                          onClick={() => { setInvoice(option.key); setSent(false); }}
+                          onClick={() => { setInvoice(option.key); setSent(false); if (!preview) track('invoice', {}, { once: true }); }}
                         >
                           <strong>{option.label}</strong>
                           <span>{option.detail}</span>
@@ -324,7 +343,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
           target="_blank"
           rel="noopener noreferrer"
           aria-disabled={lines.length === 0}
-          onClick={(e) => { if (lines.length === 0 || preview) e.preventDefault(); else setSent(true); }}
+          onClick={(e) => { if (lines.length === 0 || preview) e.preventDefault(); else { setSent(true); track('send', { units, total, line: isMixed ? '' : Object.keys(unitsByLine)[0] || '' }); } }}
         >
           {section.cta_label || 'Enviar pedido'}
         </a>

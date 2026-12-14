@@ -14,6 +14,7 @@ import PublicQuote from './PublicQuote';
 import { getCampaign } from './cyberMonday';
 import { getHolidays, holidayPromo } from './holidays';
 import { HolidayGreeting, HolidayTop } from './HolidayHome';
+import { track } from './siteTrack';
 
 const waUrl = (whatsapp) => {
   const number = String(whatsapp?.number || '').replace(/\D/g, '');
@@ -388,6 +389,16 @@ export default function LandingPage() {
       .then((data) => { if (alive && data?.content) setContent(data.content); })
       .catch(() => { /* se queda el contenido inicial */ });
     return () => { alive = false; };
+  }, []);
+
+  // Estadísticas: una visita por sesión, y cada toque en "hablar con un asesor".
+  useEffect(() => {
+    track('visit', {}, { once: true });
+    const onClick = (event) => {
+      if (event.target.closest?.('[data-tt-event="Contact"]')) track('assist', {}, { once: true });
+    };
+    document.addEventListener('click', onClick);
+    return () => document.removeEventListener('click', onClick);
   }, []);
 
   const resolved = useMemo(() => content || DEFAULT_HOME, [content]);

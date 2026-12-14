@@ -7,6 +7,7 @@ import MorningBrief from './MorningBrief';
 import RentabilidadCard from './RentabilidadCard';
 import LineStatsCard from './LineStatsCard';
 import CampaignStatsCard from './CampaignStatsCard';
+import SiteVisitorsCard from './SiteVisitorsCard';
 import SegmentacionCard from './SegmentacionCard';
 
 const getNiceAxisMax = (value) => {
@@ -740,6 +741,7 @@ function AdminDashboard({ token }) {
 
       {(cardGroup === 'todos' || cardGroup === 'ventas') && (
         <>
+          <SiteVisitorsCard token={token} />
           <CampaignStatsCard token={token} />
           <SegmentacionCard token={token} month={selectedMonth} year={selectedYear} />
         </>
