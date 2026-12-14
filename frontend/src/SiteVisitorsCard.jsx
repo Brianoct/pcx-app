@@ -12,6 +12,10 @@ const dayLabel = (iso) => {
   return `${DIAS[date.getUTCDay()]} ${date.getUTCDate()}`;
 };
 const formatBs = (value) => `${Number(value || 0).toLocaleString('es-BO', { maximumFractionDigits: 0 })} Bs`;
+// Nombre del país en español a partir de su código (BO → Bolivia).
+const countryName = (code) => {
+  try { return new Intl.DisplayNames(['es'], { type: 'region' }).of(code) || code; } catch { return code; }
+};
 const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 
 export default function SiteVisitorsCard({ token }) {
@@ -140,6 +144,49 @@ export default function SiteVisitorsCard({ token }) {
             </div>
           </div>
 
+          {data.places && (data.places.bolivia_visitors + data.places.abroad_visitors + data.places.unknown_visitors) > 0 && (
+            <div className="sv-grid">
+              <div>
+                <h4 className="sv-title">Desde Bolivia · {data.places.bolivia_visitors} visitantes ({pct(data.places.bolivia_visitors, top)}%)</h4>
+                {data.places.departments.length === 0 ? (
+                  <p className="dashboard-muted">Sin visitas desde Bolivia en este periodo.</p>
+                ) : (
+                  <ul className="sv-list">
+                    {data.places.departments.map((d) => (
+                      <li key={d.department}>
+                        <div className="sv-funnel-row"><span>{d.department}</span><strong>{d.visitors} <em>{pct(d.visitors, data.places.bolivia_visitors)}%</em></strong></div>
+                        <div className="sv-bar is-soft"><span style={{ width: `${pct(d.visitors, data.places.bolivia_visitors)}%` }} /></div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {data.places.cities.length > 0 && (
+                  <p className="sv-inline sv-cities">
+                    <strong>Ciudades:</strong> {data.places.cities.map((c) => `${c.city} ${c.visitors}`).join(' · ')}
+                  </p>
+                )}
+              </div>
+              <div>
+                <h4 className="sv-title">Fuera de Bolivia · {data.places.abroad_visitors} visitantes ({pct(data.places.abroad_visitors, top)}%)</h4>
+                {data.places.countries.length === 0 ? (
+                  <p className="dashboard-muted">Sin visitas desde otros países en este periodo.</p>
+                ) : (
+                  <ul className="sv-list">
+                    {data.places.countries.map((c) => (
+                      <li key={c.country}>
+                        <div className="sv-funnel-row"><span>{countryName(c.country)}</span><strong>{c.visitors} <em>{pct(c.visitors, data.places.abroad_visitors)}%</em></strong></div>
+                        <div className="sv-bar is-soft"><span style={{ width: `${pct(c.visitors, data.places.abroad_visitors)}%` }} /></div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {data.places.unknown_visitors > 0 && (
+                  <p className="sv-inline sv-cities">Sin ubicación: {data.places.unknown_visitors}.</p>
+                )}
+              </div>
+            </div>
+          )}
+
           <div>
             <h4 className="sv-title">Visitantes por día</h4>
             <div className="sv-days" role="img" aria-label={`Visitantes por día en los últimos ${data.days} días`}>
@@ -154,7 +201,7 @@ export default function SiteVisitorsCard({ token }) {
           </div>
 
           <p className="dashboard-muted sv-note">
-            Cuenta personas distintas por navegador, sin datos personales. No incluye al equipo con sesión en la app. Los pedidos son los enviados a WhatsApp desde la web: que se conviertan en venta depende de Ventas.
+            Cuenta personas distintas por navegador, sin datos personales. La ubicación es aproximada, estimada por la conexión: el país y el departamento son confiables, la ciudad menos. No incluye al equipo con sesión en la app. Los pedidos son los enviados a WhatsApp desde la web: que se conviertan en venta depende de Ventas.
           </p>
         </>
       )}

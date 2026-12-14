@@ -4,6 +4,7 @@
 // y los productos más agregados.
 const express = require('express');
 const rateLimit = require('express-rate-limit');
+const geoip = require('fast-geoip');
 const { pool } = require('../db');
 const { authenticateToken, requireRole } = require('../lib/authMiddleware');
 const { REPORTING_TIMEZONE } = require('../lib/reporting');
@@ -18,6 +19,33 @@ const SOURCES = ['tiktok', 'facebook', 'instagram', 'google', 'whatsapp', 'otro'
 const DEVICES = ['celular', 'computadora'];
 const LINES = ['acero', 'armonia'];
 const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse|monitor/i;
+
+// Departamentos de Bolivia por su código ISO 3166-2, como los entrega la base
+// de ubicaciones.
+const BOLIVIA_DEPARTMENTS = { B: 'Beni', C: 'Cochabamba', H: 'Chuquisaca', L: 'La Paz', N: 'Pando', O: 'Oruro', P: 'Potosí', S: 'Santa Cruz', T: 'Tarija' };
+
+// Ubicación aproximada del visitante a partir de su conexión. Se consulta una
+// base incluida en el servidor (no sale ningún dato a terceros) y la dirección
+// IP se descarta: solo quedan país, departamento y ciudad.
+const locateRequest = async (req) => {
+  try {
+    const forwarded = String(req.get('x-forwarded-for') || '').split(',')[0].trim();
+    const ip = String(req.get('cf-connecting-ip') || forwarded || req.ip || '').replace(/^::ffff:/, '');
+    if (!ip || /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/i.test(ip)) return {};
+    const found = await Promise.race([
+      geoip.lookup(ip),
+      new Promise((resolve) => { setTimeout(() => resolve(null), 400); })
+    ]);
+    if (!found || !found.country) return {};
+    const country = String(found.country).toUpperCase().slice(0, 2);
+    const region = country === 'BO'
+      ? (BOLIVIA_DEPARTMENTS[String(found.region || '').toUpperCase()] || null)
+      : (String(found.region || '').slice(0, 40) || null);
+    return { country, region, city: String(found.city || '').slice(0, 80) || null };
+  } catch {
+    return {};
+  }
+};
 
 const cleanText = (value, max) => String(value || '').replace(/[^\w\-.: áéíóúñÁÉÍÓÚÑ]/g, '').trim().slice(0, max);
 
@@ -42,10 +70,13 @@ router.post('/api/site/track', trackLimiter, async (req, res) => {
     const line = LINES.includes(body.line) ? body.line : null;
     const units = Number.isInteger(body.units) && body.units > 0 && body.units < 100000 ? body.units : null;
     const total = Number.isFinite(Number(body.total)) && Number(body.total) > 0 && Number(body.total) < 10000000 ? Number(body.total) : null;
+    // La ubicación se estima una sola vez, al registrar la visita.
+    const place = event === 'visit' ? await locateRequest(req) : {};
     await pool.query(
-      `INSERT INTO site_events (visitor_id, event, source, campaign, device, line, sku, units, total)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [visitor, event, source, cleanText(body.campaign, 80) || null, device, line, cleanText(body.sku, 40).toUpperCase() || null, units, total]
+      `INSERT INTO site_events (visitor_id, event, source, campaign, device, line, sku, units, total, country, region, city)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [visitor, event, source, cleanText(body.campaign, 80) || null, device, line, cleanText(body.sku, 40).toUpperCase() || null, units, total,
+        place.country || null, place.region || null, place.city || null]
     );
   } catch (err) {
     console.error('Error registrando visita del sitio:', err.message);
@@ -59,7 +90,7 @@ const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
   const today = `(NOW() AT TIME ZONE '${REPORTING_TIMEZONE}')::date`;
   const inRange = `${day} > ${today} - $1::int AND ${day} <= ${today}`;
 
-  const [dailyRes, stageRes, deviceRes, lineRes, productRes, sendRes, assistRes] = await Promise.all([
+  const [dailyRes, stageRes, deviceRes, lineRes, productRes, sendRes, assistRes, placeRes] = await Promise.all([
     // Cada visitante cuenta una vez por día, con el origen de su primera visita.
     db.query(
       `SELECT to_char(d, 'YYYY-MM-DD') AS day, source, COUNT(*)::int AS visitors FROM (
@@ -102,6 +133,14 @@ const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
     db.query(
       `SELECT COUNT(DISTINCT e.visitor_id)::int AS visitors FROM site_events e WHERE ${inRange} AND e.event = 'assist'`,
       [span]
+    ),
+    // Cada visitante cuenta una vez, en el lugar de su primera visita del periodo.
+    db.query(
+      `SELECT country, region, city, COUNT(*)::int AS visitors FROM (
+         SELECT DISTINCT ON (e.visitor_id) e.country, e.region, e.city
+         FROM site_events e WHERE ${inRange} AND e.event = 'visit' ORDER BY e.visitor_id, e.created_at
+       ) t GROUP BY 1, 2, 3`,
+      [span]
     )
   ]);
 
@@ -128,6 +167,24 @@ const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
     { key: 'add', label: 'Agregaron productos', visitors: atLeast(3) },
     { key: 'send', label: 'Enviaron el pedido', visitors: atLeast(4) }
   ];
+  // Bolivia por departamento y ciudad; el resto del mundo por país.
+  const sumBy = (rows, keyOf) => {
+    const map = new Map();
+    for (const row of rows) { const key = keyOf(row); map.set(key, (map.get(key) || 0) + row.visitors); }
+    return [...map.entries()].map(([key, visitors]) => ({ key, visitors })).sort((a, b) => b.visitors - a.visitors);
+  };
+  const inBolivia = placeRes.rows.filter((row) => row.country === 'BO');
+  const abroad = placeRes.rows.filter((row) => row.country && row.country !== 'BO');
+  const places = {
+    bolivia_visitors: inBolivia.reduce((sum, row) => sum + row.visitors, 0),
+    abroad_visitors: abroad.reduce((sum, row) => sum + row.visitors, 0),
+    unknown_visitors: placeRes.rows.filter((row) => !row.country).reduce((sum, row) => sum + row.visitors, 0),
+    departments: sumBy(inBolivia, (row) => row.region || 'Sin departamento').map((d) => ({ department: d.key, visitors: d.visitors })),
+    cities: sumBy(inBolivia.filter((row) => row.city), (row) => `${row.city}|${row.region || ''}`).slice(0, 8)
+      .map((c) => ({ city: c.key.split('|')[0], department: c.key.split('|')[1] || null, visitors: c.visitors })),
+    countries: sumBy(abroad, (row) => row.country).slice(0, 12).map((c) => ({ country: c.key, visitors: c.visitors }))
+  };
+
   const lineCount = (line, event) => lineRes.rows.find((r) => r.line === line && r.event === event)?.visitors || 0;
 
   return {
@@ -141,6 +198,7 @@ const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
     sources,
     funnel,
     devices: deviceRes.rows.sort((a, b) => b.visitors - a.visitors),
+    places,
     lines: LINES.map((line) => ({ line, chose: lineCount(line, 'line'), added: lineCount(line, 'add'), sent: lineCount(line, 'send') })),
     products: productRes.rows
   };

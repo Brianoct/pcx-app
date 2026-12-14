@@ -13315,3 +13315,5 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .edit-gift-row input { width: 76px; min-height: 40px; text-align: center; font-weight: 700; }
 .edit-gift-none { font-size: 0.92rem; }
 .edit-gift small { font-size: 0.78rem; color: var(--text-muted, #6b7280); }
+
+.sv-cities { margin-top: 10px; font-size: 0.8rem; line-height: 1.5; }
