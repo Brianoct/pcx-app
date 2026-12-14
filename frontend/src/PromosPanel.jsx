@@ -119,6 +119,7 @@ const configSummary = (tool) => {
     parts.push(config.gift_mode === 'eleccion'
       ? `el vendedor elige 1 de: ${itemsLabel}`
       : `regalo: ${itemsLabel}`);
+    if (Number(config.gift_limit) > 0) parts.push(`${config.gift_limit} unidades de cada regalo, hasta agotar`);
   }
   if (config.exclusion_group) parts.push(`grupo «${config.exclusion_group}» (no combina con su grupo)`);
   return parts.join(' · ');
@@ -148,6 +149,7 @@ const EMPTY_FORM = {
   discount_percent: '10',
   validity_days: '30',
   gift_mode: 'paquete',
+  gift_limit: '',
   gift_items: [],
   gift_pick: '',
   gift_pick_qty: '1'
@@ -240,6 +242,7 @@ export default function PromosPanel({ token, role }) {
         }
         config.gift_items = form.gift_items;
         config.gift_mode = form.gift_mode === 'eleccion' ? 'eleccion' : 'paquete';
+        if (Number(form.gift_limit) > 0) config.gift_limit = Number(form.gift_limit);
       }
       await apiRequest('/api/promos', {
         method: 'POST',
@@ -465,6 +468,11 @@ export default function PromosPanel({ token, role }) {
                     <option value="paquete">📦 Paquete completo: cada venta se lleva TODA la lista</option>
                     <option value="eleccion">👉 A elección: el vendedor elige UN producto de la lista</option>
                   </select>
+                </label>
+                <label>
+                  Unidades disponibles de cada regalo (opcional)
+                  <input type="number" min="1" inputMode="numeric" value={form.gift_limit} onChange={setField('gift_limit')} placeholder="Ej.: 20" />
+                  <small>El sitio muestra cuántos quedan. Solo las ventas pagadas descuentan. Vacío: sin tope.</small>
                 </label>
                 <label>
                   {form.gift_mode === 'eleccion'

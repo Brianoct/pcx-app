@@ -12,8 +12,8 @@ import { DEFAULT_HOME } from './siteDefaults';
 import { imageSrc, videoEmbedUrl } from './siteMedia';
 import PublicQuote from './PublicQuote';
 import { getCampaign } from './cyberMonday';
-import { getHolidays, holidayPromo } from './holidays';
-import { HolidayGreeting, HolidayTop } from './HolidayHome';
+import { getHolidays, giftPromoTitle, holidayPromo } from './holidays';
+import { GiftPromo, HolidayGreeting, HolidayTop } from './HolidayHome';
 import { track } from './siteTrack';
 
 const waUrl = (whatsapp) => {
@@ -316,7 +316,7 @@ function Testimonials({ section }) {
   );
 }
 
-const Quote = ({ section, content, preview, campaign, promoNote, lineFromTop }) => <PublicQuote section={section} whatsapp={content.whatsapp} preview={preview} campaign={campaign} promoNote={promoNote} lineFromTop={lineFromTop} linePhotos={content.holidays} />;
+const Quote = ({ section, content, preview, campaign, promoNote, lineFromTop, gift }) => <PublicQuote section={section} whatsapp={content.whatsapp} preview={preview} campaign={campaign} promoNote={promoNote} lineFromTop={lineFromTop} linePhotos={content.holidays} gift={gift} />;
 
 // Render puro del contenido: lo usa la página pública y también la vista
 // previa del editor de Marketing (con el borrador en vez de lo publicado).
@@ -325,7 +325,16 @@ export function LandingContent({ content, preview = false }) {
   // Navidad y Año Nuevo: en la vista previa del editor se muestra siempre,
   // para que Marketing vea sus promos antes de la fecha.
   const holiday = useMemo(() => getHolidays(undefined, { force: preview }), [preview]);
-  const promoTitle = holiday ? holidayPromo(content, holiday.index).title : '';
+  // Promo de regalo vigente (Promos → Regalo por compra), con lo que queda.
+  const [gift, setGift] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    apiRequest('/api/site/gift-promo')
+      .then((data) => { if (alive) setGift(data?.promo || null); })
+      .catch(() => { /* sin promo de regalo */ });
+    return () => { alive = false; };
+  }, []);
+  const promoTitle = (holiday ? holidayPromo(content, holiday.index).title : '') || giftPromoTitle(gift);
   const holidayMessage = promoTitle
     ? `Hola PCX, quiero que un asesor me ayude con mi pedido. Vi la promo de la semana: ${promoTitle}.`
     : 'Hola PCX, quiero que un asesor me ayude a armar mi pedido y conocer la promo de la semana.';
@@ -350,7 +359,7 @@ export function LandingContent({ content, preview = false }) {
   const navLinks = SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
   // En fiestas la línea se elige arriba, en las tarjetas con foto. Quien llega
   // al pedido sin haber elegido ve la pregunta ahí: nadie se la salta.
-  const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle };
+  const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle, gift };
   return (
     <div className={`lp ${holiday ? 'is-fiestas' : ''}`}>
       <CampaignStrip campaign={campaign} />
@@ -358,8 +367,14 @@ export function LandingContent({ content, preview = false }) {
       <main>
         <PromoBanner campaign={campaign} content={content} preview={preview} />
         {holiday
-          ? <HolidayTop holiday={holiday} content={content} preview={preview} assistedUrl={whatsappUrl} />
+          ? <HolidayTop holiday={holiday} content={content} preview={preview} assistedUrl={whatsappUrl} gift={gift} />
           : <Doors campaign={campaign} content={content} preview={preview} />}
+        {/* Fuera de fiestas, la promo de regalo se explica justo antes del pedido. */}
+        {!holiday && gift && (
+          <section className="lp-fx lp-fx-giftonly" aria-label="Promoción de regalo">
+            <div className="lp-fx-inner"><GiftPromo gift={gift} /></div>
+          </section>
+        )}
         {quote && <Quote section={quote} {...shared} />}
         <Guide />
         {video && <Video section={video} {...shared} />}

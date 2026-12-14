@@ -2,7 +2,7 @@
 // promos y las dos líneas con su foto. Reemplaza a "Compra tu tablero como
 // prefieras" mientras dura la campaña (ver holidays.js).
 import { imageSrc } from './siteMedia';
-import { holidayPromo, linePhoto } from './holidays';
+import { giftPromoTitle, holidayPromo, linePhoto } from './holidays';
 
 const FLAKES = [
   [4, 5, 0.5, 11, 0], [11, 3, 0.35, 15, 3], [19, 6, 0.45, 9, 6], [27, 4, 0.3, 13, 1],
@@ -89,9 +89,61 @@ const LINES = [
   { key: 'armonia', tag: 'Línea PCX Armonía', title: 'Para mi casa u oficina', text: 'Una casa sin cosas tiradas. Para escritorio, cocina, entrada y lavandería.', cta: 'Es para mi casa u oficina', alt: 'Tablero PCX Armonía en casa', main: false }
 ];
 
-export function HolidayTop({ holiday, content, preview, assistedUrl }) {
+// Explica la promo de regalo: qué se regala, con qué compra y cuántos quedan.
+// Los datos salen de Promos (Regalo por compra); solo las ventas pagadas
+// descuentan del contador.
+export function GiftPromo({ gift }) {
+  if (!gift || !Array.isArray(gift.gifts) || gift.gifts.length === 0) return null;
+  const choice = gift.mode === 'eleccion' && gift.gifts.length > 1;
+  return (
+    <div className="lp-fx-gift" id="regalo">
+      <div className="lp-fx-head">
+        <h2>{choice ? 'Elige tu regalo' : 'Tu regalo'}</h2>
+        <p>
+          Con tu compra desde <strong>{gift.min_total} Bs</strong> en precio sin factura{choice ? `, te llevas uno de estos ${gift.gifts.length} regalos. Tú eliges.` : ', te llevas este regalo.'}
+        </p>
+      </div>
+      <ul className="lp-fx-gifts">
+        {gift.gifts.map((item) => {
+          const out = item.remaining === 0;
+          const photo = imageSrc(item.image_url);
+          return (
+            <li key={item.sku} className={`lp-fx-gift-card ${out ? 'is-out' : ''}`}>
+              {photo && <img src={photo} alt={item.name} loading="lazy" />}
+              <div className="lp-fx-gift-body">
+                <strong>{item.qty > 1 ? `${item.qty} × ` : ''}{item.name}</strong>
+                {item.remaining == null ? (
+                  <span className="lp-fx-gift-left">Disponible</span>
+                ) : out ? (
+                  <span className="lp-fx-gift-left">Agotado</span>
+                ) : (
+                  <>
+                    <span className="lp-fx-gift-left">Quedan {item.remaining} de {item.limit}</span>
+                    <span className="lp-fx-gift-bar" aria-hidden="true"><span style={{ width: `${Math.round((item.remaining / item.limit) * 100)}%` }} /></span>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <ol className="lp-fx-gift-steps">
+        <li><strong>1.</strong> Arma un pedido desde {gift.min_total} Bs.</li>
+        <li><strong>2.</strong> {choice ? 'Elige tu regalo al enviar el pedido.' : 'Envía tu pedido.'}</li>
+        <li><strong>3.</strong> Paga y lo recibes junto con tu compra.</li>
+      </ol>
+      <p className="lp-fx-gift-note">Un regalo por pedido. Se entregan por orden de pago, hasta agotar: cotizar no aparta el regalo.</p>
+    </div>
+  );
+}
+
+export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null }) {
   const { index, week, weeks, christmas } = holiday;
-  const promo = holidayPromo(content, index);
+  const written = holidayPromo(content, index);
+  // Sin texto escrito para la semana, la portada anuncia la promo de regalo.
+  const promo = written.title || !gift
+    ? written
+    : { title: giftPromoTitle(gift), detail: gift.mode === 'eleccion' && gift.gifts.length > 1 ? `Elige 1 de ${gift.gifts.length} regalos. Hasta agotar.` : 'Hasta agotar.' };
   const next = weeks[index + 1] || null;
   const deadline = String(content?.holidays?.christmas_deadline || '').trim();
   return (
@@ -136,6 +188,8 @@ export function HolidayTop({ holiday, content, preview, assistedUrl }) {
           </div>
         </div>
 
+        <GiftPromo gift={gift} />
+
         <div className="lp-fx-head">
           <h2>Calendario de promos</h2>
           <p>Una por semana, de lunes a domingo.</p>
@@ -143,7 +197,7 @@ export function HolidayTop({ holiday, content, preview, assistedUrl }) {
         <ol className="lp-fx-weeks">
           {weeks.map((w, i) => {
             const state = i < index ? 'past' : i === index ? 'now' : 'next';
-            const title = holidayPromo(content, i).title;
+            const title = i === index ? promo.title : holidayPromo(content, i).title;
             return (
               <li key={w.tag} className={`lp-fx-week is-${state}`}>
                 <span className="lp-fx-week-tag">{state === 'now' ? 'Esta semana' : w.tag}</span>

@@ -359,6 +359,8 @@ const applyPromosToNewQuote = async (client, { quoteId, total, status, customerP
         const actualGifts = Array.isArray(giftItems) ? giftItems.filter((item) => item && item.sku) : [];
         snapshot.push({
           tool: 'regalo',
+          // Identifica la promo: con esto se cuenta cuántos regalos quedan.
+          tool_id: tool.id,
           name: tool.name,
           min_total: minTotal,
           gift_items: actualGifts.length > 0
@@ -435,8 +437,45 @@ const syncPromoTicketsForQuote = async (quoteId) => {
   }
 };
 
+// Regalos ya entregados por promo: unidades de cada SKU en ventas PAGADAS que
+// llevan esa promo de regalo. Una cotización sin pagar no aparta ninguno.
+// Devuelve Map(tool.id → Map(sku → unidades)).
+const loadGiftUsage = async (tools = [], client = pool) => {
+  const usage = new Map(tools.map((tool) => [tool.id, new Map()]));
+  if (tools.length === 0) return usage;
+  const res = await client.query(
+    `SELECT p->>'tool_id' AS tool_id, p->>'name' AS name, UPPER(TRIM(g->>'sku')) AS sku,
+            SUM(GREATEST(1, COALESCE(NULLIF(g->>'qty', '')::numeric, 1)))::int AS used
+     FROM quotes q,
+          LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(q.promos) = 'array' THEN q.promos ELSE '[]'::jsonb END) p,
+          LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(p->'gift_items') = 'array' THEN p->'gift_items' ELSE '[]'::jsonb END) g
+     WHERE q.status = ANY($1::text[]) AND p->>'tool' = 'regalo'
+     GROUP BY 1, 2, 3`,
+    [PAID_QUOTE_STATUSES]
+  );
+  for (const row of res.rows) {
+    // Ventas guardadas antes de que la promo viajara con su id: por nombre.
+    const tool = row.tool_id
+      ? tools.find((t) => String(t.id) === String(row.tool_id))
+      : tools.find((t) => t.name === row.name);
+    if (!tool || !row.sku) continue;
+    const bySku = usage.get(tool.id);
+    bySku.set(row.sku, (bySku.get(row.sku) || 0) + row.used);
+  }
+  return usage;
+};
+
+// Cuántas unidades quedan de un regalo. null = la promo no tiene tope.
+const giftRemaining = (tool, usage, sku) => {
+  const limit = Number(tool?.config?.gift_limit || 0);
+  if (!limit) return null;
+  return Math.max(0, limit - (usage.get(tool.id)?.get(String(sku).toUpperCase()) || 0));
+};
+
 module.exports = {
   PAID_QUOTE_STATUSES,
+  giftRemaining,
+  loadGiftUsage,
   PROMO_TOOL_TYPES,
   applyPromosToNewQuote,
   refreshAccessoryDiscountSnapshot,

@@ -1100,8 +1100,10 @@ export default function QuoteTool({ token, user }) {
       if (!(total > 0 && total >= Number(promo.config?.min_total || 0))) continue;
       const gifts = Array.isArray(promo.gift_products) ? promo.gift_products : [];
       if (gifts.length === 0) continue;
+      // A elección: el elegido o, si no eligió, el primero que aún queda.
+      const available = gifts.filter((gift) => gift.remaining !== 0);
       const chosen = promo.config?.gift_mode === 'eleccion'
-        ? [gifts.find((gift) => gift.sku === giftChoiceByPromo[promo.id]) || gifts[0]]
+        ? [gifts.find((gift) => gift.sku === giftChoiceByPromo[promo.id] && gift.remaining !== 0) || available[0]].filter(Boolean)
         : gifts;
       for (const gift of chosen) {
         const prev = giftItemsMap.get(gift.sku);
@@ -1975,7 +1977,7 @@ export default function QuoteTool({ token, user }) {
                       const gifts = Array.isArray(promo.gift_products) ? promo.gift_products : [];
                       const earned = reachesMin && total > 0;
                       const isChoiceMode = config.gift_mode === 'eleccion';
-                      const chosenSku = giftChoiceByPromo[promo.id] || gifts[0]?.sku || '';
+                      const chosenSku = giftChoiceByPromo[promo.id] || gifts.find((gift) => gift.remaining !== 0)?.sku || gifts[0]?.sku || '';
                       const bundleLabel = isChoiceMode
                         ? `el cliente elige 1 de ${gifts.length} regalos`
                         : gifts.map((gift) => `${gift.qty}× ${gift.name}`).join(' + ');
@@ -1995,8 +1997,9 @@ export default function QuoteTool({ token, user }) {
                               title="Regalo que se lleva este cliente"
                             >
                               {gifts.map((gift) => (
-                                <option key={gift.sku} value={gift.sku}>
+                                <option key={gift.sku} value={gift.sku} disabled={gift.remaining === 0}>
                                   {gift.qty > 1 ? `${gift.qty}× ` : ''}{gift.name}
+                                  {gift.remaining === 0 ? ' · AGOTADO' : gift.remaining != null ? ` · quedan ${gift.remaining}` : ''}
                                 </option>
                               ))}
                             </select>

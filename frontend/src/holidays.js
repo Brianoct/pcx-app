@@ -50,3 +50,6 @@ export const holidayPromo = (content, index) => {
 // si no subió ninguna, la que viene con el sitio.
 const LINE_PHOTOS = { acero: '/lineas/acero.jpg', armonia: '/lineas/armonia.jpg' };
 export const linePhoto = (content, line) => String(content?.holidays?.[`${line}_image`] || '').trim() || LINE_PHOTOS[line] || '';
+
+// Texto corto de la promo de regalo, para la portada y el mensaje a Ventas.
+export const giftPromoTitle = (gift) => (gift ? `Regalo con tu compra desde ${gift.min_total} Bs` : '');

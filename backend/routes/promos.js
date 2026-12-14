@@ -5,7 +5,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { pool } = require('../db');
 const { authenticateToken, requireRole } = require('../lib/authMiddleware');
-const { PROMO_TOOL_TYPES } = require('../lib/promos');
+const { PROMO_TOOL_TYPES, giftRemaining, loadGiftUsage } = require('../lib/promos');
 
 const router = express.Router();
 
@@ -49,6 +49,10 @@ const sanitizeConfig = (tool, rawConfig = {}) => {
     // Modo del regalo: 'paquete' (cada venta se lleva TODO, comportamiento
     // histórico) o 'eleccion' (el vendedor elige UN producto de la lista).
     if (rawConfig.gift_mode === 'eleccion') config.gift_mode = 'eleccion';
+    // Tope opcional: unidades disponibles de CADA regalo (p. ej. 20). Al
+    // agotarse uno, deja de ofrecerse.
+    const giftLimit = Number.parseInt(rawConfig.gift_limit, 10);
+    if (Number.isInteger(giftLimit) && giftLimit >= 1 && giftLimit <= 100000) config.gift_limit = giftLimit;
     // Paquete de regalo: lista de {sku, qty}. Acepta el formato viejo
     // gift_skus (solo skus) como qty 1.
     const rawItems = Array.isArray(rawConfig.gift_items)
@@ -127,6 +131,11 @@ router.get('/api/promos/active', authenticateToken, async (_req, res) => {
           }))
           .filter((item) => item.sku && nameBySku.has(item.sku))
           .map((item) => ({ ...item, name: nameBySku.get(item.sku) }));
+      }
+      // Con tope: cuántos quedan de cada regalo (solo cuentan ventas pagadas).
+      const usage = await loadGiftUsage(regaloRows);
+      for (const row of regaloRows) {
+        row.gift_products = (row.gift_products || []).map((item) => ({ ...item, remaining: giftRemaining(row, usage, item.sku) }));
       }
     }
     res.json({ promos: rows });
