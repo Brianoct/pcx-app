@@ -13307,3 +13307,11 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .promo-gift-help { display: block; font-size: 0.8rem; color: #52514e; line-height: 1.4; }
 
 .promo-gift-summary { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: #f1f7ff; border: 1px solid #cfe0f7; font-size: 0.88rem; line-height: 1.45; color: #1f3350; }
+
+/* Historial: corregir el regalo de una venta */
+.edit-gift { display: flex; flex-direction: column; gap: 6px; }
+.edit-gift-title { font-size: 0.82rem; font-weight: 700; color: var(--text-muted, #6b7280); }
+.edit-gift-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.edit-gift-row input { width: 76px; min-height: 40px; text-align: center; font-weight: 700; }
+.edit-gift-none { font-size: 0.92rem; }
+.edit-gift small { font-size: 0.78rem; color: var(--text-muted, #6b7280); }
