@@ -13305,3 +13305,5 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .promo-form-title { margin: 0 0 12px; font-size: 1.05rem; font-weight: 800; }
 .promo-gift-chip-qty { width: 66px; min-height: 30px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(11, 11, 11, 0.2); font: inherit; font-weight: 700; text-align: center; background: #fff; }
 .promo-gift-help { display: block; font-size: 0.8rem; color: #52514e; line-height: 1.4; }
+
+.promo-gift-summary { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: #f1f7ff; border: 1px solid #cfe0f7; font-size: 0.88rem; line-height: 1.45; color: #1f3350; }
