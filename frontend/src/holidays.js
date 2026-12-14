@@ -11,7 +11,7 @@ export const HOLIDAY_WEEKS = [
 ];
 export const HOLIDAYS_END = Date.parse('2027-01-11T04:00:00Z');
 // El árbol, el muñeco de nieve y el nacimiento se quedan hasta el 25.
-const CHRISTMAS_END = Date.parse('2026-12-26T04:00:00Z');
+export const CHRISTMAS_END = Date.parse('2026-12-26T04:00:00Z');
 
 // Para revisar antes de la fecha: ?fiestas=1 … ?fiestas=4 (semana) o
 // ?fiestas=off (diseño normal) en la dirección.

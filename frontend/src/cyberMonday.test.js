@@ -84,6 +84,9 @@ describe('Navidad y Año Nuevo', () => {
     const { getPdfCampaign } = await import('./cyberMonday');
     expect(getPdfCampaign(Date.parse('2026-12-13T23:59:00-04:00'))).toBe(null);
     expect(getPdfCampaign(Date.parse('2026-12-14T00:00:00-04:00'))).toBe('fiestas');
+    expect(getPdfCampaign(Date.parse('2026-12-25T23:59:00-04:00'))).toBe('fiestas');
+    expect(getPdfCampaign(Date.parse('2026-12-26T00:00:00-04:00'))).toBe('anio');
+    expect(getPdfCampaign(Date.parse('2027-01-10T23:59:00-04:00'))).toBe('anio');
     expect(getPdfCampaign(Date.parse('2027-01-11T00:00:00-04:00'))).toBe(null);
   });
 });

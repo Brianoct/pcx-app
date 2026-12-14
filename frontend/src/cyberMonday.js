@@ -1,4 +1,4 @@
-import { HOLIDAY_WEEKS, HOLIDAYS_END } from './holidays';
+import { CHRISTMAS_END, HOLIDAY_WEEKS, HOLIDAYS_END } from './holidays';
 
 // Cyber Monday 2026 en el inicio público.
 //   · Pedido armado por el cliente, sin asesor: 20 % de descuento.
@@ -62,7 +62,9 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
 export const getPdfCampaign = (now = Date.now()) => {
   if (now >= BLACK_FRIDAY.startsAt && now < BLACK_FRIDAY.endsAt) return 'bf';
   if (now >= CYBER_MONDAY.startsAt && now < CYBER_MONDAY.endsAt) return 'cm';
-  if (now >= HOLIDAY_WEEKS[0].startsAt && now < HOLIDAYS_END) return 'fiestas';
+  // Navidad hasta el 25; después, Año Nuevo hasta el fin de la campaña.
+  if (now >= HOLIDAY_WEEKS[0].startsAt && now < CHRISTMAS_END) return 'fiestas';
+  if (now >= CHRISTMAS_END && now < HOLIDAYS_END) return 'anio';
   return null;
 };
 
