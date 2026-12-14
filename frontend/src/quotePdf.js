@@ -47,6 +47,20 @@ const PDF_THEMES = {
     snow: true,
     // En vez de las barras inclinadas, el nacimiento del inicio público.
     art: 'nativity'
+  },
+  // Año Nuevo, del 26 de diciembre al fin de la campaña: mismos colores, con
+  // fuegos artificiales en lugar del nacimiento.
+  anio: {
+    dark: [11, 18, 38],
+    accent: [242, 207, 115],
+    onAccent: [11, 18, 38],
+    soft: [251, 243, 214],
+    softText: [113, 78, 12],
+    words: ['FELIZ', '2027'],
+    tagline: 'Empieza el año con todo en su lugar.',
+    until: 'AÑO NUEVO',
+    saving: 'con la promo de Año Nuevo',
+    art: 'fireworks'
   }
 };
 
@@ -193,6 +207,30 @@ export function generateModernQuotePdf({
     doc.setLineJoin('miter');
   };
 
+  // Fuegos artificiales de Año Nuevo: tres estallidos de rayos dorados y
+  // blancos sobre la franja. `x0`: borde izquierdo de la zona de 46 mm.
+  const drawFireworks = (x0, y0, h) => {
+    const burst = (cx, cy, radius, rays, color) => {
+      doc.setDrawColor(...color);
+      doc.setFillColor(...color);
+      doc.setLineCap('round');
+      for (let i = 0; i < rays; i += 1) {
+        const angle = (Math.PI * 2 * i) / rays - Math.PI / 2;
+        const long = i % 2 === 0;
+        const inner = radius * 0.28;
+        const outer = radius * (long ? 1 : 0.68);
+        doc.setLineWidth(long ? 0.4 : 0.28);
+        doc.line(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner, cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
+        if (long) doc.circle(cx + Math.cos(angle) * (radius * 1.14), cy + Math.sin(angle) * (radius * 1.14), 0.3, 'F');
+      }
+      doc.circle(cx, cy, 0.5, 'F');
+      doc.setLineCap('butt');
+    };
+    burst(x0 + 14, y0 + h * 0.5, 7.4, 16, theme.accent);
+    burst(x0 + 31, y0 + h * 0.36, 5.2, 14, [244, 241, 232]);
+    burst(x0 + 39, y0 + h * 0.7, 3.6, 12, theme.accent);
+  };
+
   // Franja de campaña bajo el encabezado. Devuelve cuánto baja el resto.
   const drawCampaign = (y) => {
     if (!theme) return 0;
@@ -222,7 +260,9 @@ export function generateModernQuotePdf({
     const h = 24;
     doc.setFillColor(...theme.dark);
     doc.roundedRect(left, y, tableW, h, 2.4, 2.4, 'F');
-    if (theme.art === 'nativity') {
+    if (theme.art === 'fireworks') {
+      drawFireworks(right - 50, y, h);
+    } else if (theme.art === 'nativity') {
       // El dibujo ocupa el lado derecho de la franja, en lugar del sello.
       drawNativity(right - 52, y + 2.6, 45);
     } else {

@@ -13300,3 +13300,8 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .lp .lp-quote-gift.is-earned { font-weight: 700; color: #bbf7d0; }
 .lp .lp-quote-gift label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lp .lp-quote-gift select { min-height: 40px; max-width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.3); background: #fff; color: #1c1917; font: inherit; font-weight: 600; }
+
+/* Promos: editar una herramienta y las unidades de regalo por venta */
+.promo-form-title { margin: 0 0 12px; font-size: 1.05rem; font-weight: 800; }
+.promo-gift-chip-qty { width: 66px; min-height: 30px; padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(11, 11, 11, 0.2); font: inherit; font-weight: 700; text-align: center; background: #fff; }
+.promo-gift-help { display: block; font-size: 0.8rem; color: #52514e; line-height: 1.4; }

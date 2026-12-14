@@ -377,7 +377,7 @@ async function deductStockForQuote(client, quoteId, storeLocation, lineItems, gi
         if (stockCheck.rowCount === 0) throw new Error(`Producto ${sku} no encontrado`);
         const currentStock = Number(stockCheck.rows[0][warehouseField] || 0);
 
-        if (currentStock < qty) throw new Error(`Stock insuficiente para ${sku}`);
+        if (currentStock < qty) throw new Error(`Stock insuficiente para ${sku} en ${storeLocation}: hay ${currentStock} y se necesitan ${qty}`);
 
         await client.query(
           `UPDATE products SET ${warehouseField} = ${warehouseField} - $1, last_updated = NOW() WHERE sku = $2`,
@@ -399,7 +399,7 @@ async function deductStockForQuote(client, quoteId, storeLocation, lineItems, gi
     if (stockCheck.rowCount === 0) throw new Error(`Producto ${sku} no encontrado`);
     const currentStock = Number(stockCheck.rows[0][warehouseField] || 0);
 
-    if (currentStock < qty) throw new Error(`Stock insuficiente para ${sku}`);
+    if (currentStock < qty) throw new Error(`Stock insuficiente para ${sku} en ${storeLocation}: hay ${currentStock} y se necesitan ${qty}`);
 
     await client.query(
       `UPDATE products SET ${warehouseField} = ${warehouseField} - $1, last_updated = NOW() WHERE sku = $2`,
@@ -416,7 +416,7 @@ async function deductStockForQuote(client, quoteId, storeLocation, lineItems, gi
     );
     if (stockCheck.rowCount === 0) throw new Error(`Producto de regalo ${giftItem.sku} no encontrado`);
     const currentStock = Number(stockCheck.rows[0][warehouseField] || 0);
-    if (currentStock < giftItem.qty) throw new Error(`Stock insuficiente para regalo ${giftItem.sku}`);
+    if (currentStock < giftItem.qty) throw new Error(`Stock insuficiente para regalo ${giftItem.sku} en ${storeLocation}: hay ${currentStock} y se necesitan ${giftItem.qty}`);
     await client.query(
       `UPDATE products SET ${warehouseField} = ${warehouseField} - $1, last_updated = NOW() WHERE sku = $2`,
       [giftItem.qty, giftItem.sku]

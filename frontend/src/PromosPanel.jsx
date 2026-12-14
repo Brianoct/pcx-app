@@ -164,6 +164,8 @@ export default function PromosPanel({ token, role }) {
   const [notice, setNotice] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  // Herramienta que se está editando (null = el formulario crea una nueva).
+  const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const [codesByTool, setCodesByTool] = useState({});
@@ -206,6 +208,45 @@ export default function PromosPanel({ token, role }) {
     });
   };
 
+  // Unidades de un regalo que se lleva CADA venta (casi siempre 1).
+  const setGiftItemQty = (sku, value) => {
+    const qty = Math.max(1, Math.min(100, Number.parseInt(value, 10) || 1));
+    setForm((prev) => ({ ...prev, gift_items: prev.gift_items.map((item) => (item.sku === sku ? { ...item, qty } : item)) }));
+  };
+
+  // Carga una herramienta existente en el formulario para corregirla.
+  const startEdit = (tool) => {
+    const config = tool.config || {};
+    const items = Array.isArray(config.gift_items)
+      ? config.gift_items
+      : (Array.isArray(config.gift_skus) ? config.gift_skus.map((sku) => ({ sku, qty: 1 })) : []);
+    const text = (value) => (value === undefined || value === null ? '' : String(value));
+    setForm({
+      ...EMPTY_FORM,
+      tool: tool.tool,
+      name: tool.name || '',
+      starts_on: text(tool.starts_on).slice(0, 10),
+      ends_on: text(tool.ends_on).slice(0, 10),
+      campaign_id: text(tool.campaign_id),
+      min_total: text(config.min_total),
+      exclusion_group: text(config.exclusion_group),
+      bs_per_ticket: text(config.bs_per_ticket),
+      max_tickets: text(config.max_tickets ?? EMPTY_FORM.max_tickets),
+      discount_percent: text(config.discount_percent ?? EMPTY_FORM.discount_percent),
+      validity_days: text(config.validity_days ?? EMPTY_FORM.validity_days),
+      gift_mode: config.gift_mode === 'eleccion' ? 'eleccion' : 'paquete',
+      gift_limit: text(config.gift_limit),
+      gift_items: items.map((item) => ({ sku: String(item.sku || '').toUpperCase(), qty: Math.max(1, Number.parseInt(item.qty, 10) || 1) }))
+    });
+    setEditingId(tool.id);
+    setShowForm(true);
+    setError('');
+    setNotice('');
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const closeForm = () => { setForm(EMPTY_FORM); setEditingId(null); setShowForm(false); };
+
   const removeGiftItem = (sku) => {
     setForm((prev) => ({ ...prev, gift_items: prev.gift_items.filter((item) => item.sku !== sku) }));
   };
@@ -244,25 +285,25 @@ export default function PromosPanel({ token, role }) {
         config.gift_mode = form.gift_mode === 'eleccion' ? 'eleccion' : 'paquete';
         if (Number(form.gift_limit) > 0) config.gift_limit = Number(form.gift_limit);
       }
-      await apiRequest('/api/promos', {
-        method: 'POST',
-        token,
-        body: {
-          tool: form.tool,
-          name: form.name.trim(),
-          starts_on: form.starts_on || null,
-          ends_on: form.ends_on || null,
-          campaign_id: form.campaign_id || null,
-          active: false,
-          config
-        }
-      });
-      setForm(EMPTY_FORM);
-      setShowForm(false);
-      setNotice('Herramienta creada. Actívala cuando estés listo.');
+      const body = {
+        name: form.name.trim(),
+        starts_on: form.starts_on || null,
+        ends_on: form.ends_on || null,
+        campaign_id: form.campaign_id || null,
+        config
+      };
+      if (editingId) {
+        // Editar no cambia el tipo de herramienta ni si está activa.
+        await apiRequest(`/api/promos/${editingId}`, { method: 'PATCH', token, body });
+      } else {
+        await apiRequest('/api/promos', { method: 'POST', token, body: { ...body, tool: form.tool, active: false } });
+      }
+      const wasEditing = Boolean(editingId);
+      closeForm();
+      setNotice(wasEditing ? 'Cambios guardados.' : 'Herramienta creada. Actívala cuando estés listo.');
       load();
     } catch (err) {
-      setError(err.message || 'No se pudo crear');
+      setError(err.message || (editingId ? 'No se pudo guardar' : 'No se pudo crear'));
     } finally {
       setSaving(false);
     }
@@ -361,7 +402,7 @@ export default function PromosPanel({ token, role }) {
 
       {canManage && (
         <div className="promo-toolbar">
-          <button type="button" className="btn btn-primary" onClick={() => setShowForm((v) => !v)}>
+          <button type="button" className="btn btn-primary" onClick={() => (showForm ? closeForm() : setShowForm(true))}>
             {showForm ? 'Cancelar' : '+ Nueva herramienta'}
           </button>
         </div>
@@ -369,10 +410,11 @@ export default function PromosPanel({ token, role }) {
 
       {showForm && canManage && (
         <form className="card promo-form" onSubmit={createTool}>
+          {editingId && <h3 className="promo-form-title">Editar: {form.name || 'herramienta'}</h3>}
           <div className="promo-form-grid">
             <label>
               Herramienta
-              <select value={form.tool} onChange={setField('tool')}>
+              <select value={form.tool} onChange={setField('tool')} disabled={Boolean(editingId)} title={editingId ? 'El tipo no se cambia al editar' : undefined}>
                 <option value="envio_gratis">🚚 Envío gratis</option>
                 <option value="sorteo">🎟️ Sorteo</option>
                 <option value="cupon">🎫 Cupón próxima compra</option>
@@ -492,7 +534,7 @@ export default function PromosPanel({ token, role }) {
                       min="1"
                       max="100"
                       className="promo-gift-qty"
-                      title="Cantidad de este producto en el paquete"
+                      title="Unidades que se lleva cada venta (casi siempre 1)"
                       value={form.gift_pick_qty}
                       onChange={setField('gift_pick_qty')}
                     />
@@ -502,10 +544,27 @@ export default function PromosPanel({ token, role }) {
                   </div>
                 </label>
                 {form.gift_items.length > 0 && (
+                  <small className="promo-gift-help">
+                    El número junto a cada regalo es lo que se lleva <strong>cada venta</strong>, casi siempre 1. El total disponible va en "Unidades disponibles de cada regalo".
+                  </small>
+                )}
+                {form.gift_items.length > 0 && (
                   <div className="promo-gift-chips">
                     {form.gift_items.map((item) => (
                       <span key={item.sku} className="promo-gift-chip">
-                        🎁 {item.qty}× {productName(item.sku)}
+                        🎁
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          inputMode="numeric"
+                          className="promo-gift-chip-qty"
+                          aria-label={`Unidades de ${productName(item.sku)} por venta`}
+                          title="Unidades que se lleva cada venta"
+                          value={item.qty}
+                          onChange={(e) => setGiftItemQty(item.sku, e.target.value)}
+                        />
+                        × {productName(item.sku)}
                         <button type="button" aria-label={`Quitar ${item.sku}`} onClick={() => removeGiftItem(item.sku)}>✕</button>
                       </span>
                     ))}
@@ -515,7 +574,7 @@ export default function PromosPanel({ token, role }) {
             )}
           </div>
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? 'Creando…' : 'Crear herramienta'}
+            {editingId ? (saving ? 'Guardando…' : 'Guardar cambios') : (saving ? 'Creando…' : 'Crear herramienta')}
           </button>
         </form>
       )}
@@ -573,6 +632,9 @@ export default function PromosPanel({ token, role }) {
                     >
                       {tool.active ? 'Desactivar' : 'Activar'}
                     </button>
+                  )}
+                  {canManage && (
+                    <button type="button" className="btn btn-outline" onClick={() => startEdit(tool)}>Editar</button>
                   )}
                   {(tool.tool === 'sorteo' || tool.tool === 'cupon') && (
                     <button type="button" className="btn btn-outline" onClick={() => toggleRegistry(tool)}>
