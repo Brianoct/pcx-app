@@ -77,6 +77,7 @@ function Nativity() {
 }
 
 const goToQuote = () => document.getElementById('cotizar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+const goToChoose = () => document.getElementById('elegir-lugar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 // Abre el pedido ya en la línea elegida (PublicQuote escucha este aviso).
 const goToLine = (line) => {
   window.dispatchEvent(new CustomEvent('pcx:line', { detail: line }));
@@ -121,7 +122,8 @@ export function HolidayTop({ holiday, content, preview, assistedUrl }) {
             </p>
           </div>
           <div className="lp-fx-promo-actions">
-            <button type="button" className="lp-fx-btn is-main" onClick={goToQuote}>Armar mi pedido</button>
+            {/* Lleva a elegir dónde lo va a usar: es el primer paso del pedido. */}
+            <button type="button" className="lp-fx-btn is-main" onClick={goToChoose}>Armar mi pedido</button>
             <a
               className="lp-fx-btn"
               data-tt-event="Contact"
@@ -155,7 +157,7 @@ export function HolidayTop({ holiday, content, preview, assistedUrl }) {
           })}
         </ol>
 
-        <div className="lp-fx-head">
+        <div className="lp-fx-head" id="elegir-lugar">
           <h2>¿Dónde lo vas a usar?</h2>
           <p>Tu propósito de año nuevo empieza por elegir el lugar.</p>
         </div>
