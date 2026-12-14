@@ -115,11 +115,16 @@ const configSummary = (tool) => {
     const items = Array.isArray(config.gift_items)
       ? config.gift_items
       : (Array.isArray(config.gift_skus) ? config.gift_skus.map((sku) => ({ sku, qty: 1 })) : []);
-    const itemsLabel = items.map((item) => `${item.qty}× ${item.name || item.sku}`).join(config.gift_mode === 'eleccion' ? ' / ' : ' + ');
+    const perSale = (item) => (Number(item.qty) > 1 ? `${item.qty}× ` : '');
+    const itemsLabel = items.map((item) => `${perSale(item)}${item.name || item.sku}`).join(config.gift_mode === 'eleccion' ? ' / ' : ' + ');
     parts.push(config.gift_mode === 'eleccion'
-      ? `el vendedor elige 1 de: ${itemsLabel}`
+      ? `cada venta se lleva 1 regalo a elegir: ${itemsLabel}`
       : `regalo: ${itemsLabel}`);
-    if (Number(config.gift_limit) > 0) parts.push(`${config.gift_limit} unidades de cada regalo, hasta agotar`);
+    if (Number(config.gift_limit) > 0) parts.push(`hay ${config.gift_limit} de cada regalo, hasta agotar`);
+    // Elección con más de 1 por venta casi siempre es un error de carga.
+    if (config.gift_mode === 'eleccion' && items.some((item) => Number(item.qty) > 1)) {
+      parts.push('⚠️ cada venta se lleva más de 1 unidad: abre Editar y guarda para dejarlo en 1');
+    }
   }
   if (config.exclusion_group) parts.push(`grupo «${config.exclusion_group}» (no combina con su grupo)`);
   return parts.join(' · ');
@@ -148,7 +153,7 @@ const EMPTY_FORM = {
   max_tickets: '5',
   discount_percent: '10',
   validity_days: '30',
-  gift_mode: 'paquete',
+  gift_mode: 'eleccion',
   gift_limit: '',
   gift_items: [],
   gift_pick: '',
@@ -251,6 +256,9 @@ export default function PromosPanel({ token, role }) {
     setForm((prev) => ({ ...prev, gift_items: prev.gift_items.filter((item) => item.sku !== sku) }));
   };
 
+  // Regalo a elección: cada venta se lleva 1 unidad del regalo elegido.
+  const isChoice = form.gift_mode === 'eleccion';
+
   const productName = (sku) => products.find((p) => p.sku === sku)?.name || sku;
 
   const setField = (field) => (event) => setForm((prev) => ({ ...prev, [field]: event.target.value }));
@@ -281,8 +289,11 @@ export default function PromosPanel({ token, role }) {
           setSaving(false);
           return;
         }
-        config.gift_items = form.gift_items;
         config.gift_mode = form.gift_mode === 'eleccion' ? 'eleccion' : 'paquete';
+        // A elección siempre es 1 unidad por venta: el total va en gift_limit.
+        config.gift_items = config.gift_mode === 'eleccion'
+          ? form.gift_items.map((item) => ({ ...item, qty: 1 }))
+          : form.gift_items;
         if (Number(form.gift_limit) > 0) config.gift_limit = Number(form.gift_limit);
       }
       const body = {
@@ -505,21 +516,14 @@ export default function PromosPanel({ token, role }) {
             {form.tool === 'regalo' && (
               <div className="promo-gift-picker">
                 <label>
-                  ¿Cómo se entrega el regalo?
+                  ¿Qué se lleva cada venta?
                   <select value={form.gift_mode} onChange={setField('gift_mode')}>
-                    <option value="paquete">📦 Paquete completo: cada venta se lleva TODA la lista</option>
-                    <option value="eleccion">👉 A elección: el vendedor elige UN producto de la lista</option>
+                    <option value="eleccion">👉 UN regalo, a elegir de la lista</option>
+                    <option value="paquete">📦 TODOS los regalos de la lista</option>
                   </select>
                 </label>
                 <label>
-                  Unidades disponibles de cada regalo (opcional)
-                  <input type="number" min="1" inputMode="numeric" value={form.gift_limit} onChange={setField('gift_limit')} placeholder="Ej.: 20" />
-                  <small>El sitio muestra cuántos quedan. Solo las ventas pagadas descuentan. Vacío: sin tope.</small>
-                </label>
-                <label>
-                  {form.gift_mode === 'eleccion'
-                    ? 'Lista de regalos posibles (el vendedor elige uno por venta)'
-                    : 'Paquete de regalo (cada venta que califica se lleva TODO el paquete)'}
+                  {isChoice ? '1. Regalos entre los que se puede elegir' : '1. Regalos que se lleva cada venta'}
                   <div className="promo-gift-add">
                     <select value={form.gift_pick} onChange={setField('gift_pick')}>
                       <option value="">— Elegir producto —</option>
@@ -529,46 +533,66 @@ export default function PromosPanel({ token, role }) {
                           <option key={product.sku} value={product.sku}>{product.name} ({product.sku})</option>
                         ))}
                     </select>
-                    <input
-                      type="number"
-                      min="1"
-                      max="100"
-                      className="promo-gift-qty"
-                      title="Unidades que se lleva cada venta (casi siempre 1)"
-                      value={form.gift_pick_qty}
-                      onChange={setField('gift_pick_qty')}
-                    />
+                    {/* A elección cada venta se lleva 1 unidad: no hay nada que escribir. */}
+                    {!isChoice && (
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        className="promo-gift-qty"
+                        aria-label="Unidades por venta"
+                        title="Unidades de este producto que se lleva cada venta"
+                        value={form.gift_pick_qty}
+                        onChange={setField('gift_pick_qty')}
+                      />
+                    )}
                     <button type="button" className="btn btn-secondary" onClick={addGiftItem} disabled={!form.gift_pick}>
                       + Agregar
                     </button>
                   </div>
                 </label>
                 {form.gift_items.length > 0 && (
-                  <small className="promo-gift-help">
-                    El número junto a cada regalo es lo que se lleva <strong>cada venta</strong>, casi siempre 1. El total disponible va en "Unidades disponibles de cada regalo".
-                  </small>
-                )}
-                {form.gift_items.length > 0 && (
                   <div className="promo-gift-chips">
                     {form.gift_items.map((item) => (
                       <span key={item.sku} className="promo-gift-chip">
                         🎁
-                        <input
-                          type="number"
-                          min="1"
-                          max="100"
-                          inputMode="numeric"
-                          className="promo-gift-chip-qty"
-                          aria-label={`Unidades de ${productName(item.sku)} por venta`}
-                          title="Unidades que se lleva cada venta"
-                          value={item.qty}
-                          onChange={(e) => setGiftItemQty(item.sku, e.target.value)}
-                        />
-                        × {productName(item.sku)}
+                        {!isChoice && (
+                          <>
+                            <input
+                              type="number"
+                              min="1"
+                              max="100"
+                              inputMode="numeric"
+                              className="promo-gift-chip-qty"
+                              aria-label={`Unidades de ${productName(item.sku)} por venta`}
+                              title="Unidades que se lleva cada venta"
+                              value={item.qty}
+                              onChange={(e) => setGiftItemQty(item.sku, e.target.value)}
+                            />
+                            ×
+                          </>
+                        )}
+                        {' '}{productName(item.sku)}
                         <button type="button" aria-label={`Quitar ${item.sku}`} onClick={() => removeGiftItem(item.sku)}>✕</button>
                       </span>
                     ))}
                   </div>
+                )}
+                <label>
+                  2. ¿Cuántos hay de cada regalo para regalar? (opcional)
+                  <input type="number" min="1" inputMode="numeric" value={form.gift_limit} onChange={setField('gift_limit')} placeholder="Ej.: 20" />
+                  <small>Es el total de la promo, no lo que se lleva cada venta. El sitio muestra cuántos quedan y solo las ventas pagadas descuentan. Vacío: sin tope.</small>
+                </label>
+                {form.gift_items.length > 0 && (
+                  <p className="promo-gift-summary">
+                    <strong>Así queda:</strong>{' '}
+                    {isChoice
+                      ? `cada venta${Number(form.min_total) > 0 ? ` desde ${Number(form.min_total)} Bs` : ''} se lleva 1 regalo, a elegir entre ${form.gift_items.map((item) => productName(item.sku)).join(', ')}.`
+                      : `cada venta${Number(form.min_total) > 0 ? ` desde ${Number(form.min_total)} Bs` : ''} se lleva ${form.gift_items.map((item) => `${item.qty} × ${productName(item.sku)}`).join(' + ')}.`}
+                    {Number(form.gift_limit) > 0
+                      ? ` Hay ${Number(form.gift_limit)} de cada uno${isChoice ? `: alcanza para hasta ${Number(form.gift_limit) * form.gift_items.length} ventas` : ''}.`
+                      : ' Sin tope de unidades.'}
+                  </p>
                 )}
               </div>
             )}
