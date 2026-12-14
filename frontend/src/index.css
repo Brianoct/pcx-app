@@ -13277,3 +13277,5 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .sv-day-bar { width: 100%; max-width: 30px; min-height: 2px; border-radius: 4px 4px 0 0; background: #2a78d6; }
 .sv-day-label { font-size: 0.64rem; color: #898781; white-space: nowrap; }
 .sv-note { font-size: 0.8rem; }
+
+.lp .lp-fx-head { scroll-margin-top: 84px; }

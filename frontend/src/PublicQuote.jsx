@@ -111,7 +111,7 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
 
   // El inicio de fiestas abre el pedido directo en una línea ("Ver Acero").
   useEffect(() => {
-    const onLine = (event) => { if (event.detail === 'acero' || event.detail === 'armonia') { setActiveLine(event.detail); setLinePicked(true); } };
+    const onLine = (event) => { if (event.detail === 'acero' || event.detail === 'armonia') { setActiveLine(event.detail); setLinePicked(true); track('line', { line: event.detail }); } };
     window.addEventListener('pcx:line', onLine);
     return () => window.removeEventListener('pcx:line', onLine);
   }, []);

@@ -348,8 +348,9 @@ export function LandingContent({ content, preview = false }) {
   // La galería no se dibuja sin fotos: su enlace del menú tampoco.
   const hasGallery = Boolean(gallery && (gallery.items || []).some((it) => it.before || it.after || it.image));
   const navLinks = SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
-  // En fiestas la línea se elige arriba ("Ver Acero"): el pedido no la vuelve a preguntar.
-  const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle, lineFromTop: Boolean(holiday) };
+  // En fiestas la línea se elige arriba, en las tarjetas con foto. Quien llega
+  // al pedido sin haber elegido ve la pregunta ahí: nadie se la salta.
+  const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle };
   return (
     <div className={`lp ${holiday ? 'is-fiestas' : ''}`}>
       <CampaignStrip campaign={campaign} />
