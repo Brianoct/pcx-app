@@ -1,8 +1,9 @@
-// Inicio de Navidad y Año Nuevo: portada, promo de la semana, calendario de
-// promos y las dos líneas con su foto. Reemplaza a "Compra tu tablero como
-// prefieras" mientras dura la campaña (ver holidays.js).
+// Inicio de Navidad y Año Nuevo: portada, promo de la semana, regalo y
+// calendario de promos. La elección de línea es el paso 1 del pedido, abajo.
+// Reemplaza a "Compra tu tablero como prefieras" mientras dura la campaña
+// (ver holidays.js).
 import { imageSrc } from './siteMedia';
-import { giftPromoTitle, holidayPromo, linePhoto } from './holidays';
+import { giftPromoTitle, holidayPromo } from './holidays';
 
 const FLAKES = [
   [4, 5, 0.5, 11, 0], [11, 3, 0.35, 15, 3], [19, 6, 0.45, 9, 6], [27, 4, 0.3, 13, 1],
@@ -77,17 +78,6 @@ function Nativity() {
 }
 
 const goToQuote = () => document.getElementById('cotizar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-const goToChoose = () => document.getElementById('elegir-lugar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-// Abre el pedido ya en la línea elegida (PublicQuote escucha este aviso).
-const goToLine = (line) => {
-  window.dispatchEvent(new CustomEvent('pcx:line', { detail: line }));
-  goToQuote();
-};
-
-const LINES = [
-  { key: 'acero', tag: 'Línea PCX Acero', title: 'Para mi taller, fábrica o garaje', text: 'Un taller donde todo se encuentra. Para herramientas y trabajo pesado.', cta: 'Es para mi taller', alt: 'Tablero PCX Acero en un taller', main: true },
-  { key: 'armonia', tag: 'Línea PCX Armonía', title: 'Para mi casa u oficina', text: 'Una casa sin cosas tiradas. Para escritorio, cocina, entrada y lavandería.', cta: 'Es para mi casa u oficina', alt: 'Tablero PCX Armonía en casa', main: false }
-];
 
 // Explica la promo de regalo: qué se regala, con qué compra y cuántos quedan.
 // Los datos salen de Promos (Regalo por compra); solo las ventas pagadas
@@ -174,8 +164,8 @@ export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null
             </p>
           </div>
           <div className="lp-fx-promo-actions">
-            {/* Lleva a elegir dónde lo va a usar: es el primer paso del pedido. */}
-            <button type="button" className="lp-fx-btn is-main" onClick={goToChoose}>Armar mi pedido</button>
+            {/* Baja al pedido: su primer paso es elegir dónde lo va a usar. */}
+            <button type="button" className="lp-fx-btn is-main" onClick={goToQuote}>Armar mi pedido</button>
             <a
               className="lp-fx-btn"
               data-tt-event="Contact"
@@ -210,27 +200,6 @@ export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null
             );
           })}
         </ol>
-
-        <div className="lp-fx-head" id="elegir-lugar">
-          <h2>¿Dónde lo vas a usar?</h2>
-          <p>Tu propósito de año nuevo empieza por elegir el lugar.</p>
-        </div>
-        <div className="lp-fx-lines">
-          {LINES.map((line) => {
-            const photo = imageSrc(linePhoto(content, line.key));
-            return (
-              <article key={line.key} className="lp-fx-line">
-                {photo && <img src={photo} alt={line.alt} loading="lazy" />}
-                <div className="lp-fx-line-body">
-                  <span className={`lp-fx-line-tag ${line.main ? 'is-main' : ''}`}>{line.tag}</span>
-                  <h3>{line.title}</h3>
-                  <p>{line.text}</p>
-                  <button type="button" className={`lp-fx-btn ${line.main ? 'is-gold' : 'is-ghost'}`} onClick={() => goToLine(line.key)}>{line.cta}</button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
 
         <dl className="lp-fx-notes">
           <div><dt>Envíos a toda Bolivia</dt><dd>La mayoría llega al día siguiente.</dd></div>
