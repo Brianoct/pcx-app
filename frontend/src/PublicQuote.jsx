@@ -111,13 +111,6 @@ export default function PublicQuote({ section, whatsapp, preview = false, campai
     return () => { alive = false; };
   }, [section.show_combos]);
 
-  // El inicio de fiestas abre el pedido directo en una línea ("Ver Acero").
-  useEffect(() => {
-    const onLine = (event) => { if (event.detail === 'acero' || event.detail === 'armonia') { setActiveLine(event.detail); setLinePicked(true); track('line', { line: event.detail }); } };
-    window.addEventListener('pcx:line', onLine);
-    return () => window.removeEventListener('pcx:line', onLine);
-  }, []);
-
   // Estadísticas: el visitante llegó a "Arma tu pedido".
   useEffect(() => {
     if (preview || typeof IntersectionObserver === 'undefined') return undefined;
