@@ -9,6 +9,7 @@ const { DEFAULT_HOME, loadHomeContent, ensureSections, sanitizeHomeContent, coll
 const { loadProductCatalogRows } = require('../lib/products');
 const { normalizeCatalogImageUrl } = require('../lib/customerMenu');
 const { getActivePromoTools, giftRemaining, loadGiftUsage } = require('../lib/promos');
+const { COMPLETED_STATUSES } = require('../lib/reporting');
 
 const router = express.Router();
 
@@ -105,6 +106,44 @@ router.get('/api/site/gift-promo', async (req, res) => {
   }
 });
 
+// Los más vendidos del sitio: los 5 productos de cada línea que aparecen en
+// más ventas cerradas de los últimos 90 días. Marca cada uno con su puesto
+// (best_seller_rank 1 a 5). Se mide por línea porque el cliente ve una línea a
+// la vez, y por número de ventas para que una docena de ganchos no pese más
+// que un tablero. Hace falta estar en al menos 2 ventas.
+const BEST_SELLER_DAYS = 90;
+const BEST_SELLER_TOP = 5;
+const markBestSellers = async (items) => {
+  try {
+    const res = await pool.query(
+      `SELECT UPPER(TRIM(li->>'sku')) AS sku,
+              COUNT(DISTINCT q.id)::int AS orders,
+              COALESCE(SUM(COALESCE((li->>'qty')::numeric, 0)), 0)::numeric AS units
+       FROM quotes q, LATERAL jsonb_array_elements(q.line_items) li
+       WHERE q.status = ANY($1::text[]) AND q.line_items IS NOT NULL
+         AND q.created_at > NOW() - ($2 || ' days')::interval
+       GROUP BY 1`,
+      [COMPLETED_STATUSES, String(BEST_SELLER_DAYS)]
+    );
+    const sold = new Map(res.rows.map((row) => [row.sku, { orders: row.orders, units: Number(row.units) }]));
+    const byLine = new Map();
+    for (const item of items) {
+      const stats = sold.get(String(item.sku || '').toUpperCase());
+      if (!stats || stats.orders < 2) continue;
+      const line = item.product_line || 'sin_linea';
+      if (!byLine.has(line)) byLine.set(line, []);
+      byLine.get(line).push({ item, ...stats });
+    }
+    for (const list of byLine.values()) {
+      list.sort((a, b) => b.orders - a.orders || b.units - a.units || String(a.item.name).localeCompare(String(b.item.name)));
+      list.slice(0, BEST_SELLER_TOP).forEach((entry, index) => { entry.item.best_seller_rank = index + 1; });
+    }
+  } catch (err) {
+    // Sin ranking el catálogo se muestra igual.
+    console.error('Error calculando los más vendidos:', err.message);
+  }
+};
+
 router.get('/api/site/products', async (req, res) => {
   try {
     const rows = await loadProductCatalogRows({ includeInactive: false });
@@ -141,6 +180,7 @@ router.get('/api/site/products', async (req, res) => {
         is_combo: true,
         items: Array.isArray(combo.items) ? combo.items : []
       }));
+    await markBestSellers([...products, ...combos]);
     res.set('Cache-Control', 'public, max-age=120');
     res.json({ products, combos });
   } catch (err) {
