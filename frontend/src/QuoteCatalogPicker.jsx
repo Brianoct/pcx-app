@@ -144,6 +144,11 @@ export default function QuoteCatalogPicker({ items, rows, ventaType, onSetQty, s
                     {item.isCombo ? 'COMBO' : sku.slice(0, 6)}
                   </span>
                 )}
+                {item.best_seller_rank > 0 && (
+                  <span className="quote-catalog-best" title="Entre los más vendidos de esta línea">
+                    <b>N.º {item.best_seller_rank}</b> Más vendido
+                  </span>
+                )}
                 {qty > 0 && <span className="quote-catalog-qty-badge">{qty}</span>}
               </div>
               <div className="quote-catalog-info">

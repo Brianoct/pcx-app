@@ -13317,3 +13317,8 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .edit-gift small { font-size: 0.78rem; color: var(--text-muted, #6b7280); }
 
 .sv-cities { margin-top: 10px; font-size: 0.8rem; line-height: 1.5; }
+
+/* Catálogo público: etiqueta de los 5 más vendidos de cada línea */
+.quote-catalog-best { position: absolute; top: 8px; left: 8px; z-index: 1; display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 4px; border-radius: 999px; background: #1c1917; color: #fff; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); white-space: nowrap; }
+.quote-catalog-best b { padding: 3px 6px; border-radius: 999px; background: #f2cf73; color: #1c1917; font-weight: 800; }
+@media (max-width: 720px) { .quote-catalog-best { top: 6px; left: 6px; font-size: 0.62rem; padding-right: 7px; } }
