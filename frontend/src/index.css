@@ -13527,7 +13527,44 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .lp .shop-cal-head b { font-size: 1rem; color: #f4f1e8; }
 .lp .shop-cal-week.is-now .shop-cal-head b { font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; background: #0b1226; color: #f2cf73; }
 .lp .shop-cal-reveal { font-weight: 700; color: #f2cf73; }
+/* Aviso junto a las fotos: lo que se ve colgado no viene con el tablero. */
+.lp .shop-feature-photo { position: relative; display: block; }
+.lp .shop-feature-flag { position: absolute; left: 0; right: 0; bottom: 0; padding: 5px 6px; background: rgba(11, 18, 38, 0.86); color: #fff; font-size: 0.72rem; font-weight: 700; line-height: 1.2; text-align: center; }
+.lp .shop-notice { max-width: 1120px; margin: 0 auto 20px; padding: 0 16px; font-size: 0.86rem; line-height: 1.45; text-align: center; color: #44403c; }
+.lp .shop-notice b { color: #1c1917; }
+/* Miniaturas del catálogo más grandes; las de la cotización quedan compactas. */
+.lp .shop-board .shop-thumb, .lp .shop-card .shop-thumb { width: 84px; height: 84px; }
+.lp .shop-board .shop-thumb-board i, .lp .shop-card .shop-thumb-board i { background-size: 8px 8px; }
+.lp .shop-card .shop-thumb-code { font-size: 0.74rem; }
+@media (min-width: 720px) {
+  .lp .shop-board .shop-thumb, .lp .shop-card .shop-thumb { width: 96px; height: 96px; }
+}
+/* Celular: los dos tableros con su botón de cotizar entran en la primera
+   pantalla. El texto de apoyo y el botón al catálogo bajan después. */
+@media (max-width: 719px) {
+  .lp .shop-home-inner { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; padding-top: 12px; }
+  .lp .shop-home-copy { display: contents; }
+  .lp .shop-home-copy h1 { font-size: 1.4rem; line-height: 1.15; }
+  .lp .shop-home-sub { display: none; }
+  .lp .shop-featured { flex: none; order: 1; }
+  .lp .shop-home-copy .shop-btn { order: 2; margin-top: 4px; }
+  .lp .shop-home-copy .shop-link { order: 3; align-self: center; }
+  .lp .shop-feature-photo { aspect-ratio: 4 / 3; }
+  .lp .shop-feature { gap: 3px; }
+  .lp .shop-feature .shop-btn { margin-top: 2px; }
+  .lp .shop-feature > .shop-link { min-height: 36px; }
+  .lp .shop-bb-strip { padding: 7px 16px; min-height: 48px; }
+  .lp .shop-bb-strip strong { font-size: 0.9rem; }
+}
+@media (max-width: 359px) {
+  .lp .shop-home .shop-eyebrow, .lp .shop-feature-what { display: none; }
+  .lp .shop-home-copy h1 { font-size: 1.25rem; }
+  .lp .shop-feature-photo { aspect-ratio: 16 / 9; }
+  .lp .shop-feature .shop-btn { font-size: 0.84rem; padding: 0 4px; min-height: 44px; }
+  .lp .shop-feature-use, .lp .shop-feature-size { font-size: 0.92rem; }
+}
 @media (max-width: 380px) {
+  .lp .shop-feature-flag { font-size: 0.66rem; padding: 4px; }
   .lp .shop-featured { gap: 8px; }
   .lp .shop-feature { padding: 8px; }
   .lp .shop-prices.is-strong { font-size: 0.8rem; }

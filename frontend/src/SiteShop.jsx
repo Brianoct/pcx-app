@@ -579,6 +579,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
                 <article key={def.key} className="shop-feature">
                   <button type="button" className="shop-feature-photo" onClick={() => item && openSheet(item.sku)} aria-label={`Ver detalles del tablero para ${def.use.toLowerCase()}`}>
                     {photo && <img src={photo} alt={def.photoAlt} />}
+                    <span className="shop-feature-flag">Accesorios no incluidos</span>
                   </button>
                   <em className={`shop-line-tag is-${def.key}`}>{def.tag}</em>
                   <strong className="shop-feature-use">{def.use}</strong>
@@ -596,7 +597,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
             })}
           </div>
         </div>
-        <p className="shop-fine is-center">Fotos de referencia. Los accesorios y objetos de las fotos no están incluidos.</p>
+        <p className="shop-notice"><b>El precio es solo del tablero.</b> Los accesorios y objetos de las fotos se venden aparte.</p>
       </section>
 
       <section className="shop-catalog" id="cotizar">
