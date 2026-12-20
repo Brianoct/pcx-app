@@ -1,0 +1,218 @@
+// Lógica de la compra en el sitio público (inicio nuevo): medidas, colores,
+// búsqueda, el pedido guardado en el navegador y el mensaje para WhatsApp.
+// Sin React, para poder probarla sola.
+
+export const LINES = [
+  { key: 'acero', name: 'PCX Acero', tag: 'ACERO', use: 'Taller y garaje', photoAlt: 'Tablero PCX Acero con herramientas en un taller' },
+  { key: 'armonia', name: 'PCX Armonía', tag: 'ARMONÍA', use: 'Casa u oficina', photoAlt: 'Tablero PCX Armonía con útiles en casa' }
+];
+export const lineDef = (key) => LINES.find((line) => line.key === key) || null;
+
+export const formatBs = (value) => `Bs ${Number(value || 0).toLocaleString('es-BO', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+
+// "Tablero 94x95 Negro", "94 × 95 cm", "94 X 95": ancho y alto en cm.
+const SIZE_RE = /(\d{1,3})\s*[x×]\s*(\d{1,3})(?:\s*cm\b)?/i;
+export const parseSize = (name) => {
+  const match = String(name || '').match(SIZE_RE);
+  return match ? { w: Number(match[1]), h: Number(match[2]) } : null;
+};
+export const sizeLabel = (size) => (size ? `${size.w} × ${size.h} cm` : '');
+
+// El color es lo que sigue a la medida en el nombre: "Azul Petroleo".
+export const colorOf = (name) => {
+  const text = String(name || '');
+  const match = text.match(SIZE_RE);
+  if (!match) return '';
+  return text.slice(match.index + match[0].length).replace(/\(.*?\)/g, '').trim();
+};
+
+const plain = (text) => String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// "94 × 95 cm", "94x95" y "94 X 95" buscan lo mismo.
+export const normalizeSearch = (text) => plain(text)
+  .replace(/(\d)\s*[x×]\s*(\d)/g, '$1x$2')
+  .replace(/(\d)\s*cm\b/g, '$1')
+  .replace(/\s+/g, ' ')
+  .trim();
+export const matchesSearch = (item, query) => {
+  const term = normalizeSearch(query);
+  if (!term) return true;
+  const haystack = normalizeSearch(`${item.name} ${item.sku} ${lineDef(item.product_line)?.use || ''} ${lineDef(item.product_line)?.name || ''}`);
+  return term.split(' ').every((word) => haystack.includes(word));
+};
+
+export const isBoard = (item) => !item.is_combo && item.product_type === 'tablero';
+export const isAccessory = (item) => !item.is_combo && item.product_type !== 'tablero' && item.product_type !== 'combo';
+
+// Tableros de una línea agrupados por medida, del más grande al más chico.
+// Dentro de cada medida, los colores; el primero es el más vendido o el negro
+// o blanco de siempre.
+export const groupBoards = (items, line) => {
+  const groups = new Map();
+  for (const item of items) {
+    if (!isBoard(item) || item.product_line !== line) continue;
+    const size = parseSize(item.name);
+    const key = size ? `${size.w}x${size.h}` : item.sku;
+    if (!groups.has(key)) groups.set(key, { key, size, variants: [] });
+    groups.get(key).variants.push({ ...item, color: colorOf(item.name) });
+  }
+  const rank = (variant) => (variant.best_seller_rank > 0 ? variant.best_seller_rank : 50)
+    + (/negro|blanc/i.test(variant.color) ? 0 : 100);
+  const list = [...groups.values()];
+  list.forEach((group) => group.variants.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)));
+  return list.sort((a, b) => ((b.size?.w || 0) * (b.size?.h || 0)) - ((a.size?.w || 0) * (a.size?.h || 0)));
+};
+
+// El tablero que se muestra en la primera pantalla de cada línea. Marketing
+// puede fijarlo por código; si no, el más vendido o el más grande.
+export const FEATURED_BOARD = { acero: 'T9495N', armonia: 'T4764B' };
+export const FEATURED_EXTRA = { acero: 'G05C', armonia: 'B11BP' };
+export const featuredBoard = (items, line, preferred = FEATURED_BOARD[line]) => {
+  const boards = items.filter((item) => isBoard(item) && item.product_line === line);
+  if (boards.length === 0) return null;
+  const fixed = boards.find((item) => item.sku === String(preferred || '').toUpperCase());
+  if (fixed) return fixed;
+  const best = boards.filter((item) => item.best_seller_rank > 0).sort((a, b) => a.best_seller_rank - b.best_seller_rank)[0];
+  return best || groupBoards(items, line)[0]?.variants[0] || boards[0];
+};
+// Accesorio que se sugiere junto a un tablero: el fijado o el más vendido de
+// su línea.
+export const featuredExtra = (items, line, preferred = FEATURED_EXTRA[line]) => {
+  const extras = items.filter((item) => isAccessory(item) && item.product_line === line);
+  if (extras.length === 0) return null;
+  return extras.find((item) => item.sku === String(preferred || '').toUpperCase())
+    || extras.filter((item) => item.best_seller_rank > 0).sort((a, b) => a.best_seller_rank - b.best_seller_rank)[0]
+    || null;
+};
+
+// Nombre para mostrar: los tableros dicen su medida con unidad.
+export const displayName = (item) => {
+  if (!item) return '';
+  if (isBoard(item)) {
+    const size = parseSize(item.name);
+    if (size) return `Tablero de ${sizeLabel(size)}`;
+  }
+  return String(item.name || '').replace(/\s*\(Combo\)\s*$/i, '');
+};
+
+// Contenido de un combo con nombres: [{ qty, name }].
+export const comboContents = (combo, items) => (combo?.items || []).map((part) => {
+  const product = items.find((item) => item.sku === String(part.sku || '').toUpperCase());
+  return { qty: Number(part.quantity || 1), name: product ? product.name : String(part.sku || '') };
+});
+
+// ── Pedido guardado en el navegador ────────────────────────────────────────
+// Sobrevive a recargar la página o ir a Catálogos y volver. Vence a los 7 días.
+export const CART_KEY = 'pcx_pedido';
+const CART_DAYS = 7;
+export const emptyCart = () => ({ qty: {}, invoice: '', city: '', delivery: '' });
+export const loadCart = (storage, now = Date.now()) => {
+  try {
+    const saved = JSON.parse(storage.getItem(CART_KEY) || 'null');
+    if (!saved || now - Number(saved.at || 0) > CART_DAYS * 86400000) return emptyCart();
+    const qty = {};
+    Object.entries(saved.qty || {}).forEach(([sku, n]) => { if (Number(n) > 0) qty[String(sku).toUpperCase()] = Math.min(999, Math.floor(Number(n))); });
+    return {
+      qty,
+      invoice: saved.invoice === 'cf' || saved.invoice === 'sf' ? saved.invoice : '',
+      city: String(saved.city || '').slice(0, 40),
+      delivery: saved.delivery === 'recojo' || saved.delivery === 'entrega' ? saved.delivery : ''
+    };
+  } catch { return emptyCart(); }
+};
+export const saveCart = (storage, cart, now = Date.now()) => {
+  try { storage.setItem(CART_KEY, JSON.stringify({ ...cart, at: now })); } catch { /* sin almacenamiento, el pedido vive en la página */ }
+};
+
+// Líneas del pedido con sus dos precios. Lo que ya no está en catálogo se cae.
+export const cartLines = (cart, items) => Object.entries(cart.qty || {})
+  .map(([sku, qty]) => {
+    const item = items.find((it) => it.sku === sku);
+    return item && qty > 0 ? { sku, qty, item, sf: Number(item.price || 0), cf: Number(item.price_cf || item.price || 0) } : null;
+  })
+  .filter(Boolean);
+export const cartTotals = (lines) => ({
+  units: lines.reduce((sum, line) => sum + line.qty, 0),
+  sf: lines.reduce((sum, line) => sum + line.qty * line.sf, 0),
+  cf: lines.reduce((sum, line) => sum + line.qty * line.cf, 0)
+});
+// La línea del pedido: la de su primer producto con línea. Un pedido no
+// mezcla Acero con Armonía.
+export const cartLine = (lines) => lines.map((line) => line.item.product_line).find(Boolean) || '';
+
+// ── Entrega ────────────────────────────────────────────────────────────────
+export const CITIES = ['La Paz', 'El Alto', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potosí', 'Sucre', 'Tarija', 'Trinidad', 'Cobija', 'Otra ciudad'];
+export const STORE_CITIES = ['Cochabamba', 'Santa Cruz'];
+export const deliveryText = ({ city, delivery }) => {
+  if (!city) return '';
+  if (STORE_CITIES.includes(city)) {
+    if (delivery === 'recojo') return `recojo en tienda en ${city}`;
+    if (delivery === 'entrega') return `entrega en ${city}`;
+    return `estoy en ${city}`;
+  }
+  return city === 'Otra ciudad' ? 'envío a otra ciudad' : `envío a ${city}`;
+};
+
+// ── Mensaje para WhatsApp ──────────────────────────────────────────────────
+export const buildMessage = ({ intro, lines, invoice, city = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '' }) => {
+  const priceOf = (line) => (invoice === 'cf' ? line.cf : line.sf);
+  const total = lines.reduce((sum, line) => sum + line.qty * priceOf(line), 0);
+  const line = lineDef(cartLine(lines));
+  const parts = [String(intro || 'Hola PCX, quiero cotizar este pedido:').trim()];
+  parts.push(invoice === 'cf' ? 'Pedido CON factura' : 'Pedido SIN factura');
+  if (line) parts.push(`Línea ${line.name}`);
+  parts.push('');
+  lines.forEach((entry) => {
+    const code = entry.item.is_combo ? '' : ` (${entry.sku})`;
+    parts.push(`• ${entry.qty} × ${String(entry.item.name).trim()}${code}: ${formatBs(entry.qty * priceOf(entry))}`);
+  });
+  parts.push('');
+  if (percent > 0) {
+    parts.push(`Subtotal: ${formatBs(total)}`);
+    parts.push(`${promoName || 'Promoción'}, pedido armado por mí en la web: ${percent}% de descuento`);
+    parts.push(`Subtotal referencial: ${formatBs(Math.round(total * (100 - percent)) / 100)}`);
+  } else {
+    parts.push(`Subtotal referencial: ${formatBs(total)}`);
+  }
+  const where = deliveryText({ city, delivery });
+  if (where) parts.push(`Entrega: ${where}`);
+  if (promoNote) parts.push(`Promo de la semana: ${promoNote}`);
+  if (giftNote) parts.push(giftNote);
+  parts.push('', where ? '¿Me confirman el total con la entrega y el plazo?' : '¿Me confirman disponibilidad y el total?');
+  return parts.join('\n');
+};
+
+// Quien pide ayuda dice qué estaba mirando, así el asesor no empieza de cero.
+export const helpMessage = ({ product = null, lines = [], promoTitle = '' } = {}) => {
+  const seen = product
+    ? ` Estoy viendo: ${String(product.name).trim()}${product.is_combo ? '' : ` (${product.sku})`}.`
+    : lines.length > 0
+      ? ` Tengo en mi cotización: ${lines.map((line) => `${line.qty} × ${String(line.item.name).trim()}`).join(', ')}.`
+      : '';
+  const promo = promoTitle ? ` Vi la promo: ${promoTitle}.` : '';
+  return `Hola PCX, necesito ayuda para elegir mi tablero.${seen}${promo}`;
+};
+
+// Promo de regalo: cuánto falta, medido en precio sin factura.
+export const giftProgress = (gift, sfTotal) => {
+  const options = gift ? (gift.gifts || []).filter((item) => item.remaining !== 0) : [];
+  const min = Number(gift?.min_total || 0);
+  if (!gift || options.length === 0 || min <= 0) return null;
+  const missing = Math.max(0, min - sfTotal);
+  return { min, missing, earned: missing === 0 && sfTotal > 0, percent: Math.min(100, Math.round((sfTotal / min) * 100)), options, choice: gift.mode === 'eleccion' && options.length > 1 };
+};
+
+// ── Activación ─────────────────────────────────────────────────────────────
+// La compra nueva se revisa primero con un enlace oculto: ?compra=nueva la
+// muestra y ?compra=actual vuelve a la de siempre. La elección dura mientras
+// la pestaña siga abierta. Para publicarla a todos, cambiar NEW_SHOP_DEFAULT.
+export const NEW_SHOP_DEFAULT = false;
+export const newShopEnabled = (search = '', storage = null) => {
+  const match = String(search || '').match(/(?:^|[?&])compra=(nueva|actual)\b/);
+  try {
+    if (match) storage?.setItem('pcx_compra', match[1]);
+    const saved = match ? match[1] : storage?.getItem('pcx_compra');
+    if (saved === 'nueva') return true;
+    if (saved === 'actual') return false;
+  } catch { /* sin almacenamiento vale el enlace */ if (match) return match[1] === 'nueva'; }
+  return NEW_SHOP_DEFAULT;
+};

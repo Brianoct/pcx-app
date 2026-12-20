@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildMessage, cartLine, cartLines, cartTotals, colorOf, displayName, emptyCart, giftProgress,
+  groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, saveCart, sizeLabel
+} from './siteShop';
+
+const items = [
+  { sku: 'T9495N', name: 'Tablero 94x95 Negro', product_type: 'tablero', product_line: 'acero', price: 450, price_cf: 522 },
+  { sku: 'T9495R', name: 'Tablero 94x95 Rojo', product_type: 'tablero', product_line: 'acero', price: 450, price_cf: 522 },
+  { sku: 'T6195N', name: 'Tablero 61x95 Negro', product_type: 'tablero', product_line: 'acero', price: 330, price_cf: 383 },
+  { sku: 'T4764B', name: 'Tablero 47x64 Blanco', product_type: 'tablero', product_line: 'armonia', price: 220, price_cf: 255 },
+  { sku: 'G05C', name: 'Gancho 5cm Inox x12', product_type: 'accesorio', product_line: 'acero', price: 82, price_cf: 95 }
+];
+const memory = () => {
+  const data = {};
+  return { getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } };
+};
+
+describe('compra nueva del sitio', () => {
+  it('lee medida y color del nombre del tablero', () => {
+    expect(sizeLabel(parseSize('Tablero 94x95 Negro'))).toBe('94 × 95 cm');
+    expect(colorOf('Tablero 61x95 Azul Petroleo')).toBe('Azul Petroleo');
+    expect(displayName(items[0])).toBe('Tablero de 94 × 95 cm');
+  });
+
+  it('busca por medida escrita de varias formas y por código', () => {
+    expect(matchesSearch(items[0], '94 × 95 cm')).toBe(true);
+    expect(matchesSearch(items[0], '94x95')).toBe(true);
+    expect(matchesSearch(items[0], 't9495n')).toBe(true);
+    expect(matchesSearch(items[2], '94x95')).toBe(false);
+  });
+
+  it('agrupa los tableros por medida, del más grande al más chico, con sus colores', () => {
+    const groups = groupBoards(items, 'acero');
+    expect(groups).toHaveLength(2);
+    expect(groups[0].variants.map((v) => v.sku)).toEqual(['T9495N', 'T9495R']);
+    expect(groups[1].variants[0].sku).toBe('T6195N');
+  });
+
+  it('suma los dos totales y conoce la línea del pedido', () => {
+    const lines = cartLines({ qty: { T9495N: 2, G05C: 1, YA_NO_EXISTE: 3 } }, items);
+    expect(cartTotals(lines)).toEqual({ units: 3, sf: 982, cf: 1139 });
+    expect(cartLine(lines)).toBe('acero');
+  });
+
+  it('guarda el pedido y lo descarta a los 7 días', () => {
+    const storage = memory();
+    const now = 1_800_000_000_000;
+    saveCart(storage, { ...emptyCart(), qty: { T9495N: 2 }, invoice: 'cf' }, now);
+    expect(loadCart(storage, now + 86400000)).toMatchObject({ qty: { T9495N: 2 }, invoice: 'cf' });
+    expect(loadCart(storage, now + 8 * 86400000)).toEqual(emptyCart());
+  });
+
+  it('el mensaje de WhatsApp lleva códigos, factura y total', () => {
+    const lines = cartLines({ qty: { T9495N: 1, G05C: 1 } }, items);
+    const text = buildMessage({ lines, invoice: 'cf', promoNote: 'Regalo desde 800 Bs' });
+    expect(text).toContain('Pedido CON factura');
+    expect(text).toContain('(T9495N)');
+    expect(text).toContain('Bs 617');
+    expect(text).toContain('Regalo desde 800 Bs');
+  });
+
+  it('el avance del regalo se mide sin factura', () => {
+    const gift = { mode: 'eleccion', min_total: 800, gifts: [{ sku: 'A', name: 'Riel', remaining: 5 }] };
+    expect(giftProgress(gift, 450)).toMatchObject({ earned: false, missing: 350 });
+    expect(giftProgress(gift, 800).earned).toBe(true);
+    expect(giftProgress(null, 900)).toBeNull();
+  });
+
+  it('la compra nueva solo se ve con el enlace oculto y se recuerda en la visita', () => {
+    const storage = memory();
+    expect(newShopEnabled('', storage)).toBe(false);
+    expect(newShopEnabled('?compra=nueva', storage)).toBe(true);
+    expect(newShopEnabled('', storage)).toBe(true);
+    expect(newShopEnabled('?compra=actual', storage)).toBe(false);
+    expect(newShopEnabled('', storage)).toBe(false);
+  });
+});
