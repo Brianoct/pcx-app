@@ -35,9 +35,9 @@ const Prices = ({ item, className = '' }) => (
 );
 
 // Foto del producto o, si no tiene, un dibujo simple del tablero perforado.
-function Thumb({ item, className = '' }) {
+function Thumb({ item, className = '', onLoad = undefined }) {
   const src = productImage(item.image_url);
-  if (src) return <img className={`shop-thumb ${className}`} src={src} alt="" loading="lazy" />;
+  if (src) return <img className={`shop-thumb ${className}`} src={src} alt="" loading="lazy" onLoad={onLoad} />;
   if (isBoard(item)) {
     const size = parseSize(item.name);
     const ratio = size ? Math.max(0.3, Math.min(1, size.w / size.h)) : 1;
@@ -237,6 +237,27 @@ function ItemCard({ item, items, cart, onSet, onOpen }) {
   );
 }
 
+// Foto grande de la ficha con las medidas al lado. Una foto muy apaisada
+// (el tablero de 10 × 99) va arriba a lo ancho y las medidas debajo.
+function ProductView({ item, size }) {
+  const [wide, setWide] = useState(false);
+  const onLoad = (event) => {
+    const { naturalWidth, naturalHeight } = event.currentTarget;
+    setWide(naturalHeight > 0 && naturalWidth / naturalHeight > 2);
+  };
+  return (
+    <div className={`shop-product-view ${size ? '' : 'is-solo'} ${wide ? 'is-wide' : ''}`}>
+      <Thumb item={item} className="is-large" onLoad={onLoad} />
+      {size && (
+        <dl className="shop-measure">
+          <div><dt>Ancho</dt><dd>{size.w} cm</dd></div>
+          <div><dt>Alto</dt><dd>{size.h} cm</dd></div>
+        </dl>
+      )}
+    </div>
+  );
+}
+
 // ── Ficha de producto ──────────────────────────────────────────────────────
 function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote, onOpenPromo, onClose, helpUrl, preview }) {
   const size = isBoard(item) ? parseSize(item.name) : null;
@@ -253,15 +274,7 @@ function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote,
         {!item.is_combo && <span>{item.sku}</span>}
       </p>
       {isBoard(item) && <p className="shop-product-sub">{[color, 'Acero de 1 mm de espesor, ya pintado'].filter(Boolean).join(' · ')}</p>}
-      <div className="shop-product-view">
-        <Thumb item={item} className="is-large" />
-        {size && (
-          <dl className="shop-measure">
-            <div><dt>Ancho</dt><dd>{size.w} cm</dd></div>
-            <div><dt>Alto</dt><dd>{size.h} cm</dd></div>
-          </dl>
-        )}
-      </div>
+      <ProductView key={item.sku} item={item} size={size} />
       {group && group.variants.length > 1 && (
         <span className="shop-colors" role="group" aria-label="Color">
           {group.variants.map((v) => (
@@ -298,10 +311,13 @@ function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote,
           </div>
         </div>
       )}
-      <div className="shop-product-actions">
+      {/* El botón principal queda fijo abajo: siempre a la vista aunque la ficha sea larga. */}
+      <div className="shop-product-cta">
         {inCart > 0
           ? <button type="button" className="shop-btn is-red" onClick={() => onQuote([])}>Ver mi cotización</button>
           : <button type="button" className="shop-btn is-red" onClick={() => onQuote([item.sku])}>{isBoard(item) ? 'Cotizar este tablero' : 'Agregar a mi cotización'}</button>}
+      </div>
+      <div className="shop-product-actions">
         {extra && inCart === 0 && <button type="button" className="shop-link" onClick={() => onQuote([item.sku, extra.sku])}>Cotizar tablero y {displayName(extra).toLowerCase()}</button>}
         {inCart > 0 && <span className="shop-product-qty">En tu cotización: <AddControl sku={item.sku} qty={inCart} onSet={onSet} /></span>}
         <a className="shop-link is-help" data-tt-event="Contact" href={preview ? undefined : helpUrl} target="_blank" rel="noopener noreferrer">Tengo una duda, hablar por WhatsApp</a>

@@ -13532,6 +13532,19 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .lp .shop-feature-flag { position: absolute; left: 0; right: 0; bottom: 0; padding: 5px 6px; background: rgba(11, 18, 38, 0.86); color: #fff; font-size: 0.72rem; font-weight: 700; line-height: 1.2; text-align: center; }
 .lp .shop-notice { max-width: 1120px; margin: 0 auto 20px; padding: 0 16px; font-size: 0.86rem; line-height: 1.45; text-align: center; color: #44403c; }
 .lp .shop-notice b { color: #1c1917; }
+/* Fotos de producto: enteras y sin recorte, sobre el fondo blanco de la foto. */
+.lp img.shop-thumb { object-fit: contain; background: #fff; }
+/* Ficha: la foto crece hasta unos 200 px y en celular se ajusta al ancho. */
+.lp .shop-thumb.is-large { width: clamp(132px, 44vw, 200px); height: clamp(132px, 44vw, 200px); }
+.lp img.shop-thumb.is-large { width: auto; height: auto; max-width: clamp(132px, 44vw, 200px); max-height: 240px; }
+.lp .shop-product-view.is-solo { justify-content: center; }
+.lp .shop-product-view.is-solo img.shop-thumb.is-large { max-width: min(100%, 280px); max-height: 220px; }
+.lp .shop-product-view.is-wide { flex-direction: column; align-items: center; gap: 12px; }
+.lp .shop-product-view.is-wide img.shop-thumb.is-large { max-width: min(100%, 340px); }
+.lp .shop-product-view.is-wide .shop-measure { flex-direction: row; gap: 28px; }
+.lp .shop-product-view .shop-measure { flex: none; }
+.lp .shop-product-cta { position: sticky; bottom: -20px; z-index: 1; margin: 0 -16px; padding: 10px 16px 12px; background: var(--lp-paper); box-shadow: 0 -8px 14px -10px rgba(28, 25, 23, 0.35); }
+.lp .shop-product-cta .shop-btn { width: 100%; }
 /* Miniaturas del catálogo más grandes; las de la cotización quedan compactas. */
 .lp .shop-board .shop-thumb, .lp .shop-card .shop-thumb { width: 84px; height: 84px; }
 .lp .shop-board .shop-thumb-board i, .lp .shop-card .shop-thumb-board i { background-size: 8px 8px; }
