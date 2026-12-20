@@ -1,0 +1,694 @@
+// Compra en el sitio público con la menor fricción posible: los tableros y
+// sus dos precios en la primera pantalla, catálogo sin preguntas previas,
+// ficha de cada producto y una cotización que se revisa y se manda por
+// WhatsApp. La factura se elige al final, con los dos totales a la vista.
+// La promo de la semana acompaña todo el camino como cartelera.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { API_BASE, apiRequest } from './apiClient';
+import { imageSrc } from './siteMedia';
+import { linePhoto } from './holidays';
+import { GiftPromo } from './HolidayHome';
+import { track } from './siteTrack';
+import {
+  CITIES, LINES, STORE_CITIES, buildMessage, cartLine, cartLines, cartTotals, colorOf, comboContents, displayName,
+  emptyCart, featuredBoard, featuredExtra, formatBs, giftProgress, groupBoards, helpMessage, isAccessory,
+  isBoard, lineDef, loadCart, matchesSearch, parseSize, saveCart, sizeLabel
+} from './siteShop';
+
+const productImage = (rawUrl = '') => {
+  const value = String(rawUrl || '').trim();
+  if (!value || /^https?:\/\//i.test(value)) return value;
+  return value.startsWith('/') ? `${String(API_BASE || '').replace(/\/+$/, '')}${value}` : value;
+};
+
+const TABS = [
+  { key: 'tablero', label: 'Tableros' },
+  { key: 'combo', label: 'Combos' },
+  { key: 'accesorio', label: 'Accesorios' }
+];
+
+const Prices = ({ item, className = '' }) => (
+  <span className={`shop-prices ${className}`}>
+    <span>{formatBs(item.price)} sin factura</span>
+    <span>{formatBs(item.price_cf)} con factura</span>
+  </span>
+);
+
+// Foto del producto o, si no tiene, un dibujo simple del tablero perforado.
+function Thumb({ item, className = '' }) {
+  const src = productImage(item.image_url);
+  if (src) return <img className={`shop-thumb ${className}`} src={src} alt="" loading="lazy" />;
+  if (isBoard(item)) {
+    const size = parseSize(item.name);
+    const ratio = size ? Math.max(0.3, Math.min(1, size.w / size.h)) : 1;
+    return <span className={`shop-thumb shop-thumb-board is-${item.product_line || 'acero'} ${className}`} style={{ '--shop-ratio': ratio }} aria-hidden="true"><i /></span>;
+  }
+  return <span className={`shop-thumb shop-thumb-code ${className}`} aria-hidden="true">{item.is_combo ? 'COMBO' : item.sku}</span>;
+}
+
+// Ventana sobre la página: ficha, cotización y cartelera. Se cierra con
+// Escape, con su botón o tocando fuera.
+function Sheet({ label, onClose, side = false, className = '', children }) {
+  const closeRef = useRef(null);
+  useEffect(() => {
+    const onKey = (event) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeRef.current?.focus();
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; };
+  }, [onClose]);
+  return (
+    <div className={`shop-overlay ${side ? 'is-side' : ''}`} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className={`shop-sheet ${className}`} role="dialog" aria-modal="true" aria-label={label}>
+        <div className="shop-sheet-top">
+          <strong>{label}</strong>
+          <button type="button" ref={closeRef} className="shop-sheet-close" onClick={onClose}>Cerrar</button>
+        </div>
+        <div className="shop-sheet-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ── Cartelera de promos ────────────────────────────────────────────────────
+// La misma promo en tres tamaños: franja (inicio), aviso (entre productos) y
+// línea personal (ficha y cotización). Tocarla abre el calendario completo.
+function WeekDots({ board }) {
+  if (!board.weeks) return null;
+  return (
+    <span className="shop-bb-dots" aria-hidden="true">
+      {board.weeks.map((week, i) => <i key={week.tag} className={i === board.index ? 'is-now' : i < board.index ? 'is-past' : ''} />)}
+    </span>
+  );
+}
+
+function BillboardStrip({ board, onOpen }) {
+  return (
+    <button type="button" className="shop-bb shop-bb-strip" onClick={onOpen}>
+      <span className="shop-bb-text">
+        <span className="shop-bb-eyebrow">Promo de la semana{board.until ? ` · hasta el ${board.until}` : ''}</span>
+        <strong>{board.title}</strong>
+      </span>
+      <span className="shop-bb-side"><WeekDots board={board} /><span className="shop-bb-more">Ver promos</span></span>
+    </button>
+  );
+}
+
+function BillboardCard({ board, onOpen }) {
+  const next = board.weeks ? board.weeks[board.index + 1] : null;
+  return (
+    <button type="button" className="shop-bb shop-bb-card" onClick={onOpen}>
+      <span className="shop-bb-row">
+        <span className="shop-bb-eyebrow">Promo de la semana</span>
+        {board.until && <span className="shop-bb-until">Termina el {board.until}</span>}
+      </span>
+      <strong>{board.title}</strong>
+      {board.detail && <span className="shop-bb-detail">{board.detail}</span>}
+      {board.weeks && (
+        <span className="shop-bb-weeks" aria-hidden="true">
+          {board.weeks.map((week, i) => <i key={week.tag} className={i === board.index ? 'is-now' : ''}>{week.tag}</i>)}
+        </span>
+      )}
+      <span className="shop-bb-more">{next ? `La promo de ${next.tag} se anuncia el ${next.reveal}` : 'Ver cómo funciona'}</span>
+    </button>
+  );
+}
+
+// `extra`: lo que sumaría el producto que se está mirando (precio sin factura).
+function BillboardLine({ board, gift, sfTotal, extra = 0, onOpen, big = false }) {
+  const progress = giftProgress(gift, sfTotal + extra);
+  let text = <>{board.title}{board.until ? `. Hasta el ${board.until}.` : ''}</>;
+  if (progress) {
+    text = progress.earned
+      ? <>{extra > 0 ? 'Con este producto tu pedido' : 'Tu pedido'} <b>lleva un regalo</b>.</>
+      : <>{extra > 0 ? 'Con este producto te' : 'Te'} faltan <b>{formatBs(progress.missing)}</b> para llevar un regalo.</>;
+  }
+  return (
+    <button type="button" className={`shop-bb shop-bb-line ${big ? 'is-big' : ''}`} onClick={onOpen}>
+      <span className="shop-bb-tag">PROMO</span>
+      <span className="shop-bb-text">
+        <span>{text}</span>
+        {big && progress && (
+          <>
+            <span className="shop-bb-bar" role="img" aria-label={`Llevas ${formatBs(sfTotal)} de ${formatBs(progress.min)}`}><i style={{ width: `${progress.percent}%` }} /></span>
+            <small>Llevas {formatBs(sfTotal)} de {formatBs(progress.min)}, contados sin factura. El regalo se reserva al pagar.</small>
+          </>
+        )}
+      </span>
+    </button>
+  );
+}
+
+function PromoSheet({ board, gift, content, onClose }) {
+  return (
+    <Sheet label="Promos" onClose={onClose} className="shop-promo-sheet lp-fx">
+      {board.weeks ? (
+        <ol className="shop-cal">
+          {board.weeks.map((week, i) => {
+            const state = i < board.index ? 'past' : i === board.index ? 'now' : 'next';
+            const written = String(content?.holidays?.weeks?.[i]?.title || '').trim();
+            return (
+              <li key={week.tag} className={`shop-cal-week is-${state}`}>
+                <span className="shop-cal-head">
+                  <b>{state === 'now' ? `Ahora · ${week.tag}` : week.tag}</b>
+                  <span>{week.dates}</span>
+                </span>
+                {state === 'now' && <strong>{board.title}</strong>}
+                {state === 'now' && board.detail && <span>{board.detail}</span>}
+                {state === 'past' && <span>{written || 'Promo de la semana'} · Terminó</span>}
+                {state === 'next' && <span className="shop-cal-reveal">Se anuncia el {week.reveal}</span>}
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <div className="shop-cal-week is-now"><strong>{board.title}</strong>{board.detail && <span>{board.detail}</span>}</div>
+      )}
+      <GiftPromo gift={gift} />
+      <button type="button" className="shop-btn is-gold" onClick={onClose}>Seguir con mi compra</button>
+    </Sheet>
+  );
+}
+
+// ── Catálogo ───────────────────────────────────────────────────────────────
+function AddControl({ sku, qty, onSet, label = 'Agregar' }) {
+  if (qty > 0) {
+    return (
+      <span className="shop-stepper">
+        <button type="button" onClick={() => onSet(sku, qty - 1)} aria-label="Quitar uno">−</button>
+        <b aria-live="polite">{qty}</b>
+        <button type="button" onClick={() => onSet(sku, qty + 1)} aria-label="Agregar uno">+</button>
+      </span>
+    );
+  }
+  return <button type="button" className="shop-btn is-dark is-small" onClick={() => onSet(sku, 1)}>{label}</button>;
+}
+
+// Una medida de tablero con sus colores: se elige el color y se agrega.
+function BoardRow({ group, cart, onSet, onOpen }) {
+  const [picked, setPicked] = useState(group.variants[0].sku);
+  const variant = group.variants.find((v) => v.sku === picked) || group.variants[0];
+  return (
+    <li className="shop-board">
+      <button type="button" className="shop-board-main" onClick={() => onOpen(variant.sku)} aria-label={`Ver detalles de ${displayName(variant)} ${variant.color}`}>
+        <Thumb item={variant} />
+        <span className="shop-board-text">
+          <strong>{sizeLabel(group.size) || variant.name}{variant.color ? ` · ${variant.color}` : ''}</strong>
+          <Prices item={variant} />
+          {variant.best_seller_rank > 0 && <em className="shop-best">Más vendido</em>}
+        </span>
+      </button>
+      {group.variants.length > 1 && (
+        <span className="shop-colors" role="group" aria-label="Color">
+          {group.variants.map((v) => (
+            <button key={v.sku} type="button" className={v.sku === variant.sku ? 'is-on' : ''} aria-pressed={v.sku === variant.sku} onClick={() => setPicked(v.sku)}>{v.color || v.sku}</button>
+          ))}
+        </span>
+      )}
+      <span className="shop-board-actions">
+        <button type="button" className="shop-link" onClick={() => onOpen(variant.sku)}>Ver detalles</button>
+        <AddControl sku={variant.sku} qty={cart.qty[variant.sku] || 0} onSet={onSet} />
+      </span>
+    </li>
+  );
+}
+
+function ItemCard({ item, items, cart, onSet, onOpen }) {
+  const contents = item.is_combo ? comboContents(item, items) : [];
+  return (
+    <li className="shop-card">
+      <button type="button" className="shop-card-main" onClick={() => onOpen(item.sku)} aria-label={`Ver detalles de ${displayName(item)}`}>
+        <Thumb item={item} />
+        <span className="shop-card-text">
+          {item.is_combo && lineDef(item.product_line) && <em className={`shop-line-tag is-${item.product_line}`}>{lineDef(item.product_line).tag}</em>}
+          <strong>{displayName(item)}{isBoard(item) && colorOf(item.name) ? ` · ${colorOf(item.name)}` : ''}</strong>
+          <Prices item={item} />
+          {item.best_seller_rank > 0 && <em className="shop-best">Más vendido</em>}
+        </span>
+      </button>
+      {item.is_combo && (
+        contents.length > 0
+          ? <ul className="shop-contents">{contents.map((part, i) => <li key={i}>{part.qty} × {part.name}</li>)}</ul>
+          : <p className="shop-contents-ask">Consulta el contenido por WhatsApp.</p>
+      )}
+      <span className="shop-card-actions"><AddControl sku={item.sku} qty={cart.qty[item.sku] || 0} onSet={onSet} /></span>
+    </li>
+  );
+}
+
+// ── Ficha de producto ──────────────────────────────────────────────────────
+function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote, onOpenPromo, onClose, helpUrl, preview }) {
+  const size = isBoard(item) ? parseSize(item.name) : null;
+  const group = isBoard(item) ? groupBoards(items, item.product_line).find((g) => g.variants.some((v) => v.sku === item.sku)) : null;
+  const line = lineDef(item.product_line);
+  const extra = isBoard(item) ? featuredExtra(items, item.product_line) : null;
+  const contents = item.is_combo ? comboContents(item, items) : [];
+  const inCart = cart.qty[item.sku] || 0;
+  const color = group?.variants.find((v) => v.sku === item.sku)?.color || '';
+  return (
+    <Sheet label={displayName(item)} onClose={onClose} className="shop-product">
+      <p className="shop-product-code">
+        {line && <em className={`shop-line-tag is-${line.key}`}>{line.tag}</em>}
+        {!item.is_combo && <span>{item.sku}</span>}
+      </p>
+      {isBoard(item) && <p className="shop-product-sub">{[color, 'Acero de 1 mm de espesor, ya pintado'].filter(Boolean).join(' · ')}</p>}
+      <div className="shop-product-view">
+        <Thumb item={item} className="is-large" />
+        {size && (
+          <dl className="shop-measure">
+            <div><dt>Ancho</dt><dd>{size.w} cm</dd></div>
+            <div><dt>Alto</dt><dd>{size.h} cm</dd></div>
+          </dl>
+        )}
+      </div>
+      {group && group.variants.length > 1 && (
+        <span className="shop-colors" role="group" aria-label="Color">
+          {group.variants.map((v) => (
+            <button key={v.sku} type="button" className={v.sku === item.sku ? 'is-on' : ''} aria-pressed={v.sku === item.sku} onClick={() => onQuote(null, v.sku)}>{v.color || v.sku}</button>
+          ))}
+        </span>
+      )}
+      <div className="shop-price-boxes">
+        <div><span>Sin factura</span><strong>{formatBs(item.price)}</strong></div>
+        <div><span>Con factura</span><strong>{formatBs(item.price_cf)}</strong></div>
+      </div>
+      {isBoard(item) && (
+        <p className="shop-includes">
+          <strong>Incluye 1 tablero{color ? ` ${color.toLowerCase()}` : ''}.</strong>
+          <span>Los accesorios se venden por separado. No incluye tornillos, tarugos ni objetos de la foto.</span>
+        </p>
+      )}
+      {item.is_combo && (
+        <div className="shop-includes">
+          <strong>Qué incluye</strong>
+          {contents.length > 0
+            ? <ul className="shop-contents">{contents.map((part, i) => <li key={i}>{part.qty} × {part.name}</li>)}</ul>
+            : <span>Consulta el contenido por WhatsApp.</span>}
+          <span>No incluye tornillos ni tarugos.</span>
+        </div>
+      )}
+      {board && <BillboardLine board={board} gift={gift} sfTotal={sfTotal} extra={inCart > 0 ? 0 : item.price} onOpen={onOpenPromo} />}
+      {extra && (
+        <div className="shop-extra">
+          <span className="shop-extra-title">Accesorio opcional de la línea {line?.tag}</span>
+          <div className="shop-extra-row">
+            <Thumb item={extra} />
+            <span className="shop-card-text"><strong>{displayName(extra)}</strong><Prices item={extra} /></span>
+          </div>
+        </div>
+      )}
+      <div className="shop-product-actions">
+        {inCart > 0
+          ? <button type="button" className="shop-btn is-red" onClick={() => onQuote([])}>Ver mi cotización</button>
+          : <button type="button" className="shop-btn is-red" onClick={() => onQuote([item.sku])}>{isBoard(item) ? 'Cotizar este tablero' : 'Agregar a mi cotización'}</button>}
+        {extra && inCart === 0 && <button type="button" className="shop-link" onClick={() => onQuote([item.sku, extra.sku])}>Cotizar tablero y {displayName(extra).toLowerCase()}</button>}
+        {inCart > 0 && <span className="shop-product-qty">En tu cotización: <AddControl sku={item.sku} qty={inCart} onSet={onSet} /></span>}
+        <a className="shop-link is-help" data-tt-event="Contact" href={preview ? undefined : helpUrl} target="_blank" rel="noopener noreferrer">Tengo una duda, hablar por WhatsApp</a>
+      </div>
+    </Sheet>
+  );
+}
+
+// ── Mi cotización ──────────────────────────────────────────────────────────
+function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGiftSku, message, waUrl, number, percent, onSet, onOpenPromo, onSent, onClose, preview }) {
+  const [copied, setCopied] = useState(false);
+  const line = lineDef(cartLine(lines));
+  const progress = giftProgress(gift, totals.sf);
+  const total = cart.invoice === 'cf' ? totals.cf : totals.sf;
+  const ready = lines.length > 0 && Boolean(cart.invoice);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(message); setCopied(true); } catch { setCopied(false); }
+  };
+  if (lines.length === 0) {
+    return (
+      <Sheet label="Mi cotización" onClose={onClose} side className="shop-quote">
+        <p className="shop-empty">Todavía no agregaste productos.</p>
+        <button type="button" className="shop-btn is-dark" onClick={onClose}>Ver tableros y precios</button>
+      </Sheet>
+    );
+  }
+  return (
+    <Sheet label="Mi cotización" onClose={onClose} side className="shop-quote">
+      {line && <p className="shop-quote-line"><em className={`shop-line-tag is-${line.key}`}>{line.tag}</em> {line.use}</p>}
+      <ul className="shop-lines">
+        {lines.map((entry) => (
+          <li key={entry.sku}>
+            <Thumb item={entry.item} />
+            <span className="shop-card-text">
+              <strong>{displayName(entry.item)}</strong>
+              <span>{[isBoard(entry.item) ? entry.item.name.replace(/^.*?\d\s*[x×]\s*\d+\s*/i, '') : '', entry.item.is_combo ? 'Combo' : entry.sku].filter(Boolean).join(' · ')}</span>
+              <span className="shop-line-price">
+                {cart.invoice
+                  ? formatBs(entry.qty * (cart.invoice === 'cf' ? entry.cf : entry.sf))
+                  : `${formatBs(entry.qty * entry.sf)} sin factura · ${formatBs(entry.qty * entry.cf)} con factura`}
+              </span>
+            </span>
+            <span className="shop-line-side">
+              <AddControl sku={entry.sku} qty={entry.qty} onSet={onSet} />
+              <button type="button" className="shop-link" onClick={() => onSet(entry.sku, 0)} aria-label={`Quitar ${displayName(entry.item)}`}>Quitar</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {board && <BillboardLine board={board} gift={gift} sfTotal={totals.sf} onOpen={onOpenPromo} big />}
+      {progress?.earned && (
+        <p className="shop-gift">
+          {progress.choice ? (
+            <label>Elige tu regalo
+              <select value={giftSku || progress.options[0].sku} onChange={(e) => setGiftSku(e.target.value)}>
+                {progress.options.map((option) => <option key={option.sku} value={option.sku}>{option.name}</option>)}
+              </select>
+            </label>
+          ) : `Tu regalo: ${gift.mode === 'eleccion' ? progress.options[0].name : progress.options.map((option) => option.name).join(' + ')}`}
+        </p>
+      )}
+
+      <fieldset className="shop-invoice">
+        <legend>¿Necesitas factura?</legend>
+        <div>
+          {[['sf', 'Sin factura', totals.sf], ['cf', 'Con factura', totals.cf]].map(([key, label, amount]) => (
+            <label key={key} className={cart.invoice === key ? 'is-on' : ''}>
+              <span><input type="radio" name="shop-factura" checked={cart.invoice === key} onChange={() => { setCart((prev) => ({ ...prev, invoice: key })); if (!preview) track('invoice', {}, { once: true }); }} /> {label}</span>
+              <strong>{formatBs(amount)}</strong>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="shop-delivery">
+        <label htmlFor="shop-city"><strong>Envío o recojo</strong><span>Opcional</span></label>
+        <select id="shop-city" value={cart.city} onChange={(e) => setCart((prev) => ({ ...prev, city: e.target.value, delivery: '' }))}>
+          <option value="">Lo veo en el chat</option>
+          {CITIES.map((city) => <option key={city} value={city}>{city}</option>)}
+        </select>
+        {STORE_CITIES.includes(cart.city) && (
+          <div className="shop-delivery-how" role="radiogroup" aria-label="Cómo lo recibes">
+            {[['recojo', 'Recojo en tienda'], ['entrega', 'Entrega en mi ciudad']].map(([key, label]) => (
+              <label key={key} className={cart.delivery === key ? 'is-on' : ''}>
+                <input type="radio" name="shop-entrega" checked={cart.delivery === key} onChange={() => setCart((prev) => ({ ...prev, delivery: key }))} /> {label}
+              </label>
+            ))}
+          </div>
+        )}
+        <p>Envío nacional: Bs 40 a 60 aprox. En Cochabamba y Santa Cruz puedes recoger o pedir entrega local por Bs 30 a 65.</p>
+      </div>
+
+      <div className="shop-total">
+        <div>
+          <strong>Subtotal referencial</strong>
+          <b>{cart.invoice ? formatBs(percent > 0 ? Math.round(total * (100 - percent)) / 100 : total) : `${formatBs(totals.sf)} a ${formatBs(totals.cf)}`}</b>
+        </div>
+        {percent > 0 && cart.invoice && <p>Incluye {percent}% de descuento por armar tu pedido aquí.</p>}
+        <p>El envío se cotiza aparte. Pago por QR o en efectivo. PCX te confirma disponibilidad, total, entrega y pago en el chat.</p>
+      </div>
+
+      {!cart.invoice && <p className="shop-need">Elige con o sin factura para abrir WhatsApp.</p>}
+      <a
+        className={`shop-btn is-wa ${ready ? '' : 'is-disabled'}`}
+        data-tt-event="SubmitForm"
+        href={ready && !preview ? waUrl : undefined}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-disabled={!ready}
+        onClick={(event) => { if (!ready || preview) event.preventDefault(); else onSent(); }}
+      >
+        Abrir WhatsApp
+      </a>
+      <p className="shop-fine">Abrir el chat no confirma la compra. Revisas el mensaje y lo envías tú.</p>
+      {ready && (
+        <p className="shop-copy">
+          ¿No se abrió? <button type="button" className="shop-link" onClick={copy}>{copied ? 'Mensaje copiado' : 'Copiar mensaje'}</button> y escríbenos al +{number}.
+        </p>
+      )}
+    </Sheet>
+  );
+}
+
+// ── Página ─────────────────────────────────────────────────────────────────
+// `board`: { title, detail, until, weeks, index } de la promo vigente o null.
+export default function SiteShop({ content, section, preview = false, campaign = null, board = null, gift = null, openQuoteTick = 0, onCartChange = null }) {
+  const [items, setItems] = useState(null);
+  const [error, setError] = useState('');
+  const [cart, setCart] = useState(() => (preview || typeof window === 'undefined' ? emptyCart() : loadCart(window.localStorage)));
+  const [tab, setTab] = useState('tablero');
+  const [accLine, setAccLine] = useState('');
+  const [search, setSearch] = useState('');
+  const [sheetSku, setSheetSku] = useState('');
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [pending, setPending] = useState(null);
+  const [giftSku, setGiftSku] = useState('');
+  const [sent, setSent] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    apiRequest('/api/site/products')
+      .then((data) => {
+        if (!alive) return;
+        const combos = section?.show_combos === false ? [] : (data?.combos || []);
+        const all = [...(data?.products || []), ...combos].map((item) => ({ ...item, sku: String(item.sku || '').toUpperCase(), price_cf: item.price_cf ?? item.price }));
+        setItems(all);
+        // Enlace directo a un producto (anuncios): ?p=T9495N abre su ficha.
+        const wanted = new URLSearchParams(window.location.search).get('p');
+        if (wanted && all.some((item) => item.sku === wanted.toUpperCase())) setSheetSku(wanted.toUpperCase());
+      })
+      .catch((err) => { if (alive) setError(err.message || 'No se pudieron cargar los productos'); });
+    return () => { alive = false; };
+  }, [section?.show_combos]);
+
+  useEffect(() => { if (!preview) saveCart(window.localStorage, cart); }, [cart, preview]);
+
+  // Estadísticas: el visitante llegó al catálogo.
+  useEffect(() => {
+    if (preview || typeof IntersectionObserver === 'undefined') return undefined;
+    const node = document.getElementById('cotizar');
+    if (!node) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) { track('order_start', {}, { once: true }); observer.disconnect(); }
+    }, { threshold: 0.15 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [preview]);
+
+  const all = useMemo(() => items || [], [items]);
+  const lines = useMemo(() => cartLines(cart, all), [cart, all]);
+  const totals = useMemo(() => cartTotals(lines), [lines]);
+  const orderLine = cartLine(lines);
+  const availableLines = useMemo(() => LINES.filter((def) => all.some((item) => item.product_line === def.key)), [all]);
+
+  useEffect(() => { onCartChange?.(totals.units); }, [totals.units, onCartChange]);
+  // El botón del encabezado abre la cotización cuando ya hay productos.
+  const [seenTick, setSeenTick] = useState(openQuoteTick);
+  if (openQuoteTick !== seenTick) { setSeenTick(openQuoteTick); setQuoteOpen(true); }
+
+  const applyQty = useCallback((sku, qty, { reset = false } = {}) => {
+    setSent(false);
+    setCart((prev) => {
+      const next = { ...(reset ? {} : prev.qty) };
+      const value = Math.max(0, Math.min(999, Math.floor(Number(qty) || 0)));
+      if (value > 0) next[sku] = value; else delete next[sku];
+      return { ...prev, qty: next };
+    });
+  }, []);
+
+  // Agrega o cambia cantidades. Un pedido es de una sola línea: si el
+  // producto es de la otra, se pregunta antes de empezar una cotización nueva.
+  const setQty = useCallback((sku, qty) => {
+    const item = all.find((it) => it.sku === sku);
+    if (!item) return;
+    const adding = qty > 0 && !(cart.qty[sku] > 0);
+    if (adding && orderLine && item.product_line && item.product_line !== orderLine) { setPending({ sku, qty }); return; }
+    if (adding && !preview) {
+      track('add', { sku, line: item.product_line || '' });
+      if (!orderLine && item.product_line) track('line', { line: item.product_line });
+    }
+    applyQty(sku, qty);
+  }, [all, cart.qty, orderLine, preview, applyQty]);
+
+  const openSheet = useCallback((sku) => {
+    setSheetSku(sku);
+    if (preview) return;
+    const url = new URL(window.location.href);
+    if (sku) url.searchParams.set('p', sku); else url.searchParams.delete('p');
+    window.history.replaceState(window.history.state, '', url);
+  }, [preview]);
+
+  // Desde la ficha: agrega lo pedido y abre la cotización. Con `swap`, solo
+  // cambia el color que se está mirando.
+  const quoteFromSheet = (skus, swap = '') => {
+    if (swap) { openSheet(swap); return; }
+    const first = all.find((it) => it.sku === skus[0]);
+    if (first && orderLine && first.product_line && first.product_line !== orderLine) { setPending({ sku: skus[0], qty: 1, more: skus.slice(1), open: true }); return; }
+    skus.forEach((sku) => { if (!(cart.qty[sku] > 0)) setQty(sku, 1); });
+    openSheet('');
+    setQuoteOpen(true);
+  };
+
+  const confirmSwitch = () => {
+    const item = all.find((it) => it.sku === pending.sku);
+    if (!preview) { track('add', { sku: pending.sku, line: item?.product_line || '' }); track('line', { line: item?.product_line || '' }); }
+    applyQty(pending.sku, pending.qty, { reset: true });
+    (pending.more || []).forEach((sku) => applyQty(sku, 1));
+    if (pending.open) { openSheet(''); setQuoteOpen(true); }
+    setPending(null);
+  };
+
+  const number = String(content?.whatsapp?.number || '').replace(/\D/g, '');
+  const percent = campaign?.live ? Number(campaign.selfPercent || 0) : 0;
+  const progress = giftProgress(gift, totals.sf);
+  const chosenGift = progress ? (progress.options.find((option) => option.sku === giftSku) || progress.options[0]) : null;
+  const giftNote = !progress?.earned ? ''
+    : gift.mode === 'eleccion' ? `Regalo elegido: ${chosenGift.name}` : `Regalo: ${progress.options.map((option) => option.name).join(' + ')}`;
+  const message = buildMessage({ intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, delivery: cart.delivery, promoNote: board?.title || '', giftNote, percent, promoName: campaign?.name });
+  const waUrl = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+  const sheetItem = sheetSku ? all.find((item) => item.sku === sheetSku) : null;
+  const helpUrl = `https://wa.me/${number}?text=${encodeURIComponent(helpMessage({ product: sheetItem, lines, promoTitle: board?.title || '' }))}`;
+
+  const goToCatalog = () => document.getElementById('cotizar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const quoteFeatured = (sku) => { setQty(sku, Math.max(1, cart.qty[sku] || 0)); const item = all.find((it) => it.sku === sku); if (!(orderLine && item?.product_line && item.product_line !== orderLine)) setQuoteOpen(true); };
+
+  // Accesorios: se ven los de la línea del pedido, o la que el visitante elija.
+  const shownAccLine = accLine || orderLine || availableLines[0]?.key || '';
+  const searching = search.trim().length > 0;
+  const found = useMemo(() => (searching ? all.filter((item) => matchesSearch(item, search)) : []), [all, search, searching]);
+  const accessories = useMemo(() => all.filter((item) => isAccessory(item) && (!item.product_line || !shownAccLine || item.product_line === shownAccLine)), [all, shownAccLine]);
+  const combos = useMemo(() => all.filter((item) => item.is_combo), [all]);
+  const cardProps = { items: all, cart, onSet: setQty, onOpen: openSheet };
+
+  return (
+    <>
+      <section className="shop-home" id="comprar">
+        {board && <BillboardStrip board={board} onOpen={() => setPromoOpen(true)} />}
+        <div className="shop-home-inner">
+          <div className="shop-home-copy">
+            <p className="shop-eyebrow">Hecho en Bolivia</p>
+            <h1>Tableros metálicos para organizar tu pared</h1>
+            <p className="shop-home-sub">Elige un tablero y agrega ganchos o bandejas para tener todo a mano.</p>
+            <button type="button" className="shop-btn is-red" onClick={goToCatalog}>Ver tableros y precios</button>
+            <a className="shop-link is-help" data-tt-event="Contact" href={preview ? undefined : helpUrl} target="_blank" rel="noopener noreferrer">Necesito ayuda por WhatsApp</a>
+          </div>
+          <div className="shop-featured">
+            {LINES.map((def) => {
+              const item = items ? featuredBoard(all, def.key) : null;
+              if (items && !item) return null;
+              const photo = imageSrc(linePhoto(content, def.key));
+              const size = item ? parseSize(item.name) : null;
+              return (
+                <article key={def.key} className="shop-feature">
+                  <button type="button" className="shop-feature-photo" onClick={() => item && openSheet(item.sku)} aria-label={`Ver detalles del tablero para ${def.use.toLowerCase()}`}>
+                    {photo && <img src={photo} alt={def.photoAlt} />}
+                  </button>
+                  <em className={`shop-line-tag is-${def.key}`}>{def.tag}</em>
+                  <strong className="shop-feature-use">{def.use}</strong>
+                  {item ? (
+                    <>
+                      <span className="shop-feature-size">{sizeLabel(size) || item.name}</span>
+                      <span className="shop-feature-what">{[item.name.replace(/^.*?\d\s*[x×]\s*\d+\s*/i, ''), 'Solo tablero'].filter(Boolean).join(' · ')}</span>
+                      <Prices item={item} className="is-strong" />
+                      <button type="button" className="shop-btn is-dark" onClick={() => quoteFeatured(item.sku)}>Cotizar tablero</button>
+                      <button type="button" className="shop-link" onClick={() => openSheet(item.sku)}>Ver detalles</button>
+                    </>
+                  ) : <span className="shop-feature-what">Cargando precios…</span>}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+        <p className="shop-fine is-center">Fotos de referencia. Los accesorios y objetos de las fotos no están incluidos.</p>
+      </section>
+
+      <section className="shop-catalog" id="cotizar">
+        <div className="shop-catalog-head">
+          <h2>Tableros y precios</h2>
+          <input type="search" className="shop-search" placeholder="Buscar por medida, uso o código" aria-label="Buscar productos" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
+        {error && <p className="shop-error">{error}. <a href={helpUrl} target="_blank" rel="noopener noreferrer">Pide tu cotización por WhatsApp</a>.</p>}
+        {!items && !error && <p className="shop-loading">Cargando productos…</p>}
+
+        {items && searching && (
+          found.length === 0
+            ? <p className="shop-empty">No encontramos «{search.trim()}». Prueba con la medida, por ejemplo 94 x 95.</p>
+            : <ul className="shop-grid">{found.map((item) => <ItemCard key={item.sku} item={item} {...cardProps} />)}</ul>
+        )}
+
+        {items && !searching && (
+          <>
+            <div className="shop-tabs" role="tablist" aria-label="Tipo de producto">
+              {TABS.map((entry) => (
+                <button key={entry.key} type="button" role="tab" aria-selected={tab === entry.key} className={tab === entry.key ? 'is-on' : ''} onClick={() => setTab(entry.key)}>{entry.label}</button>
+              ))}
+            </div>
+
+            {tab === 'tablero' && (
+              <div className="shop-boards">
+                <p className="shop-hint"><strong>Compara las medidas en cm.</strong> Precios por tablero. Accesorios aparte.</p>
+                {availableLines.map((def, i) => (
+                  <div key={def.key} className="shop-boards-slot">
+                    <div className="shop-group">
+                      <p className={`shop-group-title is-${def.key}`}>{def.tag} · {def.use}</p>
+                      <ul>{groupBoards(all, def.key).map((group) => <BoardRow key={group.key} group={group} cart={cart} onSet={setQty} onOpen={openSheet} />)}</ul>
+                    </div>
+                    {i === 0 && board && <BillboardCard board={board} onOpen={() => setPromoOpen(true)} />}
+                  </div>
+                ))}
+                <button type="button" className="shop-link is-center" onClick={() => document.getElementById('elegir')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>¿Qué tamaño necesito?</button>
+              </div>
+            )}
+
+            {tab === 'combo' && (
+              combos.length === 0
+                ? <p className="shop-empty">Por ahora no hay combos.</p>
+                : <ul className="shop-grid is-wide">{combos.map((item) => <ItemCard key={item.sku} item={item} {...cardProps} />)}</ul>
+            )}
+
+            {tab === 'accesorio' && (
+              <>
+                {availableLines.length > 1 && (
+                  <div className="shop-acc-lines" role="group" aria-label="Línea del tablero">
+                    <span>Para tableros</span>
+                    {availableLines.map((def) => (
+                      <button key={def.key} type="button" className={shownAccLine === def.key ? 'is-on' : ''} aria-pressed={shownAccLine === def.key} onClick={() => setAccLine(def.key)}>{def.tag} · {def.use}</button>
+                    ))}
+                  </div>
+                )}
+                {board && <BillboardLine board={board} gift={gift} sfTotal={totals.sf} onOpen={() => setPromoOpen(true)} />}
+                <ul className="shop-grid">{accessories.map((item) => <ItemCard key={item.sku} item={item} {...cardProps} />)}</ul>
+              </>
+            )}
+          </>
+        )}
+        {section?.note && <p className="shop-fine">{String(section.note).replace(/\s*sin factura/gi, '')}</p>}
+      </section>
+
+      {totals.units > 0 && !quoteOpen && !sheetItem && (
+        <div className="shop-bar" role="region" aria-label="Mi cotización">
+          <span><b>{totals.units} {totals.units === 1 ? 'producto' : 'productos'}</b> · {cart.invoice ? formatBs(cart.invoice === 'cf' ? totals.cf : totals.sf) : `desde ${formatBs(totals.sf)}`}</span>
+          <button type="button" className="shop-btn is-light" onClick={() => setQuoteOpen(true)}>Ver mi cotización</button>
+        </div>
+      )}
+      {sent && <p className="shop-sent" role="status">Se abrió WhatsApp con tu pedido. Tu cotización sigue guardada aquí.</p>}
+
+      {sheetItem && !quoteOpen && !promoOpen && (
+        <ProductSheet item={sheetItem} items={all} cart={cart} board={board} gift={gift} sfTotal={totals.sf} onSet={setQty} onQuote={quoteFromSheet} onOpenPromo={() => setPromoOpen(true)} onClose={() => openSheet('')} helpUrl={helpUrl} preview={preview} />
+      )}
+      {quoteOpen && !promoOpen && (
+        <QuoteSheet
+          lines={lines} totals={totals} cart={cart} setCart={setCart} board={board} gift={gift} giftSku={giftSku} setGiftSku={setGiftSku}
+          message={message} waUrl={waUrl} number={number} percent={percent} onSet={setQty} onOpenPromo={() => setPromoOpen(true)}
+          onSent={() => { setSent(true); track('send', { units: totals.units, total: cart.invoice === 'cf' ? totals.cf : totals.sf, line: orderLine }); }}
+          onClose={() => setQuoteOpen(false)} preview={preview}
+        />
+      )}
+      {promoOpen && board && <PromoSheet board={board} gift={gift} content={content} onClose={() => setPromoOpen(false)} />}
+      {pending && (
+        <Sheet label="Empezar otra cotización" onClose={() => setPending(null)} className="shop-switch">
+          <p>Tu cotización es de la línea <b>{lineDef(orderLine)?.tag}</b>. Este producto es de <b>{lineDef(all.find((it) => it.sku === pending.sku)?.product_line)?.tag}</b> y sus accesorios no siempre sirven entre líneas.</p>
+          <button type="button" className="shop-btn is-dark" onClick={confirmSwitch}>Empezar una cotización nueva</button>
+          <button type="button" className="shop-link" onClick={() => setPending(null)}>Seguir con la que tengo</button>
+        </Sheet>
+      )}
+    </>
+  );
+}

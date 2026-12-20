@@ -15,6 +15,8 @@ import { getCampaign } from './cyberMonday';
 import { getHolidays, giftPromoTitle, holidayPromo } from './holidays';
 import { GiftPromo, HolidayGreeting, HolidayTop } from './HolidayHome';
 import { track } from './siteTrack';
+import SiteShop from './SiteShop';
+import { newShopEnabled } from './siteShop';
 
 const waUrl = (whatsapp) => {
   const number = String(whatsapp?.number || '').replace(/\D/g, '');
@@ -235,6 +237,13 @@ const SELL_NAV = [
   { label: 'Envíos y pagos', target: 'info' },
   { label: 'Contacto', to: '/contacto' }
 ];
+// Con la compra nueva el menú es más corto: productos, ayuda para elegir y envíos.
+const SHOP_NAV = [
+  { label: 'Productos', target: 'cotizar' },
+  { label: 'Cómo elegir', target: 'elegir' },
+  { label: 'Envíos y pagos', target: 'info' },
+  { label: 'Contacto', to: '/contacto' }
+];
 
 const Stars = ({ count }) => (
   <span className="lp-stars" aria-label={`${count} estrellas`}>{'★'.repeat(Math.max(0, Math.min(5, Number(count) || 5)))}</span>
@@ -335,6 +344,20 @@ export function LandingContent({ content, preview = false }) {
     return () => { alive = false; };
   }, []);
   const promoTitle = (holiday ? holidayPromo(content, holiday.index).title : '') || giftPromoTitle(gift);
+  // Compra nueva (tableros y precios en la primera pantalla). Por ahora solo
+  // con el enlace oculto ?compra=nueva.
+  const [newShop] = useState(() => !preview && typeof window !== 'undefined'
+    && newShopEnabled(`${window.location.search}&${String(window.location.hash).split('?')[1] || ''}`, window.sessionStorage));
+  const [cartUnits, setCartUnits] = useState(0);
+  const [openQuoteTick, setOpenQuoteTick] = useState(0);
+  // Cartelera: la promo escrita para la semana o, si no hay, la de regalo.
+  const board = useMemo(() => {
+    if (!promoTitle) return null;
+    const written = holiday ? holidayPromo(content, holiday.index) : { title: '', detail: '' };
+    const detail = written.title ? written.detail
+      : gift ? (gift.mode === 'eleccion' && gift.gifts.length > 1 ? `Elige 1 de ${gift.gifts.length} regalos. Hasta agotar.` : 'Hasta agotar.') : '';
+    return { title: promoTitle, detail, until: holiday?.week.until || '', weeks: holiday?.weeks || null, index: holiday?.index ?? 0 };
+  }, [promoTitle, holiday, content, gift]);
   const holidayMessage = promoTitle
     ? `Hola PCX, quiero que un asesor me ayude con mi pedido. Vi la promo de la semana: ${promoTitle}.`
     : 'Hola PCX, quiero que un asesor me ayude a armar mi pedido y conocer la promo de la semana.';
@@ -356,26 +379,35 @@ export function LandingContent({ content, preview = false }) {
   const stores = pick('facts')?.stores || null;
   // La galería no se dibuja sin fotos: su enlace del menú tampoco.
   const hasGallery = Boolean(gallery && (gallery.items || []).some((it) => it.before || it.after || it.image));
-  const navLinks = SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
+  const navLinks = newShop ? SHOP_NAV : SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
+  // Con productos elegidos, el botón del encabezado abre la cotización en vez
+  // de un chat vacío.
+  const onNavCta = newShop ? (event) => { if (cartUnits > 0) { event.preventDefault(); setOpenQuoteTick((n) => n + 1); } } : undefined;
   // En fiestas la línea se elige arriba, en las tarjetas con foto. Quien llega
   // al pedido sin haber elegido ve la pregunta ahí: nadie se la salta.
   const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle, gift };
   return (
-    <div className={`lp ${holiday ? 'is-fiestas' : ''}`}>
+    <div className={`lp ${holiday ? 'is-fiestas' : ''} ${newShop ? 'is-shop' : ''}`}>
       <CampaignStrip campaign={campaign} />
-      <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel="Cotizar por WhatsApp" showLogin={false} />
+      <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel={newShop && cartUnits > 0 ? 'Ver mi cotización' : 'Cotizar por WhatsApp'} showLogin={false} onCtaClick={onNavCta} />
       <main>
-        <PromoBanner campaign={campaign} content={content} preview={preview} />
-        {holiday
-          ? <HolidayTop holiday={holiday} content={content} preview={preview} assistedUrl={whatsappUrl} gift={gift} />
-          : <Doors campaign={campaign} content={content} preview={preview} />}
-        {/* Fuera de fiestas, la promo de regalo se explica justo antes del pedido. */}
-        {!holiday && gift && (
-          <section className="lp-fx lp-fx-giftonly" aria-label="Promoción de regalo">
-            <div className="lp-fx-inner"><GiftPromo gift={gift} /></div>
-          </section>
+        {newShop ? (
+          <SiteShop content={content} section={quote} preview={preview} campaign={campaign} board={board} gift={gift} openQuoteTick={openQuoteTick} onCartChange={setCartUnits} />
+        ) : (
+          <>
+            <PromoBanner campaign={campaign} content={content} preview={preview} />
+            {holiday
+              ? <HolidayTop holiday={holiday} content={content} preview={preview} assistedUrl={whatsappUrl} gift={gift} />
+              : <Doors campaign={campaign} content={content} preview={preview} />}
+            {/* Fuera de fiestas, la promo de regalo se explica justo antes del pedido. */}
+            {!holiday && gift && (
+              <section className="lp-fx lp-fx-giftonly" aria-label="Promoción de regalo">
+                <div className="lp-fx-inner"><GiftPromo gift={gift} /></div>
+              </section>
+            )}
+            {quote && <Quote section={quote} {...shared} />}
+          </>
         )}
-        {quote && <Quote section={quote} {...shared} />}
         <Guide />
         {video && <Video section={video} {...shared} />}
         {gallery && <Gallery section={gallery} {...shared} />}
@@ -407,11 +439,13 @@ export default function LandingPage() {
     return () => { alive = false; };
   }, []);
 
-  // Estadísticas: una visita por sesión, y cada toque en "hablar con un asesor".
+  // Estadísticas: una visita por sesión, y quien toca cualquier enlace a
+  // WhatsApp que no sea el envío del pedido (botón del encabezado incluido).
   useEffect(() => {
     track('visit', {}, { once: true });
     const onClick = (event) => {
-      if (event.target.closest?.('[data-tt-event="Contact"]')) track('assist', {}, { once: true });
+      const link = event.target.closest?.('[data-tt-event="Contact"], a[href*="wa.me"]');
+      if (link && link.getAttribute('data-tt-event') !== 'SubmitForm') track('assist', {}, { once: true });
     };
     document.addEventListener('click', onClick);
     return () => document.removeEventListener('click', onClick);

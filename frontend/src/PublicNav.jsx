@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import logo from './assets/logo.png';
 
-export default function PublicNav({ whatsappUrl = null, links = null, showLogin = true, ctaLabel = 'WhatsApp', dark = false }) {
+export default function PublicNav({ whatsappUrl = null, links = null, showLogin = true, ctaLabel = 'WhatsApp', dark = false, onCtaClick = undefined }) {
   const { pathname } = useLocation();
   // En celular (inicio) los enlaces se pliegan detrás de «Menú»; el botón de
   // WhatsApp queda siempre a la vista.
@@ -34,7 +34,7 @@ export default function PublicNav({ whatsappUrl = null, links = null, showLogin 
             : <button key={link.target} type="button" className="landing-login" onClick={() => scrollTo(link.target)}>{link.label}</button>))
           : [item('/catalogos', 'Catálogos'), item('/contacto', 'Contacto')]}
         {whatsappUrl && (
-          <a className={`landing-login public-nav-wa ${dark ? 'is-pill' : ''}`} href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+          <a className={`landing-login public-nav-wa ${dark ? 'is-pill' : ''}`} href={whatsappUrl} target="_blank" rel="noopener noreferrer" onClick={onCtaClick}>
             {ctaLabel}
           </a>
         )}
