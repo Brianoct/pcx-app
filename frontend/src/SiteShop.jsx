@@ -337,7 +337,9 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
   const line = lineDef(cartLine(lines));
   const progress = giftProgress(gift, totals.sf);
   const mode = deliveryMode(cart);
-  const missing = [!cart.invoice && 'con o sin factura', !deliveryReady(cart) && 'cómo lo recibes'].filter(Boolean);
+  // Con "Otra ciudad" falta el nombre: sin él, el asesor tendría que preguntarlo.
+  const needsPlace = mode === 'entrega' && cart.city === OTHER_CITY;
+  const missing = [!cart.invoice && 'con o sin factura', !deliveryReady(cart) && (needsPlace ? 'el nombre de tu ciudad' : 'cómo lo recibes')].filter(Boolean);
   const ready = lines.length > 0 && missing.length === 0;
   const note = deliveryNote(cart);
   const copy = async () => {
@@ -416,8 +418,11 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
             {CITIES.map((city) => <option key={city} value={city}>{city}</option>)}
           </select>
         )}
-        {mode === 'entrega' && cart.city === OTHER_CITY && (
-          <input type="text" className="shop-delivery-place" aria-label="Nombre de tu ciudad" placeholder="¿Cuál? (opcional)" maxLength={40} value={cart.place || ''} onChange={(e) => setDelivery(() => ({ place: e.target.value }))} />
+        {needsPlace && (
+          <label className="shop-delivery-place">
+            <span>¿A qué ciudad o localidad lo enviamos?</span>
+            <input type="text" placeholder="Ej.: Uyuni" maxLength={40} autoComplete="address-level2" value={cart.place || ''} onChange={(e) => setDelivery(() => ({ place: e.target.value }))} />
+          </label>
         )}
         {note && deliveryReady(cart) && <p>{note}</p>}
       </fieldset>
@@ -444,7 +449,7 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
           </div>
           {percent > 0 && cart.invoice && <p>Incluye {percent}% de descuento por armar tu pedido aquí.</p>}
         </div>
-        {!ready && <p className="shop-need" role="status">Falta elegir: {missing.join(' y ')}.</p>}
+        {!ready && <p className="shop-need" role="status">Falta: {missing.join(' y ')}.</p>}
         <a
           className={`shop-btn is-wa ${ready ? '' : 'is-disabled'}`}
           data-tt-event="SubmitForm"

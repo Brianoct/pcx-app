@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMessage, cartLine, cartLines, cartTotals, colorOf, deliveryMode, deliveryNote, deliveryReady, deliveryText,
-  displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize,
+  displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, placeName,
   referenceSubtotal, saveCart, sizeLabel
 } from './siteShop';
 
@@ -96,6 +96,37 @@ describe('compra nueva del sitio', () => {
     expect(deliveryReady({ city: 'Oruro' })).toBe(true);
     expect(deliveryText({ city: 'Otra ciudad', delivery: 'entrega', place: ' Uyuni ' })).toBe('envío a Uyuni');
     expect(deliveryText({ city: 'Otra ciudad', delivery: 'entrega' })).toBe('envío a otra ciudad');
+  });
+
+  it('con «Otra ciudad» la entrega no está completa hasta nombrar el destino', () => {
+    const other = { city: 'Otra ciudad', delivery: 'entrega' };
+    expect(deliveryReady(other)).toBe(false);
+    expect(deliveryReady({ ...other, place: '' })).toBe(false);
+    expect(deliveryReady({ ...other, place: '   ' })).toBe(false);
+    expect(deliveryReady({ ...other, place: ' \t\n ' })).toBe(false);
+    // Un signo, un número o una sola letra no nombran un lugar.
+    expect(deliveryReady({ ...other, place: '?' })).toBe(false);
+    expect(deliveryReady({ ...other, place: '123' })).toBe(false);
+    expect(deliveryReady({ ...other, place: 'x' })).toBe(false);
+    // Un pedido guardado antes, sin forma de entrega, tampoco pasa sin nombre.
+    expect(deliveryReady({ city: 'Otra ciudad' })).toBe(false);
+    expect(deliveryReady({ ...other, place: 'Uyuni' })).toBe(true);
+    expect(deliveryReady({ ...other, place: '  Villa   Tunari ' })).toBe(true);
+    expect(deliveryReady({ city: 'Otra ciudad', place: 'Uyuni' })).toBe(true);
+    expect(placeName('  Villa   Tunari ')).toBe('Villa Tunari');
+    expect(placeName('Ñuflo de Chávez')).toBe('Ñuflo de Chávez');
+    expect(placeName('   ')).toBe('');
+  });
+
+  it('el mensaje nombra el destino escrito y nunca queda en «otra ciudad» al enviarse', () => {
+    const lines = cartLines({ qty: { T9495N: 1 } }, items);
+    const text = buildMessage({ lines, invoice: 'sf', city: 'Otra ciudad', delivery: 'entrega', place: '  Villa   Tunari ' });
+    expect(text).toContain('Entrega: envío a Villa Tunari\n');
+    expect(text).not.toContain('otra ciudad');
+    expect(text).toContain('Subtotal referencial: Bs 450 (sin envío)');
+    // Las ciudades de la lista no dependen del nombre escrito.
+    expect(deliveryReady({ city: 'La Paz', delivery: 'entrega', place: '' })).toBe(true);
+    expect(buildMessage({ lines, invoice: 'sf', city: 'La Paz', delivery: 'entrega', place: 'Uyuni' })).toContain('Entrega: envío a La Paz');
   });
 
   it('el aviso de entrega da el rango conocido y nunca lo suma', () => {

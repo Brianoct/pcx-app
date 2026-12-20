@@ -151,12 +151,19 @@ export const deliveryMode = ({ city = '', delivery = '' } = {}) => {
   if (delivery === 'entrega') return 'entrega';
   return city && !STORE_CITIES.includes(city) ? 'entrega' : '';
 };
+// Destino escrito por el cliente cuando su ciudad no está en la lista: sin
+// espacios de más y solo si de verdad nombra un lugar (dos letras seguidas).
+export const placeName = (place) => {
+  const named = String(place || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return /\p{L}{2}/u.test(named) ? named : '';
+};
 // La entrega está completa cuando el asesor ya no tiene que preguntar cómo
-// ni dónde: recojo en una tienda, o envío a una ciudad.
-export const deliveryReady = ({ city = '', delivery = '' } = {}) => {
+// ni dónde: recojo en una tienda, o envío a una ciudad con nombre.
+export const deliveryReady = ({ city = '', delivery = '', place = '' } = {}) => {
   const mode = deliveryMode({ city, delivery });
   if (mode === 'recojo') return STORE_CITIES.includes(city);
-  return mode === 'entrega' && Boolean(city);
+  if (mode !== 'entrega' || !city) return false;
+  return city !== OTHER_CITY || Boolean(placeName(place));
 };
 export const deliveryText = ({ city, delivery, place = '' }) => {
   if (!city) return '';
@@ -166,7 +173,7 @@ export const deliveryText = ({ city, delivery, place = '' }) => {
     return `estoy en ${city}`;
   }
   if (city !== OTHER_CITY) return `envío a ${city}`;
-  const named = String(place || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  const named = placeName(place);
   return named ? `envío a ${named}` : 'envío a otra ciudad';
 };
 // Lo que se sabe del costo de la entrega elegida. Son rangos de referencia:
