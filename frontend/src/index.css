@@ -13498,20 +13498,26 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .lp .shop-invoice label span { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; font-weight: 700; }
 .lp .shop-invoice input, .lp .shop-delivery-how input { margin: 0; width: 18px; height: 18px; }
 .lp .shop-invoice label strong { font-size: 1.25rem; padding-left: 24px; }
-.lp .shop-delivery { display: flex; flex-direction: column; gap: 8px; }
-.lp .shop-delivery > label { display: flex; align-items: baseline; justify-content: space-between; font-size: 1rem; }
-.lp .shop-delivery > label span { font-size: 0.82rem; font-weight: 400; color: #57534e; }
-.lp .shop-delivery p { font-size: 0.78rem; line-height: 1.45; color: #44403c; }
+.lp .shop-quote-more { align-self: flex-start; margin-top: -8px; }
+.lp .shop-delivery { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.lp .shop-delivery legend { padding: 0; margin-bottom: 8px; font-size: 1rem; font-weight: 800; }
+.lp .shop-delivery p { font-size: 0.82rem; line-height: 1.45; color: #44403c; }
 .lp .shop-delivery-how { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .lp .shop-delivery-how label { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 10px; border-radius: 10px; background: #fff; border: 2px solid #e2ded5; font-size: 0.86rem; font-weight: 700; cursor: pointer; }
 .lp .shop-delivery-how label.is-on { border-color: #1d4ed8; background: #eef3ff; }
-.lp .shop-total { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid #e2ded5; }
+.lp .shop-delivery-place { min-height: 46px; padding: 0 10px; border-radius: 10px; border: 1px solid #cfcabd; background: #fff; font: inherit; font-size: 1rem; }
+/* Subtotal y botón de WhatsApp fijos al pie de la cotización. */
+.lp .shop-quote-send { position: sticky; bottom: -20px; z-index: 1; display: flex; flex-direction: column; gap: 8px; margin: 0 -16px; padding: 10px 16px 12px; background: var(--lp-paper); box-shadow: 0 -8px 14px -10px rgba(28, 25, 23, 0.35); }
+.lp .shop-total { display: flex; flex-direction: column; gap: 4px; }
 .lp .shop-total div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
-.lp .shop-total b { font-size: 1.5rem; }
+.lp .shop-total strong small { display: block; font-size: 0.78rem; font-weight: 400; color: #44403c; }
+.lp .shop-total b { font-size: 1.5rem; white-space: nowrap; }
 .lp .shop-total p { font-size: 0.78rem; line-height: 1.45; color: #44403c; }
 .lp .shop-need { font-size: 0.86rem; font-weight: 700; color: #92400e; text-align: center; }
-.lp .shop-fine + .shop-copy, .lp .shop-copy { font-size: 0.84rem; text-align: center; color: #44403c; }
+.lp .shop-copy { font-size: 0.84rem; text-align: center; color: #44403c; }
 .lp .shop-quote .shop-fine { text-align: center; }
+.lp .shop-preview summary { min-height: 44px; display: flex; align-items: center; justify-content: center; color: #1d4ed8; font-size: 0.9rem; font-weight: 700; cursor: pointer; }
+.lp .shop-preview pre { margin: 0; padding: 12px; border-radius: 10px; background: #fff; border: 1px solid #e2ded5; font: inherit; font-size: 0.84rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lp .shop-switch .shop-sheet-body p { font-size: 0.95rem; line-height: 1.5; }
 
 /* Cartelera abierta: calendario completo */

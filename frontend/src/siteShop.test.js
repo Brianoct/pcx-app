@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildMessage, cartLine, cartLines, cartTotals, colorOf, displayName, emptyCart, giftProgress,
-  groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, saveCart, sizeLabel
+  buildMessage, cartLine, cartLines, cartTotals, colorOf, deliveryMode, deliveryNote, deliveryReady, deliveryText,
+  displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize,
+  referenceSubtotal, saveCart, sizeLabel
 } from './siteShop';
 
 const items = [
@@ -58,6 +59,53 @@ describe('compra nueva del sitio', () => {
     expect(text).toContain('(T9495N)');
     expect(text).toContain('Bs 617');
     expect(text).toContain('Regalo desde 800 Bs');
+  });
+
+  it('el mensaje lleva varios productos con su cantidad, la entrega y el subtotal sin envío', () => {
+    const lines = cartLines({ qty: { T9495N: 2, G05C: 3 } }, items);
+    const text = buildMessage({ lines, invoice: 'sf', city: 'La Paz', delivery: 'entrega' });
+    expect(text).toContain('Pedido SIN factura');
+    expect(text).toContain('• 2 × Tablero 94x95 Negro (T9495N): Bs 900');
+    expect(text).toContain('• 3 × Gancho 5cm Inox x12 (G05C): Bs 246');
+    expect(text).toContain('Entrega: envío a La Paz');
+    expect(text).toContain('Subtotal referencial: Bs 1.146 (sin envío)');
+    expect(text).toContain('¿Me confirman disponibilidad, el costo de envío y el total?');
+    // Es un pedido de cotización: no afirma una compra ni un costo de envío.
+    expect(text).not.toMatch(/confirmad|comprad|pagad|Bs (30|40|60|65)\b/i);
+  });
+
+  it('con recojo en tienda el mensaje no habla de envío', () => {
+    const lines = cartLines({ qty: { T9495N: 1 } }, items);
+    const text = buildMessage({ lines, invoice: 'cf', city: 'Cochabamba', delivery: 'recojo' });
+    expect(text).toContain('Entrega: recojo en tienda en Cochabamba');
+    expect(text).toContain('Subtotal referencial: Bs 522\n');
+    expect(text).not.toContain('envío');
+    expect(text).toContain('cuándo puedo recoger');
+  });
+
+  it('la entrega está completa con tienda de recojo o con ciudad de envío', () => {
+    expect(deliveryReady({})).toBe(false);
+    expect(deliveryReady({ delivery: 'recojo' })).toBe(false);
+    expect(deliveryReady({ delivery: 'recojo', city: 'La Paz' })).toBe(false);
+    expect(deliveryReady({ delivery: 'recojo', city: 'Santa Cruz' })).toBe(true);
+    expect(deliveryReady({ delivery: 'entrega' })).toBe(false);
+    expect(deliveryReady({ delivery: 'entrega', city: 'Cochabamba' })).toBe(true);
+    // Un pedido guardado antes: ciudad con tienda sin forma de entrega no basta.
+    expect(deliveryReady({ city: 'Cochabamba' })).toBe(false);
+    expect(deliveryMode({ city: 'Oruro' })).toBe('entrega');
+    expect(deliveryReady({ city: 'Oruro' })).toBe(true);
+    expect(deliveryText({ city: 'Otra ciudad', delivery: 'entrega', place: ' Uyuni ' })).toBe('envío a Uyuni');
+    expect(deliveryText({ city: 'Otra ciudad', delivery: 'entrega' })).toBe('envío a otra ciudad');
+  });
+
+  it('el aviso de entrega da el rango conocido y nunca lo suma', () => {
+    expect(deliveryNote({ city: 'La Paz', delivery: 'entrega' })).toContain('Bs 40 a 60 aprox.');
+    expect(deliveryNote({ city: 'Santa Cruz', delivery: 'entrega' })).toContain('Bs 30 a 65');
+    expect(deliveryNote({ city: 'Santa Cruz', delivery: 'recojo' })).not.toMatch(/Bs/);
+    const totals = cartTotals(cartLines({ qty: { T9495N: 2, G05C: 1 } }, items));
+    expect(referenceSubtotal(totals, 'sf')).toBe(982);
+    expect(referenceSubtotal(totals, 'cf')).toBe(1139);
+    expect(referenceSubtotal(totals, 'sf', 10)).toBe(883.8);
   });
 
   it('el avance del regalo se mide sin factura', () => {

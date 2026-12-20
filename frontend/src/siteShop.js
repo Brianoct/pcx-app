@@ -104,7 +104,7 @@ export const comboContents = (combo, items) => (combo?.items || []).map((part) =
 // Sobrevive a recargar la página o ir a Catálogos y volver. Vence a los 7 días.
 export const CART_KEY = 'pcx_pedido';
 const CART_DAYS = 7;
-export const emptyCart = () => ({ qty: {}, invoice: '', city: '', delivery: '' });
+export const emptyCart = () => ({ qty: {}, invoice: '', city: '', place: '', delivery: '' });
 export const loadCart = (storage, now = Date.now()) => {
   try {
     const saved = JSON.parse(storage.getItem(CART_KEY) || 'null');
@@ -115,6 +115,7 @@ export const loadCart = (storage, now = Date.now()) => {
       qty,
       invoice: saved.invoice === 'cf' || saved.invoice === 'sf' ? saved.invoice : '',
       city: String(saved.city || '').slice(0, 40),
+      place: String(saved.place || '').slice(0, 40),
       delivery: saved.delivery === 'recojo' || saved.delivery === 'entrega' ? saved.delivery : ''
     };
   } catch { return emptyCart(); }
@@ -142,21 +143,60 @@ export const cartLine = (lines) => lines.map((line) => line.item.product_line).f
 // ── Entrega ────────────────────────────────────────────────────────────────
 export const CITIES = ['La Paz', 'El Alto', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potosí', 'Sucre', 'Tarija', 'Trinidad', 'Cobija', 'Otra ciudad'];
 export const STORE_CITIES = ['Cochabamba', 'Santa Cruz'];
-export const deliveryText = ({ city, delivery }) => {
+export const OTHER_CITY = 'Otra ciudad';
+// Cómo recibe el pedido: 'recojo' (solo donde hay tienda) o 'entrega'. Una
+// ciudad sin tienda siempre es envío, aunque el pedido guardado no lo diga.
+export const deliveryMode = ({ city = '', delivery = '' } = {}) => {
+  if (delivery === 'recojo') return 'recojo';
+  if (delivery === 'entrega') return 'entrega';
+  return city && !STORE_CITIES.includes(city) ? 'entrega' : '';
+};
+// La entrega está completa cuando el asesor ya no tiene que preguntar cómo
+// ni dónde: recojo en una tienda, o envío a una ciudad.
+export const deliveryReady = ({ city = '', delivery = '' } = {}) => {
+  const mode = deliveryMode({ city, delivery });
+  if (mode === 'recojo') return STORE_CITIES.includes(city);
+  return mode === 'entrega' && Boolean(city);
+};
+export const deliveryText = ({ city, delivery, place = '' }) => {
   if (!city) return '';
   if (STORE_CITIES.includes(city)) {
     if (delivery === 'recojo') return `recojo en tienda en ${city}`;
     if (delivery === 'entrega') return `entrega en ${city}`;
     return `estoy en ${city}`;
   }
-  return city === 'Otra ciudad' ? 'envío a otra ciudad' : `envío a ${city}`;
+  if (city !== OTHER_CITY) return `envío a ${city}`;
+  const named = String(place || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return named ? `envío a ${named}` : 'envío a otra ciudad';
+};
+// Lo que se sabe del costo de la entrega elegida. Son rangos de referencia:
+// nunca se suman al subtotal y PCX confirma el costo en el chat.
+export const deliveryNote = ({ city = '', delivery = '' } = {}) => {
+  const mode = deliveryMode({ city, delivery });
+  if (mode === 'recojo') return 'Recoges tu pedido en la tienda. PCX te confirma cuándo estará listo.';
+  if (mode === 'entrega' && STORE_CITIES.includes(city)) return `Entrega local en ${city}: Bs 30 a 65. No está en el subtotal; PCX te confirma el costo.`;
+  if (mode === 'entrega') return 'Envío nacional: Bs 40 a 60 aprox. No está en el subtotal; PCX te confirma el costo.';
+  return '';
+};
+
+// Subtotal de referencia según la factura elegida, con el descuento de
+// campaña si lo hay. No incluye envío.
+export const referenceSubtotal = (totals, invoice, percent = 0) => {
+  const base = invoice === 'cf' ? totals.cf : totals.sf;
+  return percent > 0 ? Math.round(base * (100 - percent)) / 100 : base;
 };
 
 // ── Mensaje para WhatsApp ──────────────────────────────────────────────────
-export const buildMessage = ({ intro, lines, invoice, city = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '' }) => {
+// Lleva lo mismo que la cotización en pantalla: productos con cantidad,
+// factura, entrega y subtotal referencial. Es un pedido de cotización, no una
+// compra confirmada: cierra pidiendo que PCX confirme.
+export const buildMessage = ({ intro, lines, invoice, city = '', place = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '' }) => {
   const priceOf = (line) => (invoice === 'cf' ? line.cf : line.sf);
   const total = lines.reduce((sum, line) => sum + line.qty * priceOf(line), 0);
   const line = lineDef(cartLine(lines));
+  const where = deliveryText({ city, delivery, place });
+  const mode = where ? deliveryMode({ city, delivery }) : '';
+  const ships = mode === 'entrega';
   const parts = [String(intro || 'Hola PCX, quiero cotizar este pedido:').trim()];
   parts.push(invoice === 'cf' ? 'Pedido CON factura' : 'Pedido SIN factura');
   if (line) parts.push(`Línea ${line.name}`);
@@ -166,18 +206,20 @@ export const buildMessage = ({ intro, lines, invoice, city = '', delivery = '', 
     parts.push(`• ${entry.qty} × ${String(entry.item.name).trim()}${code}: ${formatBs(entry.qty * priceOf(entry))}`);
   });
   parts.push('');
+  if (where) parts.push(`Entrega: ${where}`);
+  const noShipping = ships ? ' (sin envío)' : '';
   if (percent > 0) {
     parts.push(`Subtotal: ${formatBs(total)}`);
     parts.push(`${promoName || 'Promoción'}, pedido armado por mí en la web: ${percent}% de descuento`);
-    parts.push(`Subtotal referencial: ${formatBs(Math.round(total * (100 - percent)) / 100)}`);
+    parts.push(`Subtotal referencial: ${formatBs(Math.round(total * (100 - percent)) / 100)}${noShipping}`);
   } else {
-    parts.push(`Subtotal referencial: ${formatBs(total)}`);
+    parts.push(`Subtotal referencial: ${formatBs(total)}${noShipping}`);
   }
-  const where = deliveryText({ city, delivery });
-  if (where) parts.push(`Entrega: ${where}`);
   if (promoNote) parts.push(`Promo de la semana: ${promoNote}`);
   if (giftNote) parts.push(giftNote);
-  parts.push('', where ? '¿Me confirman el total con la entrega y el plazo?' : '¿Me confirman disponibilidad y el total?');
+  parts.push('', ships ? '¿Me confirman disponibilidad, el costo de envío y el total?'
+    : mode === 'recojo' ? '¿Me confirman disponibilidad, el total y cuándo puedo recoger?'
+      : '¿Me confirman disponibilidad y el total?');
   return parts.join('\n');
 };
 

@@ -10,9 +10,10 @@ import { linePhoto } from './holidays';
 import { GiftPromo } from './HolidayHome';
 import { track } from './siteTrack';
 import {
-  CITIES, LINES, STORE_CITIES, buildMessage, cartLine, cartLines, cartTotals, colorOf, comboContents, displayName,
-  emptyCart, featuredBoard, featuredExtra, formatBs, giftProgress, groupBoards, helpMessage, isAccessory,
-  isBoard, lineDef, loadCart, matchesSearch, parseSize, saveCart, sizeLabel
+  CITIES, LINES, OTHER_CITY, STORE_CITIES, buildMessage, cartLine, cartLines, cartTotals, colorOf, comboContents,
+  deliveryMode, deliveryNote, deliveryReady, displayName, emptyCart, featuredBoard, featuredExtra, formatBs,
+  giftProgress, groupBoards, helpMessage, isAccessory, isBoard, lineDef, loadCart, matchesSearch, parseSize,
+  referenceSubtotal, saveCart, sizeLabel
 } from './siteShop';
 
 const productImage = (rawUrl = '') => {
@@ -327,15 +328,22 @@ function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote,
 }
 
 // ── Mi cotización ──────────────────────────────────────────────────────────
+// Todo lo que PCX necesita para cotizar, en una sola vista: productos con su
+// cantidad, factura, entrega y el subtotal referencial. El subtotal y el
+// botón quedan fijos abajo. WhatsApp se abre con el mensaje ya escrito y el
+// cliente lo revisa y lo envía: nada se confirma aquí.
 function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGiftSku, message, waUrl, number, percent, onSet, onOpenPromo, onSent, onClose, preview }) {
   const [copied, setCopied] = useState(false);
   const line = lineDef(cartLine(lines));
   const progress = giftProgress(gift, totals.sf);
-  const total = cart.invoice === 'cf' ? totals.cf : totals.sf;
-  const ready = lines.length > 0 && Boolean(cart.invoice);
+  const mode = deliveryMode(cart);
+  const missing = [!cart.invoice && 'con o sin factura', !deliveryReady(cart) && 'cómo lo recibes'].filter(Boolean);
+  const ready = lines.length > 0 && missing.length === 0;
+  const note = deliveryNote(cart);
   const copy = async () => {
     try { await navigator.clipboard.writeText(message); setCopied(true); } catch { setCopied(false); }
   };
+  const setDelivery = (patch) => { setCopied(false); setCart((prev) => ({ ...prev, ...patch(prev) })); };
   if (lines.length === 0) {
     return (
       <Sheet label="Mi cotización" onClose={onClose} side className="shop-quote">
@@ -367,6 +375,52 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
           </li>
         ))}
       </ul>
+      <button type="button" className="shop-link shop-quote-more" onClick={onClose}>+ Agregar otro producto</button>
+
+      <fieldset className="shop-invoice">
+        <legend>¿Con o sin factura?</legend>
+        <div>
+          {[['sf', 'Sin factura', totals.sf], ['cf', 'Con factura', totals.cf]].map(([key, label, amount]) => (
+            <label key={key} className={cart.invoice === key ? 'is-on' : ''}>
+              <span><input type="radio" name="shop-factura" checked={cart.invoice === key} onChange={() => { setCopied(false); setCart((prev) => ({ ...prev, invoice: key })); if (!preview) track('invoice', {}, { once: true }); }} /> {label}</span>
+              <strong>{formatBs(amount)}</strong>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="shop-delivery">
+        <legend>¿Cómo lo recibes?</legend>
+        <div className="shop-delivery-how">
+          {[['recojo', 'Recojo en tienda'], ['entrega', 'Envío a mi ciudad']].map(([key, label]) => (
+            <label key={key} className={mode === key ? 'is-on' : ''}>
+              <input
+                type="radio" name="shop-entrega" checked={mode === key}
+                onChange={() => setDelivery((prev) => ({ delivery: key, city: key === 'recojo' && !STORE_CITIES.includes(prev.city) ? '' : prev.city }))}
+              /> {label}
+            </label>
+          ))}
+        </div>
+        {mode === 'recojo' && (
+          <div className="shop-delivery-how" role="radiogroup" aria-label="Tienda donde recoges">
+            {STORE_CITIES.map((city) => (
+              <label key={city} className={cart.city === city ? 'is-on' : ''}>
+                <input type="radio" name="shop-tienda" checked={cart.city === city} onChange={() => setDelivery(() => ({ city, place: '' }))} /> {city}
+              </label>
+            ))}
+          </div>
+        )}
+        {mode === 'entrega' && (
+          <select aria-label="Ciudad de entrega" value={cart.city} onChange={(e) => setDelivery(() => ({ city: e.target.value, place: '' }))}>
+            <option value="">Elige tu ciudad</option>
+            {CITIES.map((city) => <option key={city} value={city}>{city}</option>)}
+          </select>
+        )}
+        {mode === 'entrega' && cart.city === OTHER_CITY && (
+          <input type="text" className="shop-delivery-place" aria-label="Nombre de tu ciudad" placeholder="¿Cuál? (opcional)" maxLength={40} value={cart.place || ''} onChange={(e) => setDelivery(() => ({ place: e.target.value }))} />
+        )}
+        {note && deliveryReady(cart) && <p>{note}</p>}
+      </fieldset>
 
       {board && <BillboardLine board={board} gift={gift} sfTotal={totals.sf} onOpen={onOpenPromo} big />}
       {progress?.earned && (
@@ -381,62 +435,37 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
         </p>
       )}
 
-      <fieldset className="shop-invoice">
-        <legend>¿Necesitas factura?</legend>
-        <div>
-          {[['sf', 'Sin factura', totals.sf], ['cf', 'Con factura', totals.cf]].map(([key, label, amount]) => (
-            <label key={key} className={cart.invoice === key ? 'is-on' : ''}>
-              <span><input type="radio" name="shop-factura" checked={cart.invoice === key} onChange={() => { setCart((prev) => ({ ...prev, invoice: key })); if (!preview) track('invoice', {}, { once: true }); }} /> {label}</span>
-              <strong>{formatBs(amount)}</strong>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <div className="shop-delivery">
-        <label htmlFor="shop-city"><strong>Envío o recojo</strong><span>Opcional</span></label>
-        <select id="shop-city" value={cart.city} onChange={(e) => setCart((prev) => ({ ...prev, city: e.target.value, delivery: '' }))}>
-          <option value="">Lo veo en el chat</option>
-          {CITIES.map((city) => <option key={city} value={city}>{city}</option>)}
-        </select>
-        {STORE_CITIES.includes(cart.city) && (
-          <div className="shop-delivery-how" role="radiogroup" aria-label="Cómo lo recibes">
-            {[['recojo', 'Recojo en tienda'], ['entrega', 'Entrega en mi ciudad']].map(([key, label]) => (
-              <label key={key} className={cart.delivery === key ? 'is-on' : ''}>
-                <input type="radio" name="shop-entrega" checked={cart.delivery === key} onChange={() => setCart((prev) => ({ ...prev, delivery: key }))} /> {label}
-              </label>
-            ))}
+      {/* Subtotal y botón fijos abajo: siempre a la vista mientras se elige. */}
+      <div className="shop-quote-send">
+        <div className="shop-total">
+          <div>
+            <strong>Subtotal referencial <small>sin envío</small></strong>
+            <b>{cart.invoice ? formatBs(referenceSubtotal(totals, cart.invoice, percent)) : `${formatBs(totals.sf)} a ${formatBs(totals.cf)}`}</b>
           </div>
-        )}
-        <p>Envío nacional: Bs 40 a 60 aprox. En Cochabamba y Santa Cruz puedes recoger o pedir entrega local por Bs 30 a 65.</p>
-      </div>
-
-      <div className="shop-total">
-        <div>
-          <strong>Subtotal referencial</strong>
-          <b>{cart.invoice ? formatBs(percent > 0 ? Math.round(total * (100 - percent)) / 100 : total) : `${formatBs(totals.sf)} a ${formatBs(totals.cf)}`}</b>
+          {percent > 0 && cart.invoice && <p>Incluye {percent}% de descuento por armar tu pedido aquí.</p>}
         </div>
-        {percent > 0 && cart.invoice && <p>Incluye {percent}% de descuento por armar tu pedido aquí.</p>}
-        <p>El envío se cotiza aparte. Pago por QR o en efectivo. PCX te confirma disponibilidad, total, entrega y pago en el chat.</p>
+        {!ready && <p className="shop-need" role="status">Falta elegir: {missing.join(' y ')}.</p>}
+        <a
+          className={`shop-btn is-wa ${ready ? '' : 'is-disabled'}`}
+          data-tt-event="SubmitForm"
+          href={ready && !preview ? waUrl : undefined}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-disabled={!ready}
+          onClick={(event) => { if (!ready || preview) event.preventDefault(); else onSent(); }}
+        >
+          Abrir WhatsApp
+        </a>
       </div>
-
-      {!cart.invoice && <p className="shop-need">Elige con o sin factura para abrir WhatsApp.</p>}
-      <a
-        className={`shop-btn is-wa ${ready ? '' : 'is-disabled'}`}
-        data-tt-event="SubmitForm"
-        href={ready && !preview ? waUrl : undefined}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-disabled={!ready}
-        onClick={(event) => { if (!ready || preview) event.preventDefault(); else onSent(); }}
-      >
-        Abrir WhatsApp
-      </a>
-      <p className="shop-fine">Abrir el chat no confirma la compra. Revisas el mensaje y lo envías tú.</p>
+      <p className="shop-fine">Abrir el chat no confirma la compra: revisas el mensaje y lo envías tú. El envío se cotiza aparte. Pago por QR o en efectivo. PCX te confirma disponibilidad, total, entrega y pago en el chat.</p>
       {ready && (
-        <p className="shop-copy">
-          ¿No se abrió? <button type="button" className="shop-link" onClick={copy}>{copied ? 'Mensaje copiado' : 'Copiar mensaje'}</button> y escríbenos al +{number}.
-        </p>
+        <details className="shop-preview">
+          <summary>Ver el mensaje que se abrirá en WhatsApp</summary>
+          <pre>{message}</pre>
+          <p className="shop-copy">
+            ¿No se abrió? <button type="button" className="shop-link" onClick={copy}>{copied ? 'Mensaje copiado' : 'Copiar mensaje'}</button> y escríbenos al +{number}.
+          </p>
+        </details>
       )}
     </Sheet>
   );
@@ -557,7 +586,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
   const chosenGift = progress ? (progress.options.find((option) => option.sku === giftSku) || progress.options[0]) : null;
   const giftNote = !progress?.earned ? ''
     : gift.mode === 'eleccion' ? `Regalo elegido: ${chosenGift.name}` : `Regalo: ${progress.options.map((option) => option.name).join(' + ')}`;
-  const message = buildMessage({ intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, delivery: cart.delivery, promoNote: board?.title || '', giftNote, percent, promoName: campaign?.name });
+  const message = buildMessage({ intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, place: cart.place, delivery: cart.delivery, promoNote: board?.title || '', giftNote, percent, promoName: campaign?.name });
   const waUrl = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
   const sheetItem = sheetSku ? all.find((item) => item.sku === sheetSku) : null;
   const helpUrl = `https://wa.me/${number}?text=${encodeURIComponent(helpMessage({ product: sheetItem, lines, promoTitle: board?.title || '' }))}`;
