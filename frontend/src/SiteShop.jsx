@@ -51,14 +51,19 @@ function Thumb({ item, className = '', onLoad = undefined }) {
 // Escape, con su botón o tocando fuera.
 function Sheet({ label, onClose, side = false, className = '', children }) {
   const closeRef = useRef(null);
+  // `onClose` suele ser una función nueva en cada dibujo. Se guarda aparte
+  // para que el foco vaya a «Cerrar» solo al abrir: si se repitiera en cada
+  // cambio, quien escribe en un campo de la ventana perdería el foco.
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
-    const onKey = (event) => { if (event.key === 'Escape') onClose(); };
+    const onKey = (event) => { if (event.key === 'Escape') onCloseRef.current(); };
     document.addEventListener('keydown', onKey);
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     closeRef.current?.focus();
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; };
-  }, [onClose]);
+  }, []);
   return (
     <div className={`shop-overlay ${side ? 'is-side' : ''}`} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className={`shop-sheet ${className}`} role="dialog" aria-modal="true" aria-label={label}>
