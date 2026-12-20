@@ -6,6 +6,7 @@ import { apiRequest } from './apiClient';
 import { useOutbox } from './OutboxProvider';
 import { useToast } from './ui/toastContext';
 import { useNavigate } from 'react-router-dom';
+import { matchesQuoteSearch } from './quoteSearch';
 const QUOTE_STATUS_OPTIONS = ['Cotizado', 'Confirmado', 'Pagado', 'Embalado', 'Enviado'];
 const STORE_OPTIONS = ['Cochabamba', 'Santa Cruz'];
 const DEPARTMENT_OPTIONS = ['Beni', 'Chuquisaca', 'Cochabamba', 'La Paz', 'Oruro', 'Pando', 'Potosí', 'Santa Cruz', 'Tarija'];
@@ -202,11 +203,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
     let filtered = quotes;
 
     if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase();
-      filtered = filtered.filter(q =>
-        q.customer_name?.toLowerCase().includes(term) ||
-        q.customer_phone?.toLowerCase().includes(term)
-      );
+      filtered = filtered.filter((q) => matchesQuoteSearch(q, searchTerm));
     }
 
     if (vendorFilter) {
@@ -823,6 +820,22 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
     });
   };
 
+  // Cotización guardada por un cliente en el sitio web, todavía sin vendedor.
+  const isUnclaimedSiteQuote = (quote) => quote?.user_id == null && quote?.vendor === 'Sitio web' && quote?.status === 'Cotizado';
+  const [claimingId, setClaimingId] = useState(null);
+  const claimSiteQuote = async (quote) => {
+    if (claimingId) return;
+    setClaimingId(quote.id);
+    try {
+      const claimed = await apiRequest(`/api/quotes/${quote.id}/claim`, { method: 'POST', token });
+      setQuotes((prev) => prev.map((q) => (q.id === quote.id ? { ...q, user_id: claimed.user_id, vendor: claimed.vendor } : q)));
+    } catch (err) {
+      setError(err.message || 'No se pudo tomar la cotización');
+    } finally {
+      setClaimingId(null);
+    }
+  };
+
   const openEditModal = (quote) => {
     const quoteVendor = String(quote.vendor || '').trim().toLowerCase();
     const matchedSeller = salesUsers.find((seller) => {
@@ -1293,7 +1306,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
         <input
           className="filter-input"
           type="text"
-          placeholder="Buscar por cliente o teléfono..."
+          placeholder="Buscar por cliente, teléfono o N.º de cotización..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
         />
@@ -1452,6 +1465,17 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                         </button>
                         {openActionsMenuId === quote.id && (
                           <div className="quote-actions-list">
+                            {isUnclaimedSiteQuote(quote) && (
+                              <button
+                                type="button"
+                                className="quote-actions-item"
+                                disabled={claimingId === quote.id}
+                                onClick={() => { setOpenActionsMenuId(null); claimSiteQuote(quote); }}
+                              >
+                                <span aria-hidden="true">🙋</span>
+                                <span>{claimingId === quote.id ? 'Tomando…' : 'Tomar cotización'}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="quote-actions-item quote-actions-item--edit"
@@ -1657,6 +1681,17 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                               </button>
                               {openActionsMenuId === quote.id && (
                                 <div className="quote-actions-list">
+                                  {isUnclaimedSiteQuote(quote) && (
+                                    <button
+                                      type="button"
+                                      className="quote-actions-item"
+                                      disabled={claimingId === quote.id}
+                                      onClick={() => { setOpenActionsMenuId(null); claimSiteQuote(quote); }}
+                                    >
+                                      <span aria-hidden="true">🙋</span>
+                                      <span>{claimingId === quote.id ? 'Tomando…' : 'Tomar cotización'}</span>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="quote-actions-item quote-actions-item--edit"

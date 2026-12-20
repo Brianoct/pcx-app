@@ -13507,7 +13507,18 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .lp .shop-delivery-how label.is-on { border-color: #1d4ed8; background: #eef3ff; }
 .lp .shop-delivery-place { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; font-weight: 700; }
 .lp .shop-delivery-place input { min-height: 46px; padding: 0 10px; border-radius: 10px; border: 1px solid #cfcabd; background: #fff; font: inherit; font-size: 1rem; font-weight: 400; }
-/* Subtotal y botón de WhatsApp fijos al pie de la cotización. */
+.lp .shop-contact { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lp .shop-contact legend { padding: 0; margin-bottom: 8px; font-size: 1rem; font-weight: 800; }
+.lp .shop-contact label { display: flex; flex-direction: column; gap: 4px; font-size: 0.86rem; font-weight: 700; }
+.lp .shop-contact input { min-height: 46px; min-width: 0; padding: 0 10px; border-radius: 10px; border: 1px solid #cfcabd; background: #fff; font: inherit; font-size: 1rem; font-weight: 400; }
+.lp .shop-contact p { grid-column: 1 / -1; font-size: 0.82rem; line-height: 1.45; color: #44403c; }
+.lp .shop-saved-total { display: block; margin-top: 4px; font-size: 0.98rem; }
+.lp .shop-pending { margin: 0; padding: 8px 12px; border-radius: 10px; background: #fef3c7; color: #713f12; font-size: 0.86rem; line-height: 1.4; }
+.lp .shop-saved { padding: 10px 12px; border-radius: 10px; background: #e7f5ee; color: #0c4a32; font-size: 0.88rem; line-height: 1.4; }
+.lp .shop-save-error { padding: 10px 12px; border-radius: 10px; background: #fdecec; color: #7f1d1d; font-size: 0.88rem; line-height: 1.4; }
+.lp .shop-save-error a { color: inherit; font-weight: 700; }
+.lp button.shop-btn.is-disabled { cursor: not-allowed; }
+/* Subtotal y botones (guardar, avisar) fijos al pie de la cotización. */
 .lp .shop-quote-send { position: sticky; bottom: -20px; z-index: 1; display: flex; flex-direction: column; gap: 8px; margin: 0 -16px; padding: 10px 16px 12px; background: var(--lp-paper); box-shadow: 0 -8px 14px -10px rgba(28, 25, 23, 0.35); }
 .lp .shop-total { display: flex; flex-direction: column; gap: 4px; }
 .lp .shop-total div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }

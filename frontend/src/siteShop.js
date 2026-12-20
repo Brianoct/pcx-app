@@ -104,7 +104,7 @@ export const comboContents = (combo, items) => (combo?.items || []).map((part) =
 // Sobrevive a recargar la página o ir a Catálogos y volver. Vence a los 7 días.
 export const CART_KEY = 'pcx_pedido';
 const CART_DAYS = 7;
-export const emptyCart = () => ({ qty: {}, invoice: '', city: '', place: '', delivery: '' });
+export const emptyCart = () => ({ qty: {}, invoice: '', city: '', place: '', delivery: '', name: '', phone: '', request: null, saved: null });
 export const loadCart = (storage, now = Date.now()) => {
   try {
     const saved = JSON.parse(storage.getItem(CART_KEY) || 'null');
@@ -116,7 +116,11 @@ export const loadCart = (storage, now = Date.now()) => {
       invoice: saved.invoice === 'cf' || saved.invoice === 'sf' ? saved.invoice : '',
       city: String(saved.city || '').slice(0, 40),
       place: String(saved.place || '').slice(0, 40),
-      delivery: saved.delivery === 'recojo' || saved.delivery === 'entrega' ? saved.delivery : ''
+      delivery: saved.delivery === 'recojo' || saved.delivery === 'entrega' ? saved.delivery : '',
+      name: String(saved.name || '').slice(0, 120),
+      phone: String(saved.phone || '').slice(0, 40),
+      request: saved.request && typeof saved.request.key === 'string' && typeof saved.request.sig === 'string' ? { key: saved.request.key, sig: saved.request.sig } : null,
+      saved: saved.saved && Number.isInteger(saved.saved.id) && typeof saved.saved.sig === 'string' ? { id: saved.saved.id, sig: saved.saved.sig, total: Number(saved.saved.total) || 0 } : null
     };
   } catch { return emptyCart(); }
 };
@@ -193,18 +197,73 @@ export const referenceSubtotal = (totals, invoice, percent = 0) => {
   return percent > 0 ? Math.round(base * (100 - percent)) / 100 : base;
 };
 
+// ── Cotización guardada en PCX ─────────────────────────────────────────────
+// El cliente termina su cotización y la guarda en PCX (POST /api/site/quotes)
+// antes de avisar por WhatsApp. Mientras no la guarde, el pedido vive solo en
+// su navegador.
+export const validName = (name) => /\p{L}{2}/u.test(String(name || '').trim());
+const phoneDigits = (phone) => String(phone || '').replace(/\D/g, '');
+export const validPhone = (phone) => {
+  const digits = phoneDigits(phone);
+  return digits.length >= 7 && digits.length <= 15 && !/[^\d+\s()-]/.test(String(phone || ''));
+};
+// Huella de lo que se cotiza: si cambia cualquier dato, la cotización
+// guardada ya no corresponde y hay que guardarla de nuevo.
+export const quoteSignature = (cart) => JSON.stringify([
+  Object.entries(cart.qty || {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b)),
+  cart.invoice || '', deliveryMode(cart), cart.city || '', cart.city === OTHER_CITY ? placeName(cart.place) : '',
+  String(cart.name || '').replace(/\s+/g, ' ').trim(), phoneDigits(cart.phone)
+]);
+// Clave del envío: la misma mientras el contenido no cambie, para que un
+// reintento (sin señal, doble toque) no cree dos cotizaciones.
+export const requestFor = (cart, makeKey) => {
+  const sig = quoteSignature(cart);
+  return cart.request && cart.request.sig === sig ? cart.request : { key: makeKey(), sig };
+};
+export const savedQuoteFor = (cart) => (cart.saved && cart.saved.sig === quoteSignature(cart) ? cart.saved : null);
+// Lo que se manda a guardar: códigos y cantidades, nunca precios (los pone el servidor).
+// Nota para ventas con lo que el cliente eligió o vio. Lo esencial (regalo,
+// descuento) va completo; solo el texto opcional (título de la promo) se
+// recorta, con «…», para no pasar el máximo que acepta el servidor.
+export const NOTE_MAX = 600;
+export const clientNote = (essentials = [], optional = '') => {
+  const base = essentials.filter(Boolean).join('. ');
+  const extra = String(optional || '').trim();
+  if (!extra) return base;
+  const room = NOTE_MAX - base.length - (base ? 2 : 0);
+  if (room <= 1) return base;
+  const tail = extra.length > room ? `${extra.slice(0, room - 1)}…` : extra;
+  return base ? `${base}. ${tail}` : tail;
+};
+
+export const quotePayload = (cart, request, note = '') => ({
+  request_key: request.key,
+  customer_name: String(cart.name || '').replace(/\s+/g, ' ').trim(),
+  customer_phone: String(cart.phone || '').trim(),
+  venta_type: cart.invoice,
+  delivery: deliveryMode(cart),
+  city: cart.city,
+  place: cart.city === OTHER_CITY ? placeName(cart.place) : '',
+  items: Object.entries(cart.qty || {}).filter(([, n]) => n > 0).map(([sku, qty]) => ({ sku, qty })),
+  replaces: cart.saved?.id || undefined,
+  note: String(note || '')
+});
+
 // ── Mensaje para WhatsApp ──────────────────────────────────────────────────
 // Lleva lo mismo que la cotización en pantalla: productos con cantidad,
 // factura, entrega y subtotal referencial. Es un pedido de cotización, no una
 // compra confirmada: cierra pidiendo que PCX confirme.
-export const buildMessage = ({ intro, lines, invoice, city = '', place = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '' }) => {
+export const buildMessage = ({ intro, lines, invoice, city = '', place = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '', reference = 0, name = '' }) => {
   const priceOf = (line) => (invoice === 'cf' ? line.cf : line.sf);
   const total = lines.reduce((sum, line) => sum + line.qty * priceOf(line), 0);
   const line = lineDef(cartLine(lines));
   const where = deliveryText({ city, delivery, place });
   const mode = where ? deliveryMode({ city, delivery }) : '';
   const ships = mode === 'entrega';
-  const parts = [String(intro || 'Hola PCX, quiero cotizar este pedido:').trim()];
+  // Con la cotización ya guardada, el mensaje es un aviso con su número.
+  const parts = reference
+    ? [`Hola PCX, guardé la cotización N.º ${reference} en la web y quiero que la revisen.`, ...(String(name || '').trim() ? [`A nombre de: ${String(name).replace(/\s+/g, ' ').trim()}`] : [])]
+    : [String(intro || 'Hola PCX, quiero cotizar este pedido:').trim()];
   parts.push(invoice === 'cf' ? 'Pedido CON factura' : 'Pedido SIN factura');
   if (line) parts.push(`Línea ${line.name}`);
   parts.push('');

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMessage, cartLine, cartLines, cartTotals, colorOf, deliveryMode, deliveryNote, deliveryReady, deliveryText,
   displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, placeName,
-  referenceSubtotal, saveCart, sizeLabel
+  NOTE_MAX, clientNote, quotePayload, quoteSignature, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
+import { matchesQuoteSearch } from './quoteSearch';
 
 const items = [
   { sku: 'T9495N', name: 'Tablero 94x95 Negro', product_type: 'tablero', product_line: 'acero', price: 450, price_cf: 522 },
@@ -127,6 +128,70 @@ describe('compra nueva del sitio', () => {
     // Las ciudades de la lista no dependen del nombre escrito.
     expect(deliveryReady({ city: 'La Paz', delivery: 'entrega', place: '' })).toBe(true);
     expect(buildMessage({ lines, invoice: 'sf', city: 'La Paz', delivery: 'entrega', place: 'Uyuni' })).toContain('Entrega: envío a La Paz');
+  });
+
+  it('la cotización se guarda con códigos y cantidades, sin precios, y pide nombre y celular', () => {
+    const cart = { ...emptyCart(), qty: { T9495N: 2, G05C: 1 }, invoice: 'cf', city: 'Otra ciudad', place: ' Villa  Tunari ', delivery: 'entrega', name: '  Ana   Pérez ', phone: '+591 700-00000' };
+    const request = requestFor(cart, () => 'clave-de-prueba-0001');
+    expect(quotePayload(cart, request, 'Promo vista: X')).toEqual({
+      request_key: 'clave-de-prueba-0001', customer_name: 'Ana Pérez', customer_phone: '+591 700-00000', venta_type: 'cf', delivery: 'entrega',
+      city: 'Otra ciudad', place: 'Villa Tunari', items: [{ sku: 'T9495N', qty: 2 }, { sku: 'G05C', qty: 1 }], replaces: undefined, note: 'Promo vista: X'
+    });
+    expect([validName('Ana'), validName(' '), validName('12'), validPhone('70000000'), validPhone('123'), validPhone('7000x000'), validPhone('')]).toEqual([true, false, false, true, false, false, false]);
+  });
+
+  it('un reintento usa la misma clave; cualquier cambio pide guardar de nuevo con otra clave', () => {
+    const cart = { ...emptyCart(), qty: { T9495N: 1 }, invoice: 'sf', city: 'La Paz', delivery: 'entrega', name: 'Ana', phone: '70000000' };
+    let n = 0;
+    const makeKey = () => `clave-${++n}`;
+    const request = requestFor(cart, makeKey);
+    expect(requestFor({ ...cart, request }, makeKey)).toBe(request);
+    const saved = { ...cart, request, saved: { id: 7001, sig: request.sig, total: 450 } };
+    expect(savedQuoteFor(saved)).toMatchObject({ id: 7001 });
+    for (const change of [{ qty: { T9495N: 2 } }, { invoice: 'cf' }, { city: 'Oruro' }, { name: 'Ana P' }, { phone: '70000001' }, { delivery: 'recojo', city: 'Cochabamba' }]) {
+      const edited = { ...saved, ...change };
+      expect(savedQuoteFor(edited)).toBeNull();
+      expect(requestFor(edited, makeKey).key).not.toBe(request.key);
+      expect(quotePayload(edited, requestFor(edited, makeKey)).replaces).toBe(7001);
+    }
+    // Espacios de más no cambian la huella.
+    expect(quoteSignature({ ...cart, name: ' Ana ', phone: '7000 0000' })).toBe(quoteSignature(cart));
+  });
+
+  it('la cotización guardada, su clave y los datos del cliente vuelven al recargar', () => {
+    const storage = memory();
+    const cart = { ...emptyCart(), qty: { T9495N: 1 }, invoice: 'sf', name: 'Ana', phone: '70000000', request: { key: 'k', sig: 's' }, saved: { id: 7001, sig: 's', total: 450 } };
+    saveCart(storage, cart, 1_800_000_000_000);
+    expect(loadCart(storage, 1_800_000_000_000 + 86400000)).toMatchObject({ name: 'Ana', phone: '70000000', request: { key: 'k', sig: 's' }, saved: { id: 7001, sig: 's', total: 450 } });
+    expect(loadCart(storage, 1_800_000_000_000 + 8 * 86400000)).toEqual(emptyCart());
+  });
+
+  it('con la cotización guardada, el mensaje es un aviso con su número y no afirma un envío', () => {
+    const lines = cartLines({ qty: { T9495N: 2 } }, items);
+    const text = buildMessage({ intro: 'Hola PCX, quiero hacer este pedido:', lines, invoice: 'sf', city: 'La Paz', delivery: 'entrega', reference: 7001, name: ' Ana  Pérez ' });
+    expect(text.startsWith('Hola PCX, guardé la cotización N.º 7001 en la web y quiero que la revisen.\nA nombre de: Ana Pérez\nPedido SIN factura')).toBe(true);
+    expect(text).toContain('• 2 × Tablero 94x95 Negro (T9495N): Bs 900');
+    expect(text).not.toMatch(/quiero hacer este pedido|confirmad|pagad|comprad/i);
+  });
+
+  it('la nota para ventas nunca pierde el regalo ni el descuento: solo se recorta el título de la promo, y se nota', () => {
+    const essentials = ['Regalo elegido: Gancho de prueba (sin aplicar: ventas lo confirma)', 'Descuento web mostrado: 5% (Campaña), sin aplicar al total guardado'];
+    expect(clientNote(essentials, 'Promo vista: Corta')).toBe(`${essentials.join('. ')}. Promo vista: Corta`);
+    const long = clientNote(essentials, `Promo vista: ${'x'.repeat(900)}`);
+    expect(long.length).toBe(NOTE_MAX); expect(long.startsWith(`${essentials.join('. ')}. Promo vista: xxx`)).toBe(true); expect(long.endsWith('…')).toBe(true);
+    expect(clientNote([], '')).toBe(''); expect(clientNote(essentials, '')).toBe(essentials.join('. '));
+    // quotePayload ya no recorta: el servidor rechaza una nota excedida en vez de cortarla.
+    expect(quotePayload({ ...emptyCart(), qty: { T9495N: 1 } }, { key: 'k', sig: 's' }, long).note).toBe(long);
+  });
+
+  it('ventas encuentra la cotización por número, nombre o celular', () => {
+    const quote = { id: 7001, customer_name: 'Ana Pérez', customer_phone: '+59170000000' };
+    // Número exacto (con o sin prefijo), nombre, celular completo o una parte, y búsqueda vacía.
+    for (const term of ['7001', '#7001', 'N.º 7001', 'n° 7001', 'ana', 'PÉREZ', '70000000', '7000 0000', '+591 700-00000', '700', '', '   ']) expect(matchesQuoteSearch(quote, term), term).toBe(true);
+    // Otro número, otro nombre, y textos que no deben reducirse a sus cifras.
+    for (const term of ['7002', '17001', '#700', 'n.º 700', '#12', 'luis', 'luis 7', 'ana 9', 'zz70000000', '#']) expect(matchesQuoteSearch(quote, term), term).toBe(false);
+    // Una cotización sin nombre ni celular igual se encuentra por su número.
+    expect([matchesQuoteSearch({ id: 5 }, '5'), matchesQuoteSearch({ id: 5 }, '#5'), matchesQuoteSearch({ id: 5 }, '55'), matchesQuoteSearch({ id: 5 }, 'x'), matchesQuoteSearch(null, '')]).toEqual([true, true, false, false, true]);
   });
 
   it('el aviso de entrega da el rango conocido y nunca lo suma', () => {
