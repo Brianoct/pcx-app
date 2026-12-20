@@ -310,10 +310,10 @@ export const giftProgress = (gift, sfTotal) => {
 };
 
 // ── Activación ─────────────────────────────────────────────────────────────
-// La compra nueva se revisa primero con un enlace oculto: ?compra=nueva la
-// muestra y ?compra=actual vuelve a la de siempre. La elección dura mientras
-// la pestaña siga abierta. Para publicarla a todos, cambiar NEW_SHOP_DEFAULT.
-export const NEW_SHOP_DEFAULT = false;
+// La compra nueva es la que ven todos. ?compra=actual vuelve a la anterior y
+// ?compra=nueva regresa a esta; la elección dura mientras la pestaña siga
+// abierta. Para volver a la anterior para todos, poner NEW_SHOP_DEFAULT en false.
+export const NEW_SHOP_DEFAULT = true;
 export const newShopEnabled = (search = '', storage = null) => {
   const match = String(search || '').match(/(?:^|[?&])compra=(nueva|actual)\b/);
   try {

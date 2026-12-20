@@ -344,8 +344,8 @@ export function LandingContent({ content, preview = false }) {
     return () => { alive = false; };
   }, []);
   const promoTitle = (holiday ? holidayPromo(content, holiday.index).title : '') || giftPromoTitle(gift);
-  // Compra nueva (tableros y precios en la primera pantalla). Por ahora solo
-  // con el enlace oculto ?compra=nueva.
+  // Compra nueva (tableros y precios en la primera pantalla). Es la de todos;
+  // ?compra=actual muestra la anterior.
   const [newShop] = useState(() => !preview && typeof window !== 'undefined'
     && newShopEnabled(`${window.location.search}&${String(window.location.hash).split('?')[1] || ''}`, window.sessionStorage));
   const [cartUnits, setCartUnits] = useState(0);

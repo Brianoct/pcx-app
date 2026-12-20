@@ -211,12 +211,14 @@ describe('compra nueva del sitio', () => {
     expect(giftProgress(null, 900)).toBeNull();
   });
 
-  it('la compra nueva solo se ve con el enlace oculto y se recuerda en la visita', () => {
+  it('la compra nueva se ve por defecto; ?compra=actual vuelve a la anterior y se recuerda en la visita', () => {
     const storage = memory();
-    expect(newShopEnabled('', storage)).toBe(false);
-    expect(newShopEnabled('?compra=nueva', storage)).toBe(true);
     expect(newShopEnabled('', storage)).toBe(true);
     expect(newShopEnabled('?compra=actual', storage)).toBe(false);
     expect(newShopEnabled('', storage)).toBe(false);
+    expect(newShopEnabled('?compra=nueva', storage)).toBe(true);
+    expect(newShopEnabled('', storage)).toBe(true);
+    expect(newShopEnabled('', null)).toBe(true);
+    expect(newShopEnabled('?compra=actual', null)).toBe(false);
   });
 });
