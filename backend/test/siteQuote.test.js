@@ -1,0 +1,187 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { SITE_VENDOR, createSiteQuote, validateSiteQuoteInput } = require('../lib/siteQuote');
+
+// Base de datos de mentira: catálogo inventado y una tabla de cotizaciones en memoria.
+const fakeDb = ({ failInsertOnce = false } = {}) => {
+  const state = { quotes: [], log: [], nextId: 501, failInsert: failInsertOnce };
+  const products = [
+    { sku: 'T9495N', name: 'Tablero 94x95 Negro', sf_price: '450.00', cf_price: '522.00', is_active: true },
+    { sku: 'G05C', name: 'Gancho 5cm Inox x12', sf_price: '82.00', cf_price: null, is_active: true },
+    { sku: 'VIEJO', name: 'Descontinuado', sf_price: '10.00', cf_price: '12.00', is_active: false }
+  ];
+  const combos = [
+    { id: 1, name: 'Taller de ejemplo', sf_price: '600.00', cf_price: '696.00', items: [{ sku: 'T9495N', quantity: 1 }, { sku: 'G05C', quantity: 2 }] },
+    { id: 2, name: 'Combo vacío', sf_price: '100.00', cf_price: '116.00', items: [] }
+  ];
+  return {
+    state,
+    query: async (sql, params = []) => {
+      const text = String(sql).replace(/\s+/g, ' ').trim();
+      state.log.push(text.split(' ').slice(0, 3).join(' '));
+      if (/^(BEGIN|COMMIT|ROLLBACK)/.test(text) || text.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 0 };
+      if (text.startsWith('SELECT id, created_at, subtotal, total FROM quotes')) {
+        const rows = state.quotes.filter((q) => q.origen_detalle === params[0]);
+        return { rows, rowCount: rows.length };
+      }
+      if (text.includes('FROM products')) { const rows = products.filter((p) => p.is_active && params[0].includes(p.sku)); return { rows, rowCount: rows.length }; }
+      if (text.includes('FROM combos')) { const rows = combos.filter((c) => params[0].includes(c.id)); return { rows, rowCount: rows.length }; }
+      if (text.startsWith('INSERT INTO quotes')) {
+        if (state.failInsert) { state.failInsert = false; throw new Error('conexión perdida'); }
+        const [user_id, customer_name, customer_phone, department, provincia, shipping_notes, , , store_location, vendor, venta_type, discount_percent, line_items, subtotal, total, status, origen_detalle] = params;
+        const row = { id: state.nextId++, created_at: 'ahora', user_id, customer_name, customer_phone, department, provincia, shipping_notes, store_location, vendor, venta_type, discount_percent, line_items: JSON.parse(line_items), subtotal, total, status, origen_detalle };
+        state.quotes.push(row);
+        return { rows: [{ id: row.id, created_at: row.created_at }], rowCount: 1 };
+      }
+      throw new Error(`consulta inesperada: ${text.slice(0, 60)}`);
+    }
+  };
+};
+const order = (extra = {}) => ({
+  request_key: 'prueba-0001-abcdefgh', customer_name: 'Cliente de Prueba', customer_phone: '+591 700 00000', venta_type: 'sf',
+  delivery: 'entrega', city: 'La Paz', items: [{ sku: 't9495n', qty: 2, price: 1 }, { sku: 'G05C', qty: 3 }], ...extra
+});
+
+test('guarda productos y combo con precios del catálogo, sin vendedor y sin tocar stock', async () => {
+  const db = fakeDb();
+  const saved = await createSiteQuote(db, order({ venta_type: 'cf', items: [{ sku: 'T9495N', qty: 2, price: 1 }, { sku: 'G05C', qty: 3 }, { sku: 'COMBO_1', qty: 1 }] }));
+  const quote = db.state.quotes[0];
+  assert.deepEqual({ id: saved.quote_id, duplicate: saved.duplicate, total: saved.total }, { id: 501, duplicate: false, total: 2 * 522 + 3 * 82 + 696 });
+  assert.deepEqual(quote.line_items.map((r) => [r.sku, r.qty, r.unitPrice, r.lineTotal, r.isCombo]), [['T9495N', 2, 522, 1044, false], ['G05C', 3, 82, 246, false], ['COMBO_1', 1, 696, 696, true]]);
+  assert.deepEqual(quote.line_items[2].comboItems, [{ sku: 'T9495N', quantity: 1 }, { sku: 'G05C', quantity: 2 }]);
+  assert.equal(quote.line_items[2].displayName, 'Taller de ejemplo (Combo)');
+  assert.deepEqual([quote.user_id, quote.vendor, quote.status, quote.venta_type, quote.discount_percent, quote.customer_phone, quote.department, quote.store_location], [null, SITE_VENDOR, 'Cotizado', 'cf', 0, '+59170000000', 'La Paz', 'Cochabamba']);
+  assert.match(quote.shipping_notes, /Sin vendedor asignado\. Entrega: envío a La Paz\. El envío no está cotizado ni incluido en el total\./);
+  // Solo lee catálogo e inserta la cotización: ninguna consulta de stock, promos ni comisiones.
+  assert.deepEqual(db.state.log, ['BEGIN', 'SELECT pg_advisory_xact_lock(hashtext($1))', 'SELECT id, created_at,', 'SELECT sku, name,', 'SELECT c.id, c.name,', 'INSERT INTO quotes', 'COMMIT']);
+});
+
+test('recojo y otra ciudad conservan la entrega; la tienda de recojo queda como sucursal', async () => {
+  const db = fakeDb();
+  await createSiteQuote(db, order({ delivery: 'recojo', city: 'Santa Cruz' }));
+  await createSiteQuote(db, order({ request_key: 'prueba-0002-abcdefgh', city: 'Otra ciudad', place: '  Villa   Tunari ', replaces: 501, note: 'Promo vista: regalo desde 800 Bs' }));
+  const [pickup, other] = db.state.quotes;
+  assert.equal(pickup.store_location, 'Santa Cruz');
+  assert.match(pickup.shipping_notes, /Entrega: recojo en tienda en Santa Cruz\.$/);
+  assert.equal(other.department, null);
+  assert.match(other.shipping_notes, /Entrega: envío a Villa Tunari\..*reemplaza a la cotización N\.º 501\. Nota del sitio \(sin verificar\): Promo vista/);
+});
+
+test('un reintento con la misma clave devuelve la misma cotización y no crea otra', async () => {
+  const db = fakeDb();
+  const first = await createSiteQuote(db, order());
+  const again = await createSiteQuote(db, order({ items: [{ sku: 'G05C', qty: 9 }] }));
+  assert.equal(db.state.quotes.length, 1);
+  assert.deepEqual([again.quote_id, again.duplicate, again.total], [first.quote_id, true, first.total]);
+});
+
+test('si falla al guardar se deshace todo y el reintento guarda una sola vez', async () => {
+  const db = fakeDb({ failInsertOnce: true });
+  await assert.rejects(createSiteQuote(db, order()), /conexión perdida/);
+  assert.equal(db.state.quotes.length, 0);
+  assert.equal(db.state.log.at(-1), 'ROLLBACK');
+  const saved = await createSiteQuote(db, order());
+  assert.deepEqual([db.state.quotes.length, saved.duplicate], [1, false]);
+});
+
+test('producto inactivo, inexistente o combo sin componentes: se rechaza entero y dice cuáles', async () => {
+  for (const sku of ['VIEJO', 'NOEXISTE', 'COMBO_2', 'COMBO_99']) {
+    const db = fakeDb();
+    await assert.rejects(createSiteQuote(db, order({ items: [{ sku: 'T9495N', qty: 1 }, { sku, qty: 1 }] })), (err) => err.statusCode === 409 && err.unavailable.join() === sku);
+    assert.equal(db.state.quotes.length, 0);
+    assert.equal(db.state.log.at(-1), 'ROLLBACK');
+  }
+});
+
+test('valida nombre, celular, factura, entrega, productos y clave antes de tocar la base', async () => {
+  const bad = [
+    [{ customer_name: ' ' }, /nombre/], [{ customer_name: '12' }, /nombre/], [{ customer_phone: '123' }, /celular/], [{ customer_phone: '7000<script>0000' }, /celular/],
+    [{ venta_type: '' }, /factura/], [{ delivery: '' }, /recibes/], [{ delivery: 'recojo', city: 'La Paz' }, /tienda/], [{ city: 'Narnia' }, /ciudad de entrega/],
+    [{ city: 'Otra ciudad', place: '   ' }, /localidad/], [{ items: [] }, /al menos un producto/], [{ items: [{ sku: 'T9495N', qty: 0 }] }, /inválidas/],
+    [{ items: [{ sku: 'T9495N', qty: 1000 }] }, /inválidas/], [{ items: [{ sku: 'T9495N', qty: 600 }, { sku: 't9495n', qty: 600 }] }, /inválidas/], [{ items: [{ sku: "X'; DROP", qty: 1 }] }, /inválidas/],
+    [{ items: Array.from({ length: 31 }, (_, i) => ({ sku: `S${i}`, qty: 1 })) }, /Demasiados/], [{ request_key: 'corta' }, /Solicitud inválida/]
+  ];
+  for (const [patch, message] of bad) {
+    const db = fakeDb();
+    await assert.rejects(createSiteQuote(db, order(patch)), (err) => err.statusCode === 400 && message.test(err.message), JSON.stringify(patch));
+    assert.deepEqual(db.state.log, []);
+  }
+  assert.equal(validateSiteQuoteInput(order({ items: [{ sku: 'g05c', qty: 2 }, { sku: 'G05C', qty: 3 }] })).qtyBySku.get('G05C'), 5);
+});
+
+// ─── Tomar una cotización del sitio ─────────────────────────────────────────
+const { buildSiteQuoteRows, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
+
+// Base simulada que aplica la misma condición que el UPDATE real.
+const claimDb = (quotes) => ({
+  calls: [],
+  async query(sql, params) {
+    this.calls.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
+    const [id, userId, vendor, siteVendor] = params;
+    const row = quotes.find((q) => q.id === id && q.user_id === null && q.vendor === siteVendor && q.status === 'Cotizado');
+    if (!row) return { rowCount: 0, rows: [] };
+    row.user_id = userId; row.vendor = vendor;
+    return { rowCount: 1, rows: [{ id: row.id, user_id: row.user_id, vendor: row.vendor, status: row.status }] };
+  }
+});
+
+test('tomar: solo con permiso de cotizar e historial propio', () => {
+  assert.equal(canClaimSiteQuote({ cotizar: true, historial_individual: true }), true);
+  for (const access of [{ cotizar: true }, { historial_individual: true }, { historial_global: true, pedidos_global: true }, {}, null]) assert.equal(canClaimSiteQuote(access), false);
+});
+
+test('tomar: una sola actualización condicionada a sin vendedor, del sitio y Cotizado', async () => {
+  const db = claimDb([{ id: 7, user_id: null, vendor: 'Sitio web', status: 'Cotizado' }]);
+  assert.deepEqual(await claimSiteQuote(db, { quoteId: '7', userId: 3, vendorName: ' Maria Ventas ' }), { id: 7, user_id: 3, vendor: 'Maria Ventas', status: 'Cotizado' });
+  assert.equal(db.calls.length, 1);
+  assert.match(db.calls[0].sql, /^UPDATE quotes SET user_id = \$2, vendor = \$3, updated_by_user_id = \$2, updated_by_at = NOW\(\) WHERE id = \$1 AND user_id IS NULL AND vendor = \$4 AND status = 'Cotizado' RETURNING/);
+  assert.deepEqual(db.calls[0].params, [7, 3, 'Maria Ventas', 'Sitio web']);
+});
+
+test('tomar: la segunda vez, otra persona, con dueño, no web o ya pagada reciben 409 y nada cambia', async () => {
+  const quotes = [
+    { id: 7, user_id: null, vendor: 'Sitio web', status: 'Cotizado' },
+    { id: 8, user_id: 5, vendor: 'Luis Ventas', status: 'Cotizado' },
+    { id: 9, user_id: null, vendor: 'Otro origen', status: 'Cotizado' },
+    { id: 10, user_id: null, vendor: 'Sitio web', status: 'Pagado' }
+  ];
+  const db = claimDb(quotes);
+  await claimSiteQuote(db, { quoteId: 7, userId: 3, vendorName: 'Maria Ventas' });
+  const before = JSON.stringify(quotes);
+  for (const [quoteId, userId] of [[7, 3], [7, 4], [8, 3], [9, 3], [10, 3], [999, 3]]) {
+    await assert.rejects(claimSiteQuote(db, { quoteId, userId, vendorName: 'Otro' }), (err) => err.statusCode === 409);
+  }
+  assert.equal(JSON.stringify(quotes), before);
+});
+
+test('tomar: datos inválidos se rechazan sin consultar la base', async () => {
+  const db = claimDb([]);
+  for (const input of [{ quoteId: 'abc', userId: 3, vendorName: 'A' }, { quoteId: 0, userId: 3, vendorName: 'A' }, { quoteId: 7, userId: null, vendorName: 'A' }, { quoteId: 7, userId: 3, vendorName: ' ' }]) {
+    await assert.rejects(claimSiteQuote(db, input), (err) => err.statusCode === 400);
+  }
+  assert.equal(db.calls.length, 0);
+});
+
+// ─── La nota del cliente: no se recorta en silencio ni cambia precios ───────
+test('nota: hasta 600 caracteres se guarda entera; más larga se rechaza (400) en vez de recortarse', () => {
+  const base = { request_key: 'clave-de-prueba-nota-01', customer_name: 'Ana Prueba', customer_phone: '70000000', venta_type: 'sf', delivery: 'recojo', city: 'Cochabamba', items: [{ sku: 'T9495N', qty: 1 }] };
+  const full = `Regalo elegido: X (sin aplicar). ${'n'.repeat(600)}`.slice(0, 600);
+  assert.equal(full.length, 600);
+  assert.equal(validateSiteQuoteInput({ ...base, note: full }).clientNote, full);
+  assert.throws(() => validateSiteQuoteInput({ ...base, note: `${full}y` }), (err) => err.statusCode === 400 && /nota/i.test(err.message));
+});
+
+test('nota: un descuento o regalo escrito en la nota no cambia el total ni el descuento guardado', () => {
+  const input = validateSiteQuoteInput({ request_key: 'clave-de-prueba-nota-02', customer_name: 'Ana Prueba', customer_phone: '70000000', venta_type: 'sf', delivery: 'recojo', city: 'Cochabamba', items: [{ sku: 'T9495N', qty: 2 }], note: 'Descuento web mostrado: 100% (Campaña). Regalo elegido: Todo gratis', discount_percent: 100, total: 0 });
+  const rows = buildSiteQuoteRows(input, [{ sku: 'T9495N', name: 'Tablero', sf_price: 450, cf_price: 522 }], []);
+  assert.deepEqual(rows.map((row) => [row.unitPrice, row.lineTotal]), [[450, 900]]);
+});
+
+test('combos: una elección de colores o piezas dentro del combo se rechaza (400) en vez de perderse', () => {
+  const base = { request_key: 'clave-de-prueba-color-01', customer_name: 'Ana Prueba', customer_phone: '70000000', venta_type: 'sf', delivery: 'recojo', city: 'Cochabamba' };
+  for (const extra of [{ comboItems: [{ sku: 'T9495R', quantity: 1 }] }, { color: 'Rojo' }, { colors: ['Rojo'] }, { color_choices: { T9495N: 'T9495R' } }, { components: [] }, { variant: 'R' }]) {
+    assert.throws(() => validateSiteQuoteInput({ ...base, items: [{ sku: 'COMBO_1', qty: 1, ...extra }] }), (err) => err.statusCode === 400 && /colores elegidos dentro de un combo/.test(err.message), JSON.stringify(extra));
+  }
+  // Sin elección, el combo se acepta; y el color de un tablero suelto es su propio código.
+  assert.deepEqual([...validateSiteQuoteInput({ ...base, items: [{ sku: 'COMBO_1', qty: 1 }, { sku: 'T9495R', qty: 2, color: null }] }).qtyBySku], [['COMBO_1', 1], ['T9495R', 2]]);
+});
