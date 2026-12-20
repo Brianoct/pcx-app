@@ -11,6 +11,7 @@ const { applyPromosToNewQuote, refreshAccessoryDiscountSnapshot, refreshCodeAggr
 const { resolveGeoDestination } = require('../lib/geo');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, getUserDisplayName } = require('../lib/util');
+const { SITE_VENDOR, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
 
 const router = express.Router();
 
@@ -491,10 +492,14 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                FROM quotes q
                LEFT JOIN users u ON u.id = q.user_id
                WHERE q.store_location = $1
+                 AND (q.user_id IS NOT NULL OR q.vendor IS DISTINCT FROM $2 OR q.status IS DISTINCT FROM 'Cotizado')
                ORDER BY q.created_at DESC`;
-      params = [pedidosScope.city];
+      // Las del sitio que nadie tomó todavía no son pedidos de la tienda: no se listan aquí.
+      params = [pedidosScope.city, SITE_VENDOR];
     } else {
-      // Historial individual: own quotes only.
+      // Historial individual: las propias, más las que un cliente guardó en el
+      // sitio web y aún no tienen vendedor (solo en estado Cotizado), para que
+      // ventas las encuentre cuando el cliente avisa. No abre el historial global.
       query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.campaign_id,
                       q.alternative_name, q.alternative_phone,
                       q.store_location, q.vendor, q.venta_type, q.discount_percent, q.line_items, q.subtotal,
@@ -505,8 +510,10 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                FROM quotes q
                LEFT JOIN users u ON u.id = q.user_id
                WHERE q.user_id = $1
+                  OR ($3::boolean AND q.user_id IS NULL AND q.vendor = $2 AND q.status = 'Cotizado')
                ORDER BY q.created_at DESC`;
-      params = [req.user.id];
+      // Solo quien puede tomarlas (cotiza y lleva su propio historial) las ve listadas.
+      params = [req.user.id, SITE_VENDOR, canClaimSiteQuote(access)];
     }
 
     const result = await pool.query(query, params);
@@ -514,6 +521,24 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al obtener historial' });
+  }
+});
+
+// ─── Tomar una cotización del sitio web que aún no tiene vendedor ───────────
+// No da permisos de edición sobre cotizaciones ajenas: solo asigna al usuario
+// una cotización del sitio sin dueño; desde ahí rigen las reglas de siempre.
+router.post('/api/quotes/:id/claim', authenticateToken, async (req, res) => {
+  try {
+    const userContext = await loadUserContext(req.user.id);
+    if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
+    const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
+    if (!canClaimSiteQuote(access)) return res.status(403).json({ error: 'No tienes permiso para tomar cotizaciones del sitio' });
+    const claimed = await claimSiteQuote(pool, { quoteId: req.params.id, userId: req.user.id, vendorName: getUserDisplayName(userContext, 'Usuario') });
+    return res.json(claimed);
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error('Error tomando cotización del sitio:', err.message);
+    return res.status(500).json({ error: 'No se pudo tomar la cotización' });
   }
 });
 

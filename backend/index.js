@@ -31,6 +31,7 @@ const routers = [
   require('./routes/lineStats'),
   require('./routes/campaignStats'),
   require('./routes/siteStats'),
+  require('./routes/siteQuotes'),
   require('./routes/adminBrief'),
   require('./routes/ai'),
   require('./routes/qc'),
