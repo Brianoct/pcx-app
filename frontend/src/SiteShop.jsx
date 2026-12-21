@@ -3,7 +3,7 @@
 // ficha de cada producto y una cotización que se revisa y se manda por
 // WhatsApp. La factura se elige al final, con los dos totales a la vista.
 // La promo de la semana acompaña todo el camino como cartelera.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE, apiRequest } from './apiClient';
 import { imageSrc } from './siteMedia';
 import { linePhoto } from './holidays';
@@ -28,12 +28,21 @@ const TABS = [
   { key: 'accesorio', label: 'Accesorios' }
 ];
 
-const Prices = ({ item, className = '' }) => (
-  <span className={`shop-prices ${className}`}>
-    <span>{formatBs(item.price)} sin factura</span>
-    <span>{formatBs(item.price_cf)} con factura</span>
-  </span>
-);
+// Descuento de campaña en todos los productos (Navidad): los precios se
+// muestran ya rebajados. 0 = sin campaña, precios de lista.
+const PromoPercent = createContext(0);
+const withOff = (value, percent) => (percent > 0 ? Math.round(Number(value || 0) * (100 - percent)) / 100 : Number(value || 0));
+
+function Prices({ item, className = '' }) {
+  const percent = useContext(PromoPercent);
+  return (
+    <span className={`shop-prices ${className}`}>
+      <span>{formatBs(withOff(item.price, percent))} sin factura</span>
+      <span>{formatBs(withOff(item.price_cf, percent))} con factura</span>
+      {percent > 0 && <span className="shop-off">−{percent}% · antes {formatBs(item.price)}</span>}
+    </span>
+  );
+}
 
 // Foto del producto o, si no tiene, un dibujo simple del tablero perforado.
 function Thumb({ item, className = '', onLoad = undefined }) {
@@ -101,8 +110,25 @@ function BillboardStrip({ board, onOpen }) {
   );
 }
 
+// Oferta de campaña (Navidad: 15 % en todo): la franja crece a banner, con
+// el porcentaje en grande. Mismos textos que las piezas de Marketing.
+function OfferBanner({ board, percent, onOpen }) {
+  return (
+    <button type="button" className="shop-bb shop-offer" onClick={onOpen}>
+      <span className="shop-offer-big" aria-hidden="true"><b>{percent}%</b><i>off</i></span>
+      <span className="shop-bb-text">
+        <span className="shop-bb-eyebrow">Navidad PCX</span>
+        <strong>{board.title}</strong>
+        <span className="shop-offer-dates">{board.detail}</span>
+      </span>
+      <span className="shop-bb-side"><span className="shop-bb-until">Hasta el {board.until}</span><span className="shop-bb-more">Ver promos</span></span>
+    </button>
+  );
+}
+
 function BillboardCard({ board, onOpen }) {
-  const next = board.weeks ? board.weeks[board.index + 1] : null;
+  // Una oferta de campaña no sigue el calendario semanal: sin anuncio de la siguiente.
+  const next = board.weeks && !board.offer ? board.weeks[board.index + 1] : null;
   return (
     <button type="button" className="shop-bb shop-bb-card" onClick={onOpen}>
       <span className="shop-bb-row">
@@ -281,6 +307,7 @@ function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote,
   const contents = item.is_combo ? comboContents(item, items) : [];
   const inCart = cart.qty[item.sku] || 0;
   const color = group?.variants.find((v) => v.sku === item.sku)?.color || '';
+  const percent = useContext(PromoPercent);
   return (
     <Sheet label={displayName(item)} onClose={onClose} className="shop-product">
       <p className="shop-product-code">
@@ -297,8 +324,8 @@ function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote,
         </span>
       )}
       <div className="shop-price-boxes">
-        <div><span>Sin factura</span><strong>{formatBs(item.price)}</strong></div>
-        <div><span>Con factura</span><strong>{formatBs(item.price_cf)}</strong></div>
+        <div><span>Sin factura</span>{percent > 0 && <s>{formatBs(item.price)}</s>}<strong>{formatBs(withOff(item.price, percent))}</strong></div>
+        <div><span>Con factura</span>{percent > 0 && <s>{formatBs(item.price_cf)}</s>}<strong>{formatBs(withOff(item.price_cf, percent))}</strong></div>
       </div>
       {isBoard(item) && (
         <p className="shop-includes">
@@ -346,7 +373,7 @@ function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote,
 // Primero el cliente guarda la cotización en PCX (queda con un número y
 // ventas la encuentra sin volver a escribirla); después, si quiere, abre
 // WhatsApp con un aviso que revisa y envía él. Nada se confirma aquí.
-function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGiftSku, message, waUrl, number, percent, onSet, onOpenPromo, onSent, onClose, preview, saved, saving, saveError, onSave, helpUrl }) {
+function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGiftSku, message, waUrl, number, percent, promoApplied = false, promoName = '', onSet, onOpenPromo, onSent, onClose, preview, saved, saving, saveError, onSave, helpUrl }) {
   const [copied, setCopied] = useState(false);
   const line = lineDef(cartLine(lines));
   const progress = giftProgress(gift, totals.sf);
@@ -359,10 +386,13 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
   ].filter(Boolean);
   // Los precios los pone PCX al guardar: si no coinciden con los de la página, se avisa.
   const ready = lines.length > 0 && missing.length === 0;
-  // El servidor guarda a precio de lista: no aplica el descuento web ni el
-  // regalo. Se le dice al cliente antes y después de guardar.
+  // El servidor guarda a precio de lista, salvo el descuento de una campaña
+  // que él mismo aplica (`promoApplied`). Lo que no aplica (otro descuento
+  // web, el regalo) se le dice al cliente antes y después de guardar.
   const listTotal = cart.invoice === 'cf' ? totals.cf : totals.sf;
-  const pendingParts = [percent > 0 ? `El descuento de ${percent}%` : '', progress?.earned ? (percent > 0 ? 'el regalo' : 'El regalo') : ''].filter(Boolean);
+  // Con la campaña aplicada, todos los precios de la cotización van rebajados.
+  const off = promoApplied ? percent : 0;
+  const pendingParts = [percent > 0 && !promoApplied ? `El descuento de ${percent}%` : '', progress?.earned ? (percent > 0 && !promoApplied ? 'el regalo' : 'El regalo') : ''].filter(Boolean);
   const pendingPromo = pendingParts.length > 0;
   const pendingPlural = pendingParts.length > 1;
   const pendingText = pendingParts.join(' y ');
@@ -394,8 +424,8 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
               <span>{[isBoard(entry.item) ? entry.item.name.replace(/^.*?\d\s*[x×]\s*\d+\s*/i, '') : '', entry.item.is_combo ? 'Combo' : entry.sku].filter(Boolean).join(' · ')}</span>
               <span className="shop-line-price">
                 {cart.invoice
-                  ? formatBs(entry.qty * (cart.invoice === 'cf' ? entry.cf : entry.sf))
-                  : `${formatBs(entry.qty * entry.sf)} sin factura · ${formatBs(entry.qty * entry.cf)} con factura`}
+                  ? formatBs(withOff(entry.qty * (cart.invoice === 'cf' ? entry.cf : entry.sf), off))
+                  : `${formatBs(withOff(entry.qty * entry.sf, off))} sin factura · ${formatBs(withOff(entry.qty * entry.cf, off))} con factura`}
               </span>
             </span>
             <span className="shop-line-side">
@@ -413,7 +443,7 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
           {[['sf', 'Sin factura', totals.sf], ['cf', 'Con factura', totals.cf]].map(([key, label, amount]) => (
             <label key={key} className={cart.invoice === key ? 'is-on' : ''}>
               <span><input type="radio" name="shop-factura" checked={cart.invoice === key} onChange={() => { setCopied(false); setCart((prev) => ({ ...prev, invoice: key })); if (!preview) track('invoice', {}, { once: true }); }} /> {label}</span>
-              <strong>{formatBs(amount)}</strong>
+              <strong>{formatBs(withOff(amount, off))}</strong>
             </label>
           ))}
         </div>
@@ -480,9 +510,11 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
         <div className="shop-total">
           <div>
             <strong>Subtotal referencial <small>sin envío</small></strong>
-            <b>{cart.invoice ? formatBs(referenceSubtotal(totals, cart.invoice, percent)) : `${formatBs(totals.sf)} a ${formatBs(totals.cf)}`}</b>
+            <b>{cart.invoice ? formatBs(referenceSubtotal(totals, cart.invoice, percent)) : `${formatBs(withOff(totals.sf, off))} a ${formatBs(withOff(totals.cf, off))}`}</b>
           </div>
-          {percent > 0 && cart.invoice && <p>Incluye {percent}% de descuento por armar tu pedido aquí.</p>}
+          {percent > 0 && cart.invoice && (promoApplied
+            ? <p>Antes <s>{formatBs(listTotal)}</s>. Incluye {percent}% de descuento de {promoName || 'la promoción'} en todos los productos.</p>
+            : <p>Incluye {percent}% de descuento por armar tu pedido aquí.</p>)}
         </div>
         {pendingPromo && cart.invoice && !saved && (
           <p className="shop-pending" role="note">
@@ -505,7 +537,7 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
           <>
             <p className="shop-saved" role="status">
               <b>Tu cotización está lista.</b> Para avisar a un asesor, envía el mensaje por WhatsApp. Es la N.º {saved.id}: ventas no recibe ningún aviso hasta que envíes ese mensaje.
-              <span className="shop-saved-total">Total guardado en PCX: <b>{formatBs(saved.total)}</b> (precio de lista, sin envío).</span>
+              <span className="shop-saved-total">Total guardado en PCX: <b>{formatBs(saved.total)}</b> ({saved.percent > 0 ? `con ${saved.percent}% de descuento ya aplicado` : 'precio de lista'}, sin envío).</span>
               {shownDiffers && <> Es distinto del subtotal que veías aquí ({formatBs(shownTotal)}).</>}
               {pendingPromo && <> {pendingText} todavía no {pendingPlural ? 'están aplicados' : 'está aplicado'}: ventas lo confirma.</>}
             </p>
@@ -649,11 +681,13 @@ export default function SiteShop({ content, section, preview = false, campaign =
 
   const number = String(content?.whatsapp?.number || '').replace(/\D/g, '');
   const percent = campaign?.live ? Number(campaign.selfPercent || 0) : 0;
+  // Campaña cuyo descuento aplica el servidor al guardar (Navidad).
+  const promoApplied = percent > 0 && Boolean(campaign?.applied);
   const progress = giftProgress(gift, totals.sf);
   const chosenGift = progress ? (progress.options.find((option) => option.sku === giftSku) || progress.options[0]) : null;
   const giftNote = !progress?.earned ? ''
     : gift.mode === 'eleccion' ? `Regalo elegido: ${chosenGift.name}` : `Regalo: ${progress.options.map((option) => option.name).join(' + ')}`;
-  const message = buildMessage({ intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, place: cart.place, delivery: cart.delivery, reference: savedQuoteFor(cart)?.id || 0, name: cart.name, promoNote: board?.title || '', giftNote, percent, promoName: campaign?.name });
+  const message = buildMessage({ intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, place: cart.place, delivery: cart.delivery, reference: savedQuoteFor(cart)?.id || 0, name: cart.name, promoNote: board?.offer ? '' : (board?.title || ''), giftNote, percent, promoName: campaign?.name, allProducts: promoApplied });
   const waUrl = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
   const sheetItem = sheetSku ? all.find((item) => item.sku === sheetSku) : null;
   const helpUrl = `https://wa.me/${number}?text=${encodeURIComponent(helpMessage({ product: sheetItem, lines, promoTitle: board?.title || '' }))}`;
@@ -665,7 +699,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
     if (preview || saving) return;
     const request = requestFor(cart, () => { try { return crypto.randomUUID(); } catch { return `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 14)}${Math.random().toString(36).slice(2, 8)}`; } });
     // Lo que el cliente eligió o vio va primero (regalo, descuento); el título de la promo, al final, es lo único que podría recortarse.
-    const essentials = [giftNote ? `${giftNote} (sin aplicar: ventas lo confirma)` : '', percent > 0 ? `Descuento web mostrado: ${percent}% (${campaign?.name || 'promoción'}), sin aplicar al total guardado` : ''].filter(Boolean);
+    const essentials = [giftNote ? `${giftNote} (sin aplicar: ventas lo confirma)` : '', percent > 0 && !promoApplied ? `Descuento web mostrado: ${percent}% (${campaign?.name || 'promoción'}), sin aplicar al total guardado` : ''].filter(Boolean);
     const note = clientNote(essentials, board?.title ? `Promo vista: ${board.title}` : '');
     setCart((prev) => ({ ...prev, request }));
     setSaving(true); setSaveError('');
@@ -673,7 +707,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
       const data = await apiRequest('/api/site/quotes', { method: 'POST', body: quotePayload(cart, request, note) });
       if (!Number.isInteger(data?.quote_id)) throw new Error('No se pudo guardar la cotización.');
       // Si el cliente cambió algo mientras se guardaba, la huella ya no coincide y se le pide guardar de nuevo.
-      setCart((prev) => ({ ...prev, saved: { id: data.quote_id, sig: request.sig, total: Number(data.total) || 0 } }));
+      setCart((prev) => ({ ...prev, saved: { id: data.quote_id, sig: request.sig, total: Number(data.total) || 0, percent: Number(data.discount_percent) || 0 } }));
     } catch (err) {
       setSaveError(String(err?.message || 'No se pudo guardar la cotización.').replace(/\.?$/, '.'));
     } finally { setSaving(false); }
@@ -727,9 +761,11 @@ export default function SiteShop({ content, section, preview = false, campaign =
   const shownDef = lineDef(shownLine);
 
   return (
-    <>
+    <PromoPercent.Provider value={promoApplied ? percent : 0}>
       <section className="shop-home" id="comprar">
-        {board && <BillboardStrip board={board} onOpen={() => setPromoOpen(true)} />}
+        {board && (board.offer && percent > 0
+          ? <OfferBanner board={board} percent={percent} onOpen={() => setPromoOpen(true)} />
+          : <BillboardStrip board={board} onOpen={() => setPromoOpen(true)} />)}
         <div className="shop-home-inner">
           <div className="shop-home-copy">
             <p className="shop-eyebrow">Hecho en Bolivia</p>
@@ -777,7 +813,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
             <strong>Mi cotización</strong>
             {totals.units > 0 ? (
               <>
-                <span><b>{totals.units} {totals.units === 1 ? 'producto' : 'productos'}</b> · {cart.invoice ? formatBs(cart.invoice === 'cf' ? totals.cf : totals.sf) : `desde ${formatBs(totals.sf)}`}</span>
+                <span><b>{totals.units} {totals.units === 1 ? 'producto' : 'productos'}</b> · {cart.invoice ? formatBs(withOff(cart.invoice === 'cf' ? totals.cf : totals.sf, promoApplied ? percent : 0)) : `desde ${formatBs(withOff(totals.sf, promoApplied ? percent : 0))}`}</span>
                 <button type="button" className="shop-btn is-red is-small" onClick={() => setQuoteOpen(true)}>Ver mi cotización</button>
               </>
             ) : <span>Agrega un producto para verla aquí.</span>}
@@ -855,7 +891,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
       {quoteOpen && !promoOpen && (
         <QuoteSheet
           lines={lines} totals={totals} cart={cart} setCart={setCart} board={board} gift={gift} giftSku={giftSku} setGiftSku={setGiftSku}
-          message={message} waUrl={waUrl} number={number} percent={percent} onSet={setQty} onOpenPromo={() => setPromoOpen(true)}
+          message={message} waUrl={waUrl} number={number} percent={percent} promoApplied={promoApplied} promoName={campaign?.name || ''} onSet={setQty} onOpenPromo={() => setPromoOpen(true)}
           onSent={() => { setSent(true); track('send', { units: totals.units, total: cart.invoice === 'cf' ? totals.cf : totals.sf, line: orderLine }); }}
           onClose={() => setQuoteOpen(false)} preview={preview}
           saved={savedQuoteFor(cart)} saving={saving} saveError={saveError} onSave={saveQuote} helpUrl={helpUrl}
@@ -869,6 +905,6 @@ export default function SiteShop({ content, section, preview = false, campaign =
           <button type="button" className="shop-link" onClick={() => setPending(null)}>Seguir con la que tengo</button>
         </Sheet>
       )}
-    </>
+    </PromoPercent.Provider>
   );
 }

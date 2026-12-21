@@ -1,6 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { SITE_VENDOR, createSiteQuote, validateSiteQuoteInput } = require('../lib/siteQuote');
+const siteQuote = require('../lib/siteQuote');
+const { SITE_VENDOR, validateSiteQuoteInput } = siteQuote;
+const { activeSiteCampaign } = require('../lib/siteCampaign');
+
+// Las pruebas no dependen del día en que corren: por defecto, una fecha sin campaña.
+const SIN_CAMPANA = Date.parse('2026-12-10T12:00:00-04:00');
+const createSiteQuote = (db, body, now = SIN_CAMPANA) => siteQuote.createSiteQuote(db, body, now);
 
 // Base de datos de mentira: catálogo inventado y una tabla de cotizaciones en memoria.
 const fakeDb = ({ failInsertOnce = false } = {}) => {
@@ -20,7 +26,7 @@ const fakeDb = ({ failInsertOnce = false } = {}) => {
       const text = String(sql).replace(/\s+/g, ' ').trim();
       state.log.push(text.split(' ').slice(0, 3).join(' '));
       if (/^(BEGIN|COMMIT|ROLLBACK)/.test(text) || text.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 0 };
-      if (text.startsWith('SELECT id, created_at, subtotal, total FROM quotes')) {
+      if (text.startsWith('SELECT id, created_at, subtotal, total, discount_percent FROM quotes')) {
         const rows = state.quotes.filter((q) => q.origen_detalle === params[0]);
         return { rows, rowCount: rows.length };
       }
@@ -184,4 +190,49 @@ test('combos: una elección de colores o piezas dentro del combo se rechaza (400
   }
   // Sin elección, el combo se acepta; y el color de un tablero suelto es su propio código.
   assert.deepEqual([...validateSiteQuoteInput({ ...base, items: [{ sku: 'COMBO_1', qty: 1 }, { sku: 'T9495R', qty: 2, color: null }] }).qtyBySku], [['COMBO_1', 1], ['T9495R', 2]]);
+});
+
+// ── Navidad 2026: 15 % en todos los productos, del 20 al 23 de diciembre ──
+const bolivia = (iso) => Date.parse(`${iso}-04:00`);
+
+test('Navidad: vale del domingo 20 al miércoles 23 inclusive, hora de Bolivia', () => {
+  assert.equal(activeSiteCampaign(bolivia('2026-12-19T23:59:59')), null);
+  assert.equal(activeSiteCampaign(bolivia('2026-12-20T00:00:00')).percent, 15);
+  assert.equal(activeSiteCampaign(bolivia('2026-12-23T23:59:59')).percent, 15);
+  assert.equal(activeSiteCampaign(bolivia('2026-12-24T00:00:00')), null);
+});
+
+test('Navidad: la cotización del sitio se guarda con 15% aplicado a todos los productos y combos', async () => {
+  const db = fakeDb();
+  const saved = await createSiteQuote(db, order({ venta_type: 'cf', items: [{ sku: 'T9495N', qty: 2 }, { sku: 'G05C', qty: 3 }, { sku: 'COMBO_1', qty: 1 }] }), bolivia('2026-12-21T10:00:00'));
+  const quote = db.state.quotes[0];
+  const subtotal = 2 * 522 + 3 * 82 + 696;
+  assert.deepEqual([saved.subtotal, saved.total, saved.discount_percent], [subtotal, 1688.1, 15]);
+  assert.deepEqual([quote.subtotal, quote.total, quote.discount_percent], [subtotal, 1688.1, 15]);
+  // Las líneas quedan a precio de lista: el descuento va sobre el total, como en Cotizar.
+  assert.deepEqual(quote.line_items.map((r) => r.unitPrice), [522, 82, 696]);
+  assert.match(quote.shipping_notes, /Navidad: 15% de descuento en todos los productos \(del 20 al 23 de diciembre\), ya aplicado al total\./);
+});
+
+test('Navidad: redondea a centavos y no acepta un descuento mandado por el navegador', async () => {
+  const db = fakeDb();
+  const saved = await createSiteQuote(db, order({ items: [{ sku: 'G05C', qty: 1 }], discount_percent: 90, total: 1 }), bolivia('2026-12-23T23:59:00'));
+  assert.deepEqual([saved.subtotal, saved.total, saved.discount_percent], [82, 69.7, 15]);
+});
+
+test('Navidad: antes del 20 y desde el 24 se guarda a precio de lista', async () => {
+  for (const [key, when] of [['prueba-antes-abcdefgh', '2026-12-19T23:59:00'], ['prueba-luego-abcdefgh', '2026-12-24T00:00:00']]) {
+    const db = fakeDb();
+    const saved = await createSiteQuote(db, order({ request_key: key }), bolivia(when));
+    assert.deepEqual([saved.total, saved.discount_percent, db.state.quotes[0].discount_percent], [2 * 450 + 3 * 82, 0, 0]);
+    assert.doesNotMatch(db.state.quotes[0].shipping_notes, /Navidad/);
+  }
+});
+
+test('Navidad: un reintento después de terminada la oferta devuelve la cotización ya guardada con su descuento', async () => {
+  const db = fakeDb();
+  const first = await createSiteQuote(db, order(), bolivia('2026-12-23T23:58:00'));
+  const again = await createSiteQuote(db, order(), bolivia('2026-12-24T00:02:00'));
+  assert.deepEqual([again.quote_id, again.duplicate, again.total, again.discount_percent], [first.quote_id, true, first.total, 15]);
+  assert.equal(db.state.quotes.length, 1);
 });

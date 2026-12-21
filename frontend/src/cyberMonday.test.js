@@ -90,3 +90,28 @@ describe('Navidad y Año Nuevo', () => {
     expect(getPdfCampaign(Date.parse('2027-01-11T00:00:00-04:00'))).toBe(null);
   });
 });
+
+describe('Navidad: 15% en todos los productos', () => {
+  const nav = (iso) => getCampaign(Date.parse(iso), '');
+  it('vale del domingo 20 al miércoles 23 inclusive, hora de Bolivia', () => {
+    expect(nav('2026-12-19T23:59:59-04:00').live).toBe(false);
+    expect(nav('2026-12-20T00:00:00-04:00').key).toBe('nav');
+    expect(nav('2026-12-23T23:59:59-04:00').key).toBe('nav');
+    expect(nav('2026-12-24T00:00:00-04:00').live).toBe(false);
+  });
+  it('15% parejo, aplicado por el servidor, y reemplaza al regalo', () => {
+    const c = nav('2026-12-21T10:00:00-04:00');
+    expect([c.live, c.selfPercent, c.assistedPercent, c.applied, c.replacesGift]).toEqual([true, 15, 15, true, true]);
+    expect([c.title, c.datesLabel, c.until]).toEqual(['15% off en todos los productos', 'del 20 al 23 de diciembre', 'miércoles 23']);
+  });
+  it('se puede revisar fuera de fecha (?cyber=nav) y apagar (?cyber=off)', () => {
+    expect(getCampaign(Date.parse('2026-11-01T12:00:00-04:00'), 'nav').key).toBe('nav');
+    expect(getCampaign(Date.parse('2026-12-21T10:00:00-04:00'), 'off').live).toBe(false);
+  });
+  it('las mismas fechas que aplica el servidor', async () => {
+    const { NAVIDAD } = await import('./cyberMonday');
+    const { SITE_CAMPAIGNS } = await import('../../backend/lib/siteCampaign.js');
+    const server = SITE_CAMPAIGNS.find((c) => c.key === 'nav');
+    expect([server.startsAt, server.endsAt, server.percent]).toEqual([NAVIDAD.startsAt, NAVIDAD.endsAt, NAVIDAD.percent]);
+  });
+});

@@ -26,16 +26,34 @@ export const BLACK_FRIDAY = {
   percent: 15
 };
 
-// Para revisar la página antes de la fecha: ?cyber=live, ?cyber=before,
-// ?cyber=after o ?cyber=bf (Black Friday) en la dirección.
+// Navidad 2026: 15 % en todos los productos, con o sin asesor, del domingo 20
+// al miércoles 23 de diciembre inclusive (hora de Bolivia). Mientras dura:
+//   · reemplaza en el sitio a la promo de regalo y a la promo escrita de la
+//     semana (no se suman);
+//   · el servidor guarda la cotización del sitio con el 15 % ya aplicado
+//     (backend/lib/siteCampaign.js usa estas mismas fechas);
+//   · el inicio usa la paleta roja y dorada de Navidad (.lp.is-navidad).
+export const NAVIDAD = {
+  startsAt: Date.parse('2026-12-20T04:00:00Z'),
+  endsAt: Date.parse('2026-12-24T04:00:00Z'),
+  percent: 15,
+  title: '15% off en todos los productos',
+  datesLabel: 'del 20 al 23 de diciembre',
+  until: 'miércoles 23'
+};
+
+// Para revisar la página fuera de fecha: ?cyber=live, ?cyber=before,
+// ?cyber=after, ?cyber=bf (Black Friday), ?cyber=nav (Navidad) u ?cyber=off
+// (sin campaña) en la dirección.
 const readOverride = () => {
   if (typeof window === 'undefined') return '';
   const text = `${window.location.search || ''}&${String(window.location.hash || '').split('?')[1] || ''}`;
-  const match = text.match(/(?:^|[?&])cyber=(live|before|after|bf)\b/);
+  const match = text.match(/(?:^|[?&])cyber=(live|before|after|bf|nav|off)\b/);
   return match ? match[1] : '';
 };
 
 export const cyberPhase = (now = Date.now(), override = readOverride()) => {
+  if (override === 'nav' || override === 'off') return 'after';
   if (override) return override;
   if (now < CYBER_MONDAY.startsAt) return 'before';
   if (now < CYBER_MONDAY.endsAt) return 'live';
@@ -48,6 +66,16 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
       key: 'bf', name: 'Black Friday', phase: 'live', live: true, teaser: false,
       selfPercent: BLACK_FRIDAY.percent, assistedPercent: BLACK_FRIDAY.percent,
       datesLabel: 'hasta el domingo 29 de noviembre', endsLabel: 'hasta el domingo 29 de noviembre'
+    };
+  }
+  if (override === 'nav' || (!override && now >= NAVIDAD.startsAt && now < NAVIDAD.endsAt)) {
+    return {
+      key: 'nav', name: 'Navidad', phase: 'live', live: true, teaser: false,
+      selfPercent: NAVIDAD.percent, assistedPercent: NAVIDAD.percent,
+      title: NAVIDAD.title, until: NAVIDAD.until,
+      datesLabel: NAVIDAD.datesLabel, endsLabel: 'hasta el miércoles 23 de diciembre',
+      // El servidor aplica el descuento al guardar; el regalo no se ofrece.
+      applied: true, replacesGift: true
     };
   }
   const phase = cyberPhase(now, override);
