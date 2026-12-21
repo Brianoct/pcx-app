@@ -330,6 +330,21 @@ export const giftProgress = (gift, sfTotal) => {
   return { min, missing, earned: missing === 0 && sfTotal > 0, percent: Math.min(100, Math.round((sfTotal / min) * 100)), options, choice: gift.mode === 'eleccion' && options.length > 1 };
 };
 
+// Calendario del modal de promos: una casilla por semana de la campaña, con
+// su estado respecto a la vigente (`board.index`). La casilla vigente muestra
+// las fechas propias de la promo (`board.dates`) cuando no coinciden con la
+// semana de lunes a domingo: la oferta de Navidad vale del 20 al 23.
+export const promoCalendar = (board, content = null) => (board?.weeks || []).map((week, i) => {
+  const state = i < board.index ? 'past' : i === board.index ? 'now' : 'next';
+  return {
+    tag: week.tag,
+    state,
+    dates: (state === 'now' && board.dates) || week.dates,
+    reveal: week.reveal,
+    written: String(content?.holidays?.weeks?.[i]?.title || '').trim()
+  };
+});
+
 // ── Activación ─────────────────────────────────────────────────────────────
 // La compra nueva es la que ven todos. ?compra=actual vuelve a la anterior y
 // ?compra=nueva regresa a esta; la elección dura mientras la pestaña siga

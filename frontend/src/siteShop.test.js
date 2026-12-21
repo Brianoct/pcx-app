@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMessage, cartLine, cartLines, cartTotals, colorOf, deliveryMode, deliveryNote, deliveryReady, deliveryText,
-  displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, placeName,
+  displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, placeName, promoCalendar,
   LINES, guideRowFits, inLine, lineLabel, lineSizeKeys, withoutLine,
   NOTE_MAX, clientNote, quotePayload, quoteSignature, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
@@ -273,5 +273,54 @@ describe('Navidad: 15% en todos los productos', () => {
     const store = { data: {}, getItem(k) { return this.data[k] || null; }, setItem(k, v) { this.data[k] = v; } };
     saveCart(store, { ...emptyCart(), qty: { T9495N: 1 }, saved: { id: 9, sig: 'x', total: 382.5, percent: 15 } });
     expect(loadCart(store).saved).toEqual({ id: 9, sig: 'x', total: 382.5, percent: 15 });
+  });
+});
+
+describe('calendario del modal de promos', () => {
+  // La misma cartelera que arma el inicio (LandingPage) para una fecha.
+  const boardAt = async (iso) => {
+    const { getCampaign } = await import('./cyberMonday');
+    const { getHolidays } = await import('./holidays');
+    const now = Date.parse(iso);
+    const campaign = getCampaign(now, '');
+    const holiday = getHolidays(now, { override: '' });
+    const offer = campaign.live && campaign.title ? campaign : null;
+    if (!offer) return { title: 'Promo escrita', detail: '', weeks: holiday.weeks, index: holiday.index };
+    const slot = holiday.weeks.findIndex((week) => week.tag === offer.weekTag);
+    return { title: offer.title, detail: '', weeks: holiday.weeks, index: slot >= 0 ? slot : holiday.index, dates: offer.calendarDates, offer: true };
+  };
+  const content = { holidays: { weeks: [{ title: 'Regalo de la semana 1' }, { title: 'Promo de Navidad escrita' }] } };
+  const cal = async (iso) => promoCalendar(await boardAt(iso), content).map((w) => [w.tag, w.state, w.dates]);
+  const offerCal = [
+    ['Semana 1', 'past', '14 al 20 de diciembre'],
+    ['Navidad', 'now', '20 al 23 de diciembre'],
+    ['Año Nuevo', 'next', '28 de diciembre al 3 de enero'],
+    ['Reyes', 'next', '4 al 10 de enero']
+  ];
+
+  it('antes del 20, la semana 1 es la vigente y Navidad aún no se anuncia', async () => {
+    expect((await cal('2026-12-19T23:59:59-04:00')).slice(0, 2)).toEqual([
+      ['Semana 1', 'now', '14 al 20 de diciembre'], ['Navidad', 'next', '21 al 27 de diciembre']
+    ]);
+  });
+  it('del 20 al 23 inclusive, el 15% es la promo de Navidad, con sus fechas y una sola vez', async () => {
+    for (const iso of ['2026-12-20T00:00:00-04:00', '2026-12-20T23:59:59-04:00', '2026-12-21T00:00:00-04:00', '2026-12-23T23:59:59-04:00']) {
+      const rows = await cal(iso);
+      expect(rows).toEqual(offerCal);
+      expect(rows.filter((row) => row[1] === 'now')).toHaveLength(1);
+    }
+  });
+  it('desde el 24 vuelve la semana del calendario; Año Nuevo y Reyes no cambian', async () => {
+    expect(await cal('2026-12-24T00:00:00-04:00')).toEqual([
+      ['Semana 1', 'past', '14 al 20 de diciembre'],
+      ['Navidad', 'now', '21 al 27 de diciembre'],
+      ['Año Nuevo', 'next', '28 de diciembre al 3 de enero'],
+      ['Reyes', 'next', '4 al 10 de enero']
+    ]);
+  });
+  it('conserva lo que se escribió para las semanas pasadas', async () => {
+    const rows = promoCalendar(await boardAt('2026-12-21T10:00:00-04:00'), content);
+    expect(rows[0].written).toBe('Regalo de la semana 1');
+    expect(promoCalendar({ title: 'x' })).toEqual([]);
   });
 });

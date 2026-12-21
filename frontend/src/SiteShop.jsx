@@ -12,7 +12,7 @@ import { track } from './siteTrack';
 import {
   CITIES, LINES, OTHER_CITY, STORE_CITIES, buildMessage, cartLine, cartLines, cartTotals, colorOf, comboContents,
   deliveryMode, deliveryNote, deliveryReady, displayName, emptyCart, featuredBoard, featuredExtra, formatBs,
-  giftProgress, groupBoards, helpMessage, inLine, isAccessory, isBoard, lineDef, lineLabel, lineSizeKeys, loadCart, matchesSearch, parseSize,
+  giftProgress, groupBoards, helpMessage, inLine, isAccessory, isBoard, lineDef, lineLabel, lineSizeKeys, loadCart, matchesSearch, parseSize, promoCalendar,
   clientNote, quotePayload, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
 
@@ -177,22 +177,18 @@ function PromoSheet({ board, gift, content, onClose }) {
     <Sheet label="Promos" onClose={onClose} className="shop-promo-sheet lp-fx">
       {board.weeks ? (
         <ol className="shop-cal">
-          {board.weeks.map((week, i) => {
-            const state = i < board.index ? 'past' : i === board.index ? 'now' : 'next';
-            const written = String(content?.holidays?.weeks?.[i]?.title || '').trim();
-            return (
-              <li key={week.tag} className={`shop-cal-week is-${state}`}>
-                <span className="shop-cal-head">
-                  <b>{state === 'now' ? `Ahora · ${week.tag}` : week.tag}</b>
-                  <span>{week.dates}</span>
-                </span>
-                {state === 'now' && <strong>{board.title}</strong>}
-                {state === 'now' && board.detail && <span>{board.detail}</span>}
-                {state === 'past' && <span>{written || 'Promo de la semana'} · Terminó</span>}
-                {state === 'next' && <span className="shop-cal-reveal">Se anuncia el {week.reveal}</span>}
-              </li>
-            );
-          })}
+          {promoCalendar(board, content).map((week) => (
+            <li key={week.tag} className={`shop-cal-week is-${week.state}`}>
+              <span className="shop-cal-head">
+                <b>{week.state === 'now' ? `Ahora · ${week.tag}` : week.tag}</b>
+                <span>{week.dates}</span>
+              </span>
+              {week.state === 'now' && <strong>{board.title}</strong>}
+              {week.state === 'now' && board.detail && <span>{board.detail}</span>}
+              {week.state === 'past' && <span>{week.written || 'Promo de la semana'} · Terminó</span>}
+              {week.state === 'next' && <span className="shop-cal-reveal">Se anuncia el {week.reveal}</span>}
+            </li>
+          ))}
         </ol>
       ) : (
         <div className="shop-cal-week is-now"><strong>{board.title}</strong>{board.detail && <span>{board.detail}</span>}</div>

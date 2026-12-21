@@ -445,7 +445,10 @@ export function LandingContent({ content, preview = false }) {
     if (!promoTitle) return null;
     if (offer) {
       const first = offer.datesLabel.charAt(0).toUpperCase() + offer.datesLabel.slice(1);
-      return { title: offer.title, detail: `${first}. Con o sin asesor, sin compra mínima.`, until: offer.until, weeks: holiday?.weeks || null, index: holiday?.index ?? 0, offer: true };
+      // La oferta ocupa su propia casilla del calendario (Navidad), con sus
+      // fechas, aunque la semana de lunes a domingo sea otra.
+      const slot = holiday ? holiday.weeks.findIndex((week) => week.tag === offer.weekTag) : -1;
+      return { title: offer.title, detail: `${first}. Con o sin asesor, sin compra mínima.`, until: offer.until, weeks: holiday?.weeks || null, index: slot >= 0 ? slot : holiday?.index ?? 0, dates: offer.calendarDates || '', offer: true };
     }
     const written = holiday ? holidayPromo(content, holiday.index) : { title: '', detail: '' };
     const detail = written.title ? written.detail
