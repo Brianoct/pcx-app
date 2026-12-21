@@ -4,6 +4,7 @@
 // (ver holidays.js).
 import { imageSrc } from './siteMedia';
 import { giftPromoTitle, holidayPromo } from './holidays';
+import { promoCalendar } from './siteShop';
 
 const FLAKES = [
   [4, 5, 0.5, 11, 0], [11, 3, 0.35, 15, 3], [19, 6, 0.45, 9, 6], [27, 4, 0.3, 13, 1],
@@ -129,7 +130,9 @@ export function GiftPromo({ gift }) {
 
 // `offer`: oferta de campaña ({ title, detail, until }) que reemplaza a la
 // promo de la semana mientras dura.
-export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null, offer = null }) {
+// `calendar`: casillas del calendario (boardCalendar en siteShop.js): la oferta
+// ocupa la suya con sus fechas y, cuando termina, figura como terminada.
+export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null, offer = null, calendar = null }) {
   const { index, week, weeks, christmas } = holiday;
   const written = holidayPromo(content, index);
   // Sin texto escrito para la semana, la portada anuncia la promo de regalo.
@@ -137,6 +140,16 @@ export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null
     ? written
     : { title: giftPromoTitle(gift), detail: gift.mode === 'eleccion' && gift.gifts.length > 1 ? `Elige 1 de ${gift.gifts.length} regalos. Hasta agotar.` : 'Hasta agotar.' };
   const next = offer ? null : weeks[index + 1] || null;
+  const slots = calendar || { weeks, index, dates: '', ended: null };
+  // La oferta de esta semana ya terminó (Navidad, desde el 24).
+  const ended = !offer && slots.ended && slots.ended.index === index ? slots.ended : null;
+  // Terminó y no hay otra promo: el cartel dice qué fue, no anuncia otra.
+  const over = Boolean(ended) && !promo.title;
+  const label = offer ? `${weeks[slots.index].tag} · ${slots.dates || week.dates}`
+    : over ? `${week.tag} · ${ended.dates}`
+      : ended ? `Ahora · hasta el ${week.until}`
+        : `Semana ${index + 1} de ${weeks.length} · ${week.dates}`;
+  const rows = promoCalendar({ ...slots, title: promo.title, until: week.until }, content);
   const deadline = String(content?.holidays?.christmas_deadline || '').trim();
   return (
     <section className="lp-fx" id="comprar">
@@ -153,16 +166,18 @@ export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null
 
         <div className="lp-fx-promo" id="promo">
           <div className="lp-fx-promo-text">
-            <p className="lp-fx-promo-week">Semana {index + 1} de {weeks.length} · {week.dates}</p>
-            <h2 className="lp-fx-promo-title">{promo.title || 'Promo de la semana'}</h2>
-            {(promo.detail || !promo.title) && (
-              <p className="lp-fx-promo-detail">{promo.detail || 'Pregúntala por WhatsApp o al enviar tu pedido.'}</p>
-            )}
+            <p className="lp-fx-promo-week">{label}</p>
+            <h2 className="lp-fx-promo-title">{over ? ended.title : promo.title || 'Promo de la semana'}</h2>
+            {over
+              ? <p className="lp-fx-promo-detail">Terminó.</p>
+              : (promo.detail || !promo.title) && (
+                <p className="lp-fx-promo-detail">{promo.detail || 'Pregúntala por WhatsApp o al enviar tu pedido.'}</p>
+              )}
             <div className="lp-fx-progress" role="img" aria-label={`Semana ${index + 1} de ${weeks.length}`}>
               {weeks.map((w, i) => <span key={w.tag} className={i <= index ? 'is-done' : ''} />)}
             </div>
             <p className="lp-fx-promo-until">
-              Vale hasta el {offer?.until || week.until}.{next ? ` El ${next.reveal} llega la promo de ${next.tag}.` : ''}
+              {over ? '' : `Vale hasta el ${offer?.until || week.until}.`}{next ? ` El ${next.reveal} llega la promo de ${next.tag}.` : ''}
             </p>
           </div>
           <div className="lp-fx-promo-actions">
@@ -187,20 +202,17 @@ export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null
           <p>Una por semana, de lunes a domingo.</p>
         </div>
         <ol className="lp-fx-weeks">
-          {weeks.map((w, i) => {
-            const state = i < index ? 'past' : i === index ? 'now' : 'next';
-            const title = i === index ? promo.title : holidayPromo(content, i).title;
-            return (
-              <li key={w.tag} className={`lp-fx-week is-${state}`}>
-                <span className="lp-fx-week-tag">{state === 'now' ? 'Esta semana' : w.tag}</span>
-                <span className="lp-fx-week-dates">{w.dates}</span>
-                <strong>
-                  {state === 'next' ? `Se revela el ${w.reveal}` : (title || 'Promo de la semana')}
-                  {state === 'past' && <em> · Terminó</em>}
-                </strong>
-              </li>
-            );
-          })}
+          {rows.map((row) => (
+            <li key={row.key} className={`lp-fx-week is-${row.state}`}>
+              <span className="lp-fx-week-tag">{row.state !== 'now' ? row.tag : !row.tag ? 'Ahora' : slots.dates ? `Ahora · ${row.tag}` : 'Esta semana'}</span>
+              <span className="lp-fx-week-dates">{row.dates}</span>
+              <strong>
+                {row.state === 'next' && `Se revela el ${row.reveal}`}
+                {row.state === 'now' && (promo.title || 'Promo de la semana')}
+                {row.state === 'past' && <>{row.written || 'Promo de la semana'}<em> · Terminó</em></>}
+              </strong>
+            </li>
+          ))}
         </ol>
 
         <dl className="lp-fx-notes">

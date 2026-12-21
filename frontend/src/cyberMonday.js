@@ -90,6 +90,15 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
   return { ...CYBER_MONDAY, key: 'cm', name: 'Cyber Monday', endsLabel: 'hasta el jueves 3 de diciembre', phase, live: phase === 'live', teaser };
 };
 
+// Oferta de campaña que ya terminó y dejó su casilla en el calendario de
+// promos: desde el jueves 24 la casilla «Navidad» sigue diciendo qué fue (15 %
+// del 20 al 23) y que terminó, en vez de volver a la semana del 21 al 27 como
+// si hubiera otra promo de Navidad vigente. Solo es lo que se muestra.
+export const getEndedOffer = (now = Date.now(), override = readOverride()) => {
+  if (override || now < NAVIDAD.endsAt) return null;
+  return { weekTag: NAVIDAD.weekTag, dates: NAVIDAD.calendarDates, title: NAVIDAD.title };
+};
+
 // Tema de los PDF de cotización: Black Friday hasta el domingo 29 a medianoche
 // y Cyber Monday desde ahí hasta que termina la oferta. Del 14 de diciembre al
 // 10 de enero, Navidad y Año Nuevo. Fuera de fechas, nada.

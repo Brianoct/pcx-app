@@ -12,7 +12,7 @@ import { track } from './siteTrack';
 import {
   CITIES, LINES, OTHER_CITY, STORE_CITIES, buildMessage, cartLine, cartLines, cartTotals, colorOf, comboContents,
   deliveryMode, deliveryNote, deliveryReady, displayName, emptyCart, featuredBoard, featuredExtra, formatBs,
-  giftProgress, groupBoards, helpMessage, inLine, isAccessory, isBoard, lineDef, lineLabel, lineSizeKeys, loadCart, matchesSearch, parseSize, promoCalendar,
+  giftProgress, groupBoards, helpMessage, inLine, isAccessory, isBoard, lineDef, lineLabel, lineSizeKeys, loadCart, matchesSearch, parseSize, promoCalendar, weekState,
   clientNote, quotePayload, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
 
@@ -93,7 +93,7 @@ function WeekDots({ board }) {
   if (!board.weeks) return null;
   return (
     <span className="shop-bb-dots" aria-hidden="true">
-      {board.weeks.map((week, i) => <i key={week.tag} className={i === board.index ? 'is-now' : i < board.index ? 'is-past' : ''} />)}
+      {board.weeks.map((week, i) => <i key={week.tag} className={{ now: 'is-now', past: 'is-past', next: '' }[weekState(board, i)]} />)}
     </span>
   );
 }
@@ -104,6 +104,20 @@ function BillboardStrip({ board, onOpen }) {
       <span className="shop-bb-text">
         <span className="shop-bb-eyebrow">Promo de la semana{board.until ? ` · hasta el ${board.until}` : ''}</span>
         <strong>{board.title}</strong>
+      </span>
+      <span className="shop-bb-side"><WeekDots board={board} /><span className="shop-bb-more">Ver promos</span></span>
+    </button>
+  );
+}
+
+// Sin promo vigente en la semana cuya oferta ya terminó: la franja no anuncia
+// nada; lleva al calendario, donde la oferta figura terminada.
+function CalendarStrip({ board, onOpen }) {
+  return (
+    <button type="button" className="shop-bb shop-bb-strip" onClick={onOpen}>
+      <span className="shop-bb-text">
+        <span className="shop-bb-eyebrow">Promos de Navidad y Año Nuevo</span>
+        <strong>{board.teaser || 'Calendario de promos'}</strong>
       </span>
       <span className="shop-bb-side"><WeekDots board={board} /><span className="shop-bb-more">Ver promos</span></span>
     </button>
@@ -139,7 +153,7 @@ function BillboardCard({ board, onOpen }) {
       {board.detail && <span className="shop-bb-detail">{board.detail}</span>}
       {board.weeks && (
         <span className="shop-bb-weeks" aria-hidden="true">
-          {board.weeks.map((week, i) => <i key={week.tag} className={i === board.index ? 'is-now' : ''}>{week.tag}</i>)}
+          {board.weeks.map((week, i) => <i key={week.tag} className={weekState(board, i) === 'now' ? 'is-now' : ''}>{week.tag}</i>)}
         </span>
       )}
       <span className="shop-bb-more">{next ? `La promo de ${next.tag} se anuncia el ${next.reveal}` : 'Ver cómo funciona'}</span>
@@ -172,15 +186,15 @@ function BillboardLine({ board, gift, sfTotal, extra = 0, onOpen, big = false })
   );
 }
 
-function PromoSheet({ board, gift, content, onClose }) {
+export function PromoSheet({ board, gift, content, onClose }) {
   return (
     <Sheet label="Promos" onClose={onClose} className="shop-promo-sheet lp-fx">
       {board.weeks ? (
         <ol className="shop-cal">
           {promoCalendar(board, content).map((week) => (
-            <li key={week.tag} className={`shop-cal-week is-${week.state}`}>
+            <li key={week.key} className={`shop-cal-week is-${week.state}`}>
               <span className="shop-cal-head">
-                <b>{week.state === 'now' ? `Ahora · ${week.tag}` : week.tag}</b>
+                <b>{week.state === 'now' ? (week.tag ? `Ahora · ${week.tag}` : 'Ahora') : week.tag}</b>
                 <span>{week.dates}</span>
               </span>
               {week.state === 'now' && <strong>{board.title}</strong>}
@@ -190,9 +204,9 @@ function PromoSheet({ board, gift, content, onClose }) {
             </li>
           ))}
         </ol>
-      ) : (
+      ) : board.title ? (
         <div className="shop-cal-week is-now"><strong>{board.title}</strong>{board.detail && <span>{board.detail}</span>}</div>
-      )}
+      ) : null}
       <GiftPromo gift={gift} />
       <button type="button" className="shop-btn is-gold" onClick={onClose}>Seguir con mi compra</button>
     </Sheet>
@@ -565,7 +579,7 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
 }
 
 // ── Página ─────────────────────────────────────────────────────────────────
-// `board`: { title, detail, until, weeks, index } de la promo vigente o null.
+// `board`: cartelera del inicio (promoBoard en siteShop.js) o null.
 export default function SiteShop({ content, section, preview = false, campaign = null, board = null, gift = null, openQuoteTick = 0, onCartChange = null, onLineChange = null }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
@@ -676,6 +690,9 @@ export default function SiteShop({ content, section, preview = false, campaign =
   };
 
   const number = String(content?.whatsapp?.number || '').replace(/\D/g, '');
+  // Cartelera con una promo vigente: la que solo abre el calendario (`idle`)
+  // no se repite entre productos, ni en la ficha, ni en la cotización.
+  const liveBoard = board && !board.idle ? board : null;
   const percent = campaign?.live ? Number(campaign.selfPercent || 0) : 0;
   // Campaña cuyo descuento aplica el servidor al guardar (Navidad).
   const promoApplied = percent > 0 && Boolean(campaign?.applied);
@@ -759,9 +776,11 @@ export default function SiteShop({ content, section, preview = false, campaign =
   return (
     <PromoPercent.Provider value={promoApplied ? percent : 0}>
       <section className="shop-home" id="comprar">
-        {board && (board.offer && percent > 0
-          ? <OfferBanner board={board} percent={percent} onOpen={() => setPromoOpen(true)} />
-          : <BillboardStrip board={board} onOpen={() => setPromoOpen(true)} />)}
+        {board && (board.idle
+          ? <CalendarStrip board={board} onOpen={() => setPromoOpen(true)} />
+          : board.offer && percent > 0
+            ? <OfferBanner board={board} percent={percent} onOpen={() => setPromoOpen(true)} />
+            : <BillboardStrip board={board} onOpen={() => setPromoOpen(true)} />)}
         <div className="shop-home-inner">
           <div className="shop-home-copy">
             <p className="shop-eyebrow">Hecho en Bolivia</p>
@@ -849,7 +868,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
               {tab === 'tablero' && (
                 <>
                   <p className="shop-hint"><strong>Compara las medidas en cm.</strong> Precios por tablero. Accesorios aparte.</p>
-                  {board && <BillboardCard board={board} onOpen={() => setPromoOpen(true)} />}
+                  {liveBoard && <BillboardCard board={liveBoard} onOpen={() => setPromoOpen(true)} />}
                   {boardGroups.length === 0
                     ? <p className="shop-empty">Por ahora no hay tableros{shownDef ? ` de ${shownDef.short}` : ''}.</p>
                     : <ul className="shop-pgrid">{boardGroups.map((group) => <ProductCard key={group.key} variants={group.variants} {...cardProps} />)}</ul>}
@@ -865,7 +884,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
 
               {tab === 'accesorio' && (
                 <>
-                  {board && <BillboardLine board={board} gift={gift} sfTotal={totals.sf} onOpen={() => setPromoOpen(true)} />}
+                  {liveBoard && <BillboardLine board={liveBoard} gift={gift} sfTotal={totals.sf} onOpen={() => setPromoOpen(true)} />}
                   {accessories.length === 0
                     ? <p className="shop-empty">Por ahora no hay accesorios{shownDef ? ` de ${shownDef.short}` : ''}.</p>
                     : <ul className="shop-pgrid">{accessories.map((item) => <ProductCard key={item.sku} variants={[item]} {...cardProps} />)}</ul>}
@@ -882,11 +901,11 @@ export default function SiteShop({ content, section, preview = false, campaign =
       {sent && <p className="shop-sent" role="status">Se abrió WhatsApp con el aviso listo para que lo envíes. Tu cotización sigue guardada.</p>}
 
       {sheetItem && !quoteOpen && !promoOpen && (
-        <ProductSheet item={sheetItem} items={all} cart={cart} board={board} gift={gift} sfTotal={totals.sf} onSet={setQty} onQuote={quoteFromSheet} onOpenPromo={() => setPromoOpen(true)} onClose={() => openSheet('')} helpUrl={helpUrl} preview={preview} />
+        <ProductSheet item={sheetItem} items={all} cart={cart} board={liveBoard} gift={gift} sfTotal={totals.sf} onSet={setQty} onQuote={quoteFromSheet} onOpenPromo={() => setPromoOpen(true)} onClose={() => openSheet('')} helpUrl={helpUrl} preview={preview} />
       )}
       {quoteOpen && !promoOpen && (
         <QuoteSheet
-          lines={lines} totals={totals} cart={cart} setCart={setCart} board={board} gift={gift} giftSku={giftSku} setGiftSku={setGiftSku}
+          lines={lines} totals={totals} cart={cart} setCart={setCart} board={liveBoard} gift={gift} giftSku={giftSku} setGiftSku={setGiftSku}
           message={message} waUrl={waUrl} number={number} percent={percent} promoApplied={promoApplied} promoName={campaign?.name || ''} onSet={setQty} onOpenPromo={() => setPromoOpen(true)}
           onSent={() => { setSent(true); track('send', { units: totals.units, total: cart.invoice === 'cf' ? totals.cf : totals.sf, line: orderLine }); }}
           onClose={() => setQuoteOpen(false)} preview={preview}

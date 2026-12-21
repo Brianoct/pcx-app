@@ -330,20 +330,75 @@ export const giftProgress = (gift, sfTotal) => {
   return { min, missing, earned: missing === 0 && sfTotal > 0, percent: Math.min(100, Math.round((sfTotal / min) * 100)), options, choice: gift.mode === 'eleccion' && options.length > 1 };
 };
 
-// Calendario del modal de promos: una casilla por semana de la campaña, con
-// su estado respecto a la vigente (`board.index`). La casilla vigente muestra
-// las fechas propias de la promo (`board.dates`) cuando no coinciden con la
-// semana de lunes a domingo: la oferta de Navidad vale del 20 al 23.
-export const promoCalendar = (board, content = null) => (board?.weeks || []).map((week, i) => {
-  const state = i < board.index ? 'past' : i === board.index ? 'now' : 'next';
+// Calendario de promos: una casilla por semana de la campaña.
+// · `board.index`: la semana vigente. Su casilla muestra las fechas propias de
+//   la promo (`board.dates`) cuando no coinciden con la semana de lunes a
+//   domingo: la oferta de Navidad vale del 20 al 23.
+// · `board.ended` ({ index, dates, title }): oferta de campaña que ocupó una
+//   casilla y ya terminó. Esa casilla queda como terminada, con las fechas y el
+//   título de la oferta, aunque su semana siga corriendo.
+export const weekState = (board, i) => {
+  if (board?.ended && board.ended.index === i) return 'past';
+  return i < board.index ? 'past' : i === board.index ? 'now' : 'next';
+};
+
+// Parte de calendario de la cartelera, según la semana de fiestas, la oferta
+// de campaña vigente (ocupa su casilla, con sus fechas) o la que ya terminó.
+export const boardCalendar = (holiday, { offer = null, endedOffer = null } = {}) => {
+  const weeks = holiday?.weeks || null;
+  const slot = (tag) => (weeks && tag ? weeks.findIndex((week) => week.tag === tag) : -1);
+  const live = offer ? slot(offer.weekTag) : -1;
+  const done = !offer && endedOffer ? slot(endedOffer.weekTag) : -1;
   return {
-    tag: week.tag,
-    state,
-    dates: (state === 'now' && board.dates) || week.dates,
-    reveal: week.reveal,
-    written: String(content?.holidays?.weeks?.[i]?.title || '').trim()
+    weeks,
+    index: live >= 0 ? live : holiday?.index ?? 0,
+    dates: offer?.calendarDates || '',
+    ended: done >= 0 ? { index: done, dates: endedOffer.dates, title: endedOffer.title } : null
   };
-});
+};
+
+// Cartelera del inicio, o null si no hay nada que anunciar.
+// · Oferta de campaña vigente: ocupa su casilla con su título y fechas.
+// · Promo vigente (`title`: texto de Marketing o regalo): la de la semana.
+// · Sin promo, en la semana cuya oferta ya terminó (`idle`): no anuncia nada
+//   nuevo; solo da paso al calendario, donde la oferta figura terminada, y
+//   avisa cuándo se anuncia la siguiente.
+export const promoBoard = ({ holiday = null, offer = null, endedOffer = null, title = '', detail = '' } = {}) => {
+  const calendar = boardCalendar(holiday, { offer, endedOffer });
+  if (offer) {
+    const first = offer.datesLabel.charAt(0).toUpperCase() + offer.datesLabel.slice(1);
+    return { title: offer.title, detail: `${first}. Con o sin asesor, sin compra mínima.`, until: offer.until, ...calendar, offer: true };
+  }
+  if (title) return { title, detail, until: holiday?.week.until || '', ...calendar };
+  if (holiday && calendar.ended && calendar.ended.index === holiday.index) {
+    const next = holiday.weeks[holiday.index + 1] || null;
+    return { title: '', detail: '', until: '', ...calendar, idle: true, teaser: next ? `La promo de ${next.tag} se anuncia el ${next.reveal}` : '' };
+  }
+  return null;
+};
+
+// Casillas del modal. Si la oferta terminó a mitad de su semana y hay otra
+// promo vigente (regalo o texto de Marketing), esa va en una casilla «Ahora»
+// propia, sin el nombre ni las fechas de la oferta terminada.
+export const promoCalendar = (board, content = null) => {
+  const rows = [];
+  (board?.weeks || []).forEach((week, i) => {
+    const state = weekState(board, i);
+    const ended = board.ended && board.ended.index === i ? board.ended : null;
+    rows.push({
+      key: week.tag,
+      tag: week.tag,
+      state,
+      dates: ended ? ended.dates : (state === 'now' && board.dates) || week.dates,
+      reveal: week.reveal,
+      written: ended ? ended.title : String(content?.holidays?.weeks?.[i]?.title || '').trim()
+    });
+    if (ended && i === board.index && board.title) {
+      rows.push({ key: 'ahora', tag: '', state: 'now', dates: board.until ? `Hasta el ${board.until}` : '', reveal: '', written: '' });
+    }
+  });
+  return rows;
+};
 
 // ── Activación ─────────────────────────────────────────────────────────────
 // La compra nueva es la que ven todos. ?compra=actual vuelve a la anterior y
