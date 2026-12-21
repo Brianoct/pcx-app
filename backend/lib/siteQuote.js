@@ -7,7 +7,7 @@
 // (lib/siteCampaign.js), decidido aquí por la fecha del servidor.
 const { parseAndNormalizeQuoteRows } = require('./quotes');
 const { createHttpError } = require('./util');
-const { activeSiteCampaign, discountedTotal } = require('./siteCampaign');
+const { campaignPricing } = require('./siteCampaign');
 
 const SITE_CITIES = ['La Paz', 'El Alto', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potosí', 'Sucre', 'Tarija', 'Trinidad', 'Cobija', 'Otra ciudad'];
 const SITE_STORE_CITIES = ['Cochabamba', 'Santa Cruz'];
@@ -156,9 +156,7 @@ const createSiteQuote = async (client, body, now = Date.now()) => {
     const lineItems = buildSiteQuoteRows(input, products.rows, combos.rows);
     const subtotal = lineItems.reduce((sum, row) => sum + Number(row.lineTotal || 0), 0);
     // Campaña vigente: el descuento queda aplicado en la cotización guardada.
-    const campaign = activeSiteCampaign(now);
-    const discountPercent = campaign ? campaign.percent : 0;
-    const total = campaign ? discountedTotal(subtotal, discountPercent) : subtotal;
+    const { campaign, discountPercent, total } = campaignPricing(subtotal, now);
     const ships = input.mode === 'entrega';
     const notes = [
       'Cotización hecha por el cliente en el sitio web. Sin vendedor asignado.',

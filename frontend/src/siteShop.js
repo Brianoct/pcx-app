@@ -121,7 +121,7 @@ export const comboContents = (combo, items) => (combo?.items || []).map((part) =
 });
 
 // ── Pedido guardado en el navegador ────────────────────────────────────────
-// Sobrevive a recargar la página o ir a Catálogos y volver. Vence a los 7 días.
+// Sobrevive a recargar la página o ir a otra página y volver. Vence a los 7 días.
 export const CART_KEY = 'pcx_pedido';
 const CART_DAYS = 7;
 export const emptyCart = () => ({ qty: {}, invoice: '', city: '', place: '', delivery: '', name: '', phone: '', request: null, saved: null });

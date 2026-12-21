@@ -23,4 +23,19 @@ const activeSiteCampaign = (now = Date.now()) => SITE_CAMPAIGNS.find((c) => now 
 // Total con el descuento, redondeado a centavos.
 const discountedTotal = (subtotal, percent) => Math.round(Number(subtotal || 0) * (100 - percent)) / 100;
 
-module.exports = { SITE_CAMPAIGNS, activeSiteCampaign, discountedTotal };
+// Precio de un pedido que el servidor guarda con la campaña vigente (sitio
+// público y enlace de compra del vendedor): mismo cálculo en los dos.
+const campaignPricing = (subtotal, now = Date.now()) => {
+  const campaign = activeSiteCampaign(now);
+  const discountPercent = campaign ? campaign.percent : 0;
+  const total = campaign ? discountedTotal(subtotal, discountPercent) : Number(subtotal || 0);
+  return { campaign, discountPercent, total };
+};
+
+// Lo que una página pública necesita para mostrar la campaña vigente, o null.
+const publicCampaign = (now = Date.now()) => {
+  const campaign = activeSiteCampaign(now);
+  return campaign ? { key: campaign.key, name: campaign.name, percent: campaign.percent, dates_label: campaign.datesLabel } : null;
+};
+
+module.exports = { SITE_CAMPAIGNS, activeSiteCampaign, campaignPricing, discountedTotal, publicCampaign };

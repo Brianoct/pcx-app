@@ -517,7 +517,6 @@ export function LandingContent({ content, preview = false }) {
       <footer className="lp-footer">
         <span>{content.footer?.text || 'PCX · Hecho en Bolivia'}</span>
         <nav className="lp-footer-links">
-          <Link to="/catalogos">Catálogos</Link>
           <Link to="/contacto">Contacto</Link>
           <Link to="/carreras">Trabaja con nosotros</Link>
           <Link to="/login" className="lp-footer-login">Ingresar</Link>
