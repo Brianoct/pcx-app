@@ -32,14 +32,19 @@ export const BLACK_FRIDAY = {
 //     semana (no se suman);
 //   · el servidor guarda la cotización del sitio con el 15 % ya aplicado
 //     (backend/lib/siteCampaign.js usa estas mismas fechas);
-//   · el inicio usa la paleta roja y dorada de Navidad (.lp.is-navidad).
+//   · el inicio usa la paleta roja y dorada de Navidad (.lp.is-navidad);
+//   · en el calendario de promos ocupa la casilla «Navidad» (`weekTag`) con
+//     sus fechas reales (`calendarDates`), no las de la semana de lunes a
+//     domingo: es la promo de Navidad, también el domingo 20.
 export const NAVIDAD = {
   startsAt: Date.parse('2026-12-20T04:00:00Z'),
   endsAt: Date.parse('2026-12-24T04:00:00Z'),
   percent: 15,
   title: '15% off en todos los productos',
   datesLabel: 'del 20 al 23 de diciembre',
-  until: 'miércoles 23'
+  until: 'miércoles 23',
+  weekTag: 'Navidad',
+  calendarDates: '20 al 23 de diciembre'
 };
 
 // Para revisar la página fuera de fecha: ?cyber=live, ?cyber=before,
@@ -73,6 +78,7 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
       key: 'nav', name: 'Navidad', phase: 'live', live: true, teaser: false,
       selfPercent: NAVIDAD.percent, assistedPercent: NAVIDAD.percent,
       title: NAVIDAD.title, until: NAVIDAD.until,
+      weekTag: NAVIDAD.weekTag, calendarDates: NAVIDAD.calendarDates,
       datesLabel: NAVIDAD.datesLabel, endsLabel: 'hasta el miércoles 23 de diciembre',
       // El servidor aplica el descuento al guardar; el regalo no se ofrece.
       applied: true, replacesGift: true
@@ -82,6 +88,15 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
   // Antes del domingo no se anuncia nada (salvo al revisar con ?cyber=before).
   const teaser = phase === 'before' && (override === 'before' || now >= CYBER_MONDAY.teaserAt);
   return { ...CYBER_MONDAY, key: 'cm', name: 'Cyber Monday', endsLabel: 'hasta el jueves 3 de diciembre', phase, live: phase === 'live', teaser };
+};
+
+// Oferta de campaña que ya terminó y dejó su casilla en el calendario de
+// promos: desde el jueves 24 la casilla «Navidad» sigue diciendo qué fue (15 %
+// del 20 al 23) y que terminó, en vez de volver a la semana del 21 al 27 como
+// si hubiera otra promo de Navidad vigente. Solo es lo que se muestra.
+export const getEndedOffer = (now = Date.now(), override = readOverride()) => {
+  if (override || now < NAVIDAD.endsAt) return null;
+  return { weekTag: NAVIDAD.weekTag, dates: NAVIDAD.calendarDates, title: NAVIDAD.title };
 };
 
 // Tema de los PDF de cotización: Black Friday hasta el domingo 29 a medianoche
