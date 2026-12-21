@@ -1,5 +1,5 @@
-// Encabezado compartido de las páginas públicas (inicio, catálogos, contacto,
-// carreras): siempre hay camino a Catálogos y Contacto. El acceso del equipo
+// Encabezado compartido de las páginas públicas (inicio, contacto, carreras):
+// siempre hay camino a Contacto. El acceso del equipo
 // («Ingresar») queda discreto al final, salvo en el inicio, donde vive en el
 // pie de página.
 import { useState } from 'react';
@@ -32,7 +32,7 @@ export default function PublicNav({ whatsappUrl = null, links = null, showLogin 
           ? links.map((link) => (link.to
             ? item(link.to, link.label)
             : <button key={link.target} type="button" className="landing-login" onClick={() => scrollTo(link.target)}>{link.label}</button>))
-          : [item('/catalogos', 'Catálogos'), item('/contacto', 'Contacto')]}
+          : [item('/contacto', 'Contacto')]}
         {whatsappUrl && (
           <a className={`landing-login public-nav-wa ${dark ? 'is-pill' : ''}`} href={whatsappUrl} target="_blank" rel="noopener noreferrer" onClick={onCtaClick}>
             {ctaLabel}

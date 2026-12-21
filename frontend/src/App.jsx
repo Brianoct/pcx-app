@@ -16,7 +16,6 @@ const ComprasScan = lazy(() => import('./ComprasScan'));
 const LandingPage = lazy(() => import('./LandingPage'));
 const ContactPage = lazy(() => import('./ContactPage'));
 const CareersPage = lazy(() => import('./CareersPage'));
-const CatalogosPage = lazy(() => import('./CatalogosPage'));
 
 const routeFallback = <div className="route-loading" aria-label="Cargando">Cargando…</div>;
 
@@ -85,7 +84,8 @@ function App() {
             <Route path="/menu/:shareToken" element={<PublicCustomerMenu />} />
             <Route path="/contacto" element={<ContactPage />} />
             <Route path="/carreras" element={<CareersPage />} />
-            <Route path="/catalogos" element={<CatalogosPage />} />
+            {/* La página de catálogos PDF se retiró: los enlaces viejos van al inicio. */}
+            <Route path="/catalogos" element={<Navigate to="/" replace />} />
             {/* Visitors land on the splash page; the team enters via the
                 discreet "Ingresar" link (or any deep link, which still shows
                 the login directly). */}
@@ -138,7 +138,6 @@ function App() {
               <Route path="/menu/:shareToken" element={<PublicCustomerMenu />} />
               <Route path="/contacto" element={<ContactPage />} />
               <Route path="/carreras" element={<CareersPage />} />
-              <Route path="/catalogos" element={<CatalogosPage />} />
               <Route path="*" element={<Navigate to={defaultPath} replace />} />
             </Routes>
           </Suspense>
