@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import logo from './assets/logo.png';
 import { generateModernQuotePdf } from './quotePdf';
-import { discountLabelFor } from './quoteCampaign';
+import { discountLabelFor, syncCampaignStamp } from './quoteCampaign';
 import { canAccessPanel } from './roleAccess';
 import { apiRequest } from './apiClient';
 import { useOutbox } from './OutboxProvider';
@@ -1033,9 +1033,13 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
       // líneas nuevas; espejamos ese cálculo localmente para que el PDF
       // descargado justo después de editar ya salga cuadrado.
       const localPromos = (() => {
-        if (!accessoryPromoOf(editingQuote)) return editingQuote.promos;
+        // Sello de campaña: mismo ajuste que hace el servidor al editar.
+        const stamped = Array.isArray(editingQuote.promos)
+          ? syncCampaignStamp(editingQuote.promos, { subtotal: payload.subtotal, total: payload.total, deliveryFee: payload.delivery_fee_bs || 0 })
+          : editingQuote.promos;
+        if (!accessoryPromoOf(editingQuote)) return stamped;
         const accSubtotal = accessoriesSubtotalOf(payload.rows);
-        return editingQuote.promos.map((p) => (
+        return stamped.map((p) => (
           p?.tool === 'descuento_accesorios'
             ? {
                 ...p,

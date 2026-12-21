@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LOCAL_QUOTE_CAMPAIGNS, activeQuoteCampaign, campaignPricing, campaignStampOf, couponBeatsCampaign,
-  discountLabelFor, discountedLine, promoReplacedByCampaign, readServerCampaigns, stampFor
+  campaignApplied, campaignPricing as pricingOf, discountLabelFor, discountedLine, promoReplacedByCampaign, readServerCampaigns, stampFor, syncCampaignStamp
 } from './quoteCampaign';
 import { NAVIDAD } from './cyberMonday';
 
@@ -98,9 +98,72 @@ describe('sello en la cotización guardada', () => {
   });
   it('la línea de descuento lleva el nombre de la campaña solo si manda ella', () => {
     expect(discountLabelFor([stamp], 15)).toBe('Navidad');
-    expect(discountLabelFor([stamp], 20)).toBe('Descuento');
+    // Descuento mayor negociado: el sello queda como «vigente, no aplicada».
+    expect(discountLabelFor([stampFor(NAV, false)], 20)).toBe('Descuento');
     // Cotización anterior a la oferta con 15% negociado: sigue diciendo «Descuento».
     expect(discountLabelFor([], 15)).toBe('Descuento');
     expect(discountLabelFor(null, 15)).toBe('Descuento');
+  });
+});
+
+// ── Oferta "vigente" no es lo mismo que oferta "aplicada" ──
+describe('atribución: solo cuenta como Navidad si fue el descuento aplicado', () => {
+  const applied = stampFor(NAV, true);
+  const eligible = stampFor(NAV, false);
+  const sorteo = { tool: 'sorteo', code: 'PCX-ABCDE' };
+
+  it('negociado 15.01–15.49%: no se rotula Navidad aunque redondee a 15', () => {
+    for (const percent of [15.01, 15.3, 15.49]) {
+      const manualAmount = 1000 * percent / 100;
+      const pricing = pricingOf({ subtotal: 1000, campaign: NAV, manualAmount });
+      expect(pricing.source).toBe('manual');
+      const promos = [stampFor(NAV, pricing.source === 'campaign')];
+      expect(discountLabelFor(promos, Math.round(percent))).toBe('Descuento');
+      expect(discountLabelFor(promos, percent)).toBe('Descuento');
+      expect(campaignApplied(promos)).toBe(false);
+    }
+    // Justo la campaña (o un centavo de redondeo): sí.
+    expect(pricingOf({ subtotal: 1000, campaign: NAV, manualAmount: 150 }).source).toBe('campaign');
+    expect(pricingOf({ subtotal: 1000, campaign: NAV, manualAmount: 0 }).source).toBe('campaign');
+  });
+
+  it('el rótulo sale del sello, no del porcentaje', () => {
+    expect(discountLabelFor([applied], 15)).toBe('Navidad');
+    expect(discountLabelFor([eligible], 15)).toBe('Descuento');
+    expect(discountLabelFor([eligible], 20)).toBe('Descuento');
+    // Sello sin `leads`: no se sabe si se aplicó; no se atribuye.
+    const { leads: _leads, ...unknown } = applied;
+    expect(discountLabelFor([unknown], 15)).toBe('Descuento');
+    expect(campaignApplied([unknown])).toBe(false);
+    // Cotizaciones de antes de la oferta: sin sello, tengan el descuento que tengan.
+    expect(discountLabelFor([sorteo], 15)).toBe('Descuento');
+    expect(campaignApplied([sorteo])).toBe(false);
+    expect(campaignApplied(null)).toBe(false);
+    expect(campaignApplied([applied, sorteo])).toBe(true);
+  });
+
+  it('20% negociado editado después a 15%: sigue siendo descuento negociado', () => {
+    const edited = syncCampaignStamp([eligible, sorteo], { subtotal: 1000, total: 850 });
+    expect(edited).toEqual([eligible, sorteo]);
+    expect(discountLabelFor(edited, 15)).toBe('Descuento');
+    expect(campaignApplied(edited)).toBe(false);
+  });
+
+  it('de campaña subida a 20% y vuelta a 15%: deja de contar y no vuelve', () => {
+    const raised = syncCampaignStamp([applied], { subtotal: 1000, total: 800 });
+    expect(raised).toEqual([eligible]);
+    const back = syncCampaignStamp(raised, { subtotal: 1000, total: 850 });
+    expect(campaignApplied(back)).toBe(false);
+    expect(discountLabelFor(back, 15)).toBe('Descuento');
+  });
+
+  it('editar sin tocar el descuento conserva la atribución; bajarlo quita el sello', () => {
+    expect(syncCampaignStamp([applied, sorteo], { subtotal: 2000, total: 1700 })).toEqual([applied, sorteo]);
+    expect(syncCampaignStamp([applied], { subtotal: 1000, total: 875, deliveryFee: 25 })).toEqual([applied]);
+    expect(syncCampaignStamp([applied, sorteo], { subtotal: 1000, total: 900 })).toEqual([sorteo]);
+    expect(syncCampaignStamp([eligible, sorteo], { subtotal: 1000, total: 900 })).toEqual([sorteo]);
+    // Sin sello no se toca nada (cotización anterior a la oferta).
+    const old = [sorteo];
+    expect(syncCampaignStamp(old, { subtotal: 1000, total: 850 })).toBe(old);
   });
 });

@@ -1,4 +1,5 @@
 import { apiRequest } from './apiClient';
+import { campaignConflictCode, campaignConflictMessage } from './quoteOutbox';
 
 const OUTBOX_STORAGE_KEY = 'pcx.outbox.v1';
 const OUTBOX_AUTH_BLOCK_KEY = 'pcx.outbox.authblock.v1';
@@ -120,7 +121,7 @@ const processOutboxItem = async (item, token) => {
     }
     removeOutboxItem(item.id);
   } catch (err) {
-    const details = classifyOutboxError(err);
+    const details = classifyOutboxError(err, item);
     const nextAttempts = Number(item.attempts || 0) + 1;
     if (details.type === 'auth') {
       setOutboxAuthBlock({
@@ -165,6 +166,7 @@ const processOutboxItem = async (item, token) => {
       last_error: err?.message || 'Error de sincronizacion',
       last_error_type: details.type,
       last_error_status: Number(err?.status || 0) || null,
+      last_error_code: details.code || null,
       user_message: details.userMessage,
       recommended_action: details.recommendedAction
     });
@@ -172,8 +174,16 @@ const processOutboxItem = async (item, token) => {
   return true;
 };
 
-const classifyOutboxError = (err) => {
+export const classifyOutboxError = (err, item = null) => {
   const status = Number(err?.status || 0);
+  // Cotización sin conexión que cruzó el inicio o el fin de una campaña: no es
+  // un conflicto de edición. Queda detenida, con su explicación, para
+  // revisarla en Cotizar (quoteOutbox.js); reintentarla tal cual no sirve.
+  const campaignCode = campaignConflictCode(err);
+  if (campaignCode) {
+    const text = campaignConflictMessage(campaignCode, item?.request?.body);
+    return { retryable: false, type: 'campaign', code: campaignCode, userMessage: text.userMessage, recommendedAction: text.recommendedAction };
+  }
   if (!status) {
     if (err?.code === 'TIMEOUT') {
       return {

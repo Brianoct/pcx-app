@@ -12837,6 +12837,10 @@ button.vc-kpi {
 .qt-total-line.is-promo strong { color: #0f766e; }
 .qt-campaign { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid #f0c8a0; border-left: 4px solid #b91c1c; border-radius: 10px; background: #fff7ed; font-size: 0.8rem; color: #7c2d12; }
 .qt-campaign strong { font-size: 0.88rem; color: #991b1b; }
+.qt-review { display: grid; gap: 4px; padding: 9px 10px; border: 1px solid #fcd34d; border-left: 4px solid #d97706; border-radius: 10px; background: #fffbeb; font-size: 0.8rem; color: #78350f; }
+.qt-review strong { font-size: 0.88rem; color: #92400e; }
+.qt-review-actions { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 2px; }
+.outbox-item.is-frozen-quote { border-left: 3px solid #d97706; }
 .qt-discount-note { grid-column: 1 / -1; margin: 0; font-size: 0.74rem; color: #78716c; }
 .qt-line-total.has-campaign { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
 .qt-line-total.has-campaign .qt-line-list { font-size: 0.76rem; font-weight: 600; color: var(--text-secondary); text-decoration: line-through; }

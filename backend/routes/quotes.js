@@ -2,7 +2,7 @@ const express = require('express');
 const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
 const { getPedidosAccessScope } = require('../lib/inventory');
-const { FINALIZED_QUOTE_STATUSES, QUOTE_PAYMENT_ALLOWED_STATUSES, QUOTE_PAYMENT_METHODS, QUOTE_SAVE_IDEMPOTENCY_TTL_MS, QUOTE_STATUSES, deductStockForQuote, effectiveGiftItems, getQuoteSaveIdempotencyCacheKey, giftItemsFingerprint, lineItemsFingerprint, normalizeDeliveryFields, normalizeGiftItems, normalizeQuotePaymentMethod, parseAndNormalizeQuoteRows, pruneQuoteSaveIdempotencyCache, quoteSaveIdempotencyCache, resolveComboComponents, resolveGiftItemsForQuote, resolveGiftSelectionForQuote } = require('../lib/quotes');
+const { FINALIZED_QUOTE_STATUSES, QUOTE_PAYMENT_ALLOWED_STATUSES, QUOTE_PAYMENT_METHODS, QUOTE_SAVE_IDEMPOTENCY_TTL_MS, QUOTE_STATUSES, beginQuoteSave, deductStockForQuote, effectiveGiftItems, getQuoteSaveIdempotencyCacheKey, giftItemsFingerprint, lineItemsFingerprint, normalizeDeliveryFields, normalizeGiftItems, normalizeQuotePaymentMethod, parseAndNormalizeQuoteRows, quoteSaveIdempotencyCache, resolveComboComponents, resolveGiftItemsForQuote, resolveGiftSelectionForQuote } = require('../lib/quotes');
 const { ROLE_KEYS, canAccessPanel, normalizeRole, normalizeText, sanitizePanelAccess } = require('../lib/rbac');
 const { findCustomerOwnerByPhone, markCustomerWonByPhone, upsertCustomerFromQuote } = require('../lib/customers');
 const { applySegmentationFromQuote, parseQuoteSegmentation } = require('../lib/segmentacion');
@@ -12,7 +12,7 @@ const { resolveGeoDestination } = require('../lib/geo');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, getUserDisplayName } = require('../lib/util');
 const { SITE_VENDOR, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
-const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, dropCampaignStampIfBelow, resolveQuoteCampaign } = require('../lib/quoteCampaign');
+const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
 
 const router = express.Router();
 
@@ -171,8 +171,6 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
   let subtotalValue;
   let totalValue;
   let discountPercentValue;
-  // Campaña de descuento del sitio vigente AHORA (hora del servidor), o null.
-  let quoteCampaign;
   try {
     lineItemsWithDisplay = parseAndNormalizeQuoteRows(rows);
     subtotalValue = Number(subtotal);
@@ -194,41 +192,40 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
     if (totalValue - subtotalValue - (deliveryFields.fee || 0) > 0.01) {
       throw createHttpError(400, 'El total no puede ser mayor al subtotal');
     }
-    // Navidad y demás campañas del sitio: la cotización nueva debe traer al
-    // menos ese descuento. Fuera de fecha devuelve null y nada cambia.
-    quoteCampaign = resolveQuoteCampaign({
+  } catch (err) {
+    const statusCode = err?.statusCode || 400;
+    return res.status(statusCode).json({ error: err.message || 'Datos inválidos en la cotización' });
+  }
+
+  // Idempotencia ANTES que la campaña: un reintento de una cotización que ya
+  // se guardó (misma llave, mismo usuario) recibe esa misma respuesta aunque
+  // la oferta haya empezado o terminado entre el guardado y el reintento.
+  const idempotencyCacheKey = getQuoteSaveIdempotencyCacheKey(req.user.id, req.headers['x-idempotency-key']);
+  // Campaña de descuento del sitio vigente AHORA (hora del servidor), o null.
+  let quoteCampaign;
+  try {
+    const started = beginQuoteSave(idempotencyCacheKey, () => resolveQuoteCampaign({
+      // Navidad y demás campañas del sitio: la cotización nueva debe traer al
+      // menos ese descuento. Fuera de fecha devuelve null y nada cambia.
       subtotal: subtotalValue,
       total: totalValue,
       deliveryFee: deliveryFields.fee || 0,
       declaredKey: campaign_key
-    });
-    // El % guardado nunca queda por debajo del de la campaña aplicada.
-    if (quoteCampaign && subtotalValue > 0) {
-      discountPercentValue = Math.max(discountPercentValue, quoteCampaign.campaign.percent);
-    }
-  } catch (err) {
-    const statusCode = err?.statusCode || 400;
-    return res.status(statusCode).json({ error: err.message || 'Datos inválidos en la cotización', ...(err?.code ? { code: err.code } : {}) });
-  }
-
-  pruneQuoteSaveIdempotencyCache();
-  const idempotencyCacheKey = getQuoteSaveIdempotencyCacheKey(req.user.id, req.headers['x-idempotency-key']);
-  if (idempotencyCacheKey) {
-    const existing = quoteSaveIdempotencyCache.get(idempotencyCacheKey);
-    if (existing?.inFlight) {
+    }));
+    if (started.busy) {
       return res.status(409).json({ error: 'La cotización ya se está guardando. Espera un momento.' });
     }
-    if (existing?.response) {
-      return res.status(existing.statusCode || 201).json({
-        ...existing.response,
-        duplicate: true
-      });
+    if (started.duplicate) {
+      return res.status(started.duplicate.statusCode).json(started.duplicate.body);
     }
-    quoteSaveIdempotencyCache.set(idempotencyCacheKey, {
-      inFlight: true,
-      expiresAt: Date.now() + QUOTE_SAVE_IDEMPOTENCY_TTL_MS
-    });
+    quoteCampaign = started.value;
+  } catch (err) {
+    return res.status(err?.statusCode || 400).json({ error: err.message || 'Datos inválidos en la cotización', ...(err?.code ? { code: err.code } : {}) });
   }
+  // En campaña el % guardado sale de los montos: el de la campaña si manda
+  // ella, o el real del descuento mayor (Cotizar manda el % redondeado a
+  // entero, y un 15.3 % negociado no debe quedar guardado como 15).
+  if (quoteCampaign && subtotalValue > 0) discountPercentValue = quoteCampaign.discountPercent;
 
   const client = await pool.connect();
   try {
@@ -1314,7 +1311,7 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
     // Sello de campaña (Navidad…): se conserva mientras la cotización siga
     // llevando ese descuento; si la edición lo bajó, se quita. Editar nunca
     // agrega la campaña a una cotización que no la tenía.
-    const promosWithoutCampaign = dropCampaignStampIfBelow(currentQuote.promos, {
+    const promosWithoutCampaign = syncCampaignStampOnEdit(currentQuote.promos, {
       subtotal: subtotalValue,
       total: totalValue,
       deliveryFee: deliveryFieldsUpdate ? (deliveryFieldsUpdate.fee || 0) : Number(currentQuote.delivery_fee_bs || 0)

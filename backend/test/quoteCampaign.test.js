@@ -1,8 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { CAMPAIGN_TOOL, REPLACED_PROMO_TOOLS, couponBeatsCampaign, dropCampaignStampIfBelow, quoteCampaignsPayload, resolveQuoteCampaign } = require('../lib/quoteCampaign');
+const { CAMPAIGN_TOOL, REPLACED_PROMO_TOOLS, campaignApplied, couponBeatsCampaign, quoteCampaignsPayload, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
 const { SITE_CAMPAIGNS, activeSiteCampaign } = require('../lib/siteCampaign');
 const { applyPromosToNewQuote } = require('../lib/promos');
+const { beginQuoteSave, getQuoteSaveIdempotencyCacheKey, quoteSaveIdempotencyCache, QUOTE_SAVE_IDEMPOTENCY_TTL_MS } = require('../lib/quotes');
 
 // Hora de Bolivia (UTC−4). La oferta: del 20 al 23 de diciembre inclusive.
 const bo = (text) => Date.parse(`${text}-04:00`);
@@ -40,7 +41,9 @@ test('bordes: vale desde las 00:00 del 20 hasta las 23:59:59 del 23', () => {
 
 test('en fecha: con el 15% pasa y devuelve el sello para la proforma', () => {
   const result = resolveQuoteCampaign({ now: EN_FECHA, subtotal: 1000, total: 850, declaredKey: 'nav' });
-  assert.deepEqual(result.stamp, { tool: CAMPAIGN_TOOL, key: 'nav', name: 'Navidad', discount_percent: 15, dates_label: 'del 20 al 23 de diciembre' });
+  assert.deepEqual(result.stamp, { tool: CAMPAIGN_TOOL, key: 'nav', name: 'Navidad', discount_percent: 15, dates_label: 'del 20 al 23 de diciembre', leads: true });
+  assert.equal(result.leads, true);
+  assert.equal(result.discountPercent, 15);
 });
 
 test('en fecha: sin el descuento (pantalla sin recargar) se rechaza con un texto claro', () => {
@@ -91,21 +94,121 @@ test('cupón personal: solo se canjea si supera a la campaña', () => {
   assert.equal(couponBeatsCampaign(5, null), true);
 });
 
+test('quién manda: un descuento negociado apenas mayor (15.01–15.49%) no se guarda ni se rotula como Navidad', () => {
+  // Cotizar redondea el % a entero antes de mandarlo: llega 15 con un total de 15.3%.
+  for (const pct of [15.01, 15.3, 15.49, 20]) {
+    const total = 982.33 * (1 - pct / 100);
+    const r = resolveQuoteCampaign({ now: EN_FECHA, subtotal: 982.33, total, declaredKey: 'nav' });
+    assert.equal(r.leads, false, `${pct}%`);
+    assert.equal(r.stamp.leads, false);
+    // El % guardado es el real, con 4 decimales; total y subtotal no se tocan.
+    assert.ok(Math.abs(r.discountPercent - pct) < 0.0001, `${pct}% → ${r.discountPercent}`);
+  }
+  // El 15% de la campaña, redondeado o sin redondear por el navegador: manda ella y se guarda 15.
+  for (const total of [834.9805, 834.98, 834.99]) {
+    const r = resolveQuoteCampaign({ now: EN_FECHA, subtotal: 982.33, total });
+    assert.equal(r.leads, true); assert.equal(r.discountPercent, 15);
+  }
+  // Con envío local la cuenta es sobre los productos.
+  const withFee = resolveQuoteCampaign({ now: EN_FECHA, subtotal: 1000, total: 847 + 25, deliveryFee: 25 });
+  assert.equal(withFee.leads, false); assert.equal(withFee.discountPercent, 15.3);
+});
+
 test('editar: conserva el sello si sigue el descuento, lo quita si se bajó, nunca lo agrega', () => {
-  const stamp = { tool: CAMPAIGN_TOOL, key: 'nav', name: 'Navidad', discount_percent: 15 };
+  const stamp = { tool: CAMPAIGN_TOOL, key: 'nav', name: 'Navidad', discount_percent: 15, leads: true };
   const sorteo = { tool: 'sorteo', code: 'PCX-ABCDE' };
   // Mismo descuento con más productos: nada que cambiar.
-  assert.equal(dropCampaignStampIfBelow([stamp, sorteo], { subtotal: 2000, total: 1700 }), null);
+  assert.equal(syncCampaignStampOnEdit([stamp, sorteo], { subtotal: 2000, total: 1700 }), null);
   // Con envío local.
-  assert.equal(dropCampaignStampIfBelow([stamp], { subtotal: 1000, total: 875, deliveryFee: 25 }), null);
-  // Descuento mayor: sigue cumpliendo.
-  assert.equal(dropCampaignStampIfBelow([stamp], { subtotal: 1000, total: 800 }), null);
+  assert.equal(syncCampaignStampOnEdit([stamp], { subtotal: 1000, total: 875, deliveryFee: 25 }), null);
+  // Lo subieron a 20%: sigue sellada, pero ya no manda la campaña.
+  assert.deepEqual(syncCampaignStampOnEdit([stamp, sorteo], { subtotal: 1000, total: 800 }), [{ ...stamp, leads: false }, sorteo]);
+  // Nació con 20% negociado (la oferta no fue la aplicada) y después la editan
+  // justo a 15% — durante o pasada la oferta, la edición no mira el reloj—:
+  // NO pasa a ser venta de la campaña.
+  const elegible = { ...stamp, leads: false };
+  assert.equal(syncCampaignStampOnEdit([elegible, sorteo], { subtotal: 1000, total: 850 }), null);
+  assert.equal(campaignApplied([elegible, sorteo]), false);
+  assert.equal(campaignApplied([stamp]), true);
+  assert.equal(campaignApplied([sorteo]), false);
+  assert.equal(campaignApplied(null), false);
+  // Tampoco vuelve una que sí fue de campaña, la subieron a 20% y la bajaron otra vez.
+  const subida = syncCampaignStampOnEdit([stamp], { subtotal: 1000, total: 800 });
+  assert.equal(syncCampaignStampOnEdit(subida, { subtotal: 1000, total: 850 }), null);
+  assert.equal(campaignApplied(subida), false);
+  // Elegible bajada a 10%: el sello se va.
+  assert.deepEqual(syncCampaignStampOnEdit([elegible, sorteo], { subtotal: 1000, total: 900 }), [sorteo]);
+  // Sello sin `leads` (no se sabe si se aplicó): no se le inventa.
+  const { leads: _sinLeads, ...sinLeads } = stamp;
+  assert.equal(syncCampaignStampOnEdit([sinLeads], { subtotal: 1000, total: 850 }), null);
+  assert.equal(campaignApplied([sinLeads]), false);
   // Lo bajaron a 10%: el sello se va y lo demás queda.
-  assert.deepEqual(dropCampaignStampIfBelow([stamp, sorteo], { subtotal: 1000, total: 900 }), [sorteo]);
+  assert.deepEqual(syncCampaignStampOnEdit([stamp, sorteo], { subtotal: 1000, total: 900 }), [sorteo]);
   // Cotización sin sello (anterior a la oferta): no se toca, tenga el descuento que tenga.
-  assert.equal(dropCampaignStampIfBelow([sorteo], { subtotal: 1000, total: 850 }), null);
-  assert.equal(dropCampaignStampIfBelow(null, { subtotal: 1000, total: 850 }), null);
-  assert.equal(dropCampaignStampIfBelow([], { subtotal: 1000, total: 1000 }), null);
+  assert.equal(syncCampaignStampOnEdit([sorteo], { subtotal: 1000, total: 850 }), null);
+  assert.equal(syncCampaignStampOnEdit(null, { subtotal: 1000, total: 850 }), null);
+  assert.equal(syncCampaignStampOnEdit([], { subtotal: 1000, total: 1000 }), null);
+});
+
+// ── Idempotencia: se mira ANTES que la campaña ──
+// Simula la ruta: `save` arranca el guardado y, si es nuevo, lo da por guardado.
+const saveOnce = ({ userId = 7, key, now, subtotal = 1000, total, declaredKey = null }) => {
+  const cacheKey = getQuoteSaveIdempotencyCacheKey(userId, key);
+  const started = beginQuoteSave(cacheKey, () => resolveQuoteCampaign({ now, subtotal, total, declaredKey }));
+  if (started.busy || started.duplicate) return started;
+  const body = { id: 900 + quoteSaveIdempotencyCache.size, campaign: started.value ? started.value.stamp : null };
+  if (cacheKey) quoteSaveIdempotencyCache.set(cacheKey, { inFlight: false, statusCode: 201, response: body, expiresAt: Date.now() + QUOTE_SAVE_IDEMPOTENCY_TTL_MS });
+  return { saved: body };
+};
+
+test('idempotencia, fin de la oferta: guardada el 23 y reintentada el 24 con la misma llave devuelve la misma cotización', () => {
+  quoteSaveIdempotencyCache.clear();
+  const first = saveOnce({ key: 'k-fin', now: ULTIMO_SEGUNDO, total: 850, declaredKey: 'nav' });
+  assert.equal(first.saved.campaign.key, 'nav');
+  // Se perdió la respuesta; el reintento llega pasada la medianoche.
+  const retry = saveOnce({ key: 'k-fin', now: FIN, total: 850, declaredKey: 'nav' });
+  assert.deepEqual(retry.duplicate, { statusCode: 201, body: { ...first.saved, duplicate: true } });
+  // Sin la llave (o con otra) es una cotización nueva y la regla sí aplica.
+  assert.equal(code(() => saveOnce({ key: 'otra', now: FIN, total: 850, declaredKey: 'nav' })).code, 'campaign_ended');
+  assert.equal(code(() => saveOnce({ key: '', now: FIN, total: 850, declaredKey: 'nav' })).code, 'campaign_ended');
+});
+
+test('idempotencia, inicio de la oferta: guardada el 19 a precio de lista y reintentada el 20 devuelve la misma cotización', () => {
+  quoteSaveIdempotencyCache.clear();
+  const first = saveOnce({ key: 'k-inicio', now: ANTES, total: 1000 });
+  assert.equal(first.saved.campaign, null);
+  const retry = saveOnce({ key: 'k-inicio', now: INICIO, total: 1000 });
+  assert.deepEqual(retry.duplicate, { statusCode: 201, body: { ...first.saved, duplicate: true } });
+  assert.equal(code(() => saveOnce({ key: 'nueva', now: INICIO, total: 1000 })).code, 'campaign_required');
+});
+
+test('idempotencia: aislada por usuario; un rechazo no reserva la llave; en curso sigue respondiendo ocupado', () => {
+  quoteSaveIdempotencyCache.clear();
+  saveOnce({ userId: 7, key: 'compartida', now: ULTIMO_SEGUNDO, total: 850, declaredKey: 'nav' });
+  // Otro usuario con la MISMA llave no recibe la cotización del primero: se valida como nueva.
+  assert.equal(code(() => saveOnce({ userId: 8, key: 'compartida', now: FIN, total: 850, declaredKey: 'nav' })).code, 'campaign_ended');
+  assert.equal(quoteSaveIdempotencyCache.has('8:compartida'), false);
+  // Tras el rechazo, la misma llave sirve para guardar ya corregida.
+  const fixed = saveOnce({ userId: 8, key: 'compartida', now: FIN, total: 1000 });
+  assert.equal(fixed.saved.campaign, null);
+  // Mientras una solicitud está en curso, su reintento no pasa (ni valida ni guarda dos veces).
+  const key = getQuoteSaveIdempotencyCacheKey(9, 'en-curso');
+  assert.deepEqual(beginQuoteSave(key, () => 'x'), { value: 'x' });
+  let ran = false;
+  assert.deepEqual(beginQuoteSave(key, () => { ran = true; }), { busy: true });
+  assert.equal(ran, false);
+  quoteSaveIdempotencyCache.clear();
+});
+
+test('idempotencia fuera de campaña: igual que siempre', () => {
+  quoteSaveIdempotencyCache.clear();
+  const now = bo('2026-12-10T12:00:00');
+  const first = saveOnce({ key: 'normal', now, total: 1000 });
+  assert.deepEqual(saveOnce({ key: 'normal', now, total: 1000 }).duplicate, { statusCode: 201, body: { ...first.saved, duplicate: true } });
+  // Sin llave no hay memoria: cada solicitud es nueva.
+  assert.ok(saveOnce({ key: '', now, total: 1000 }).saved);
+  assert.equal(quoteSaveIdempotencyCache.size, 1);
+  quoteSaveIdempotencyCache.clear();
 });
 
 // Motor de promos con una base de mentira: solo responde la lista de activas.

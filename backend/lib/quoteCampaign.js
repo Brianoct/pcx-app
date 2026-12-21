@@ -41,15 +41,38 @@ const quoteCampaignsPayload = (now = Date.now()) => ({
   }))
 });
 
-const campaignStamp = (campaign) => ({
+// `leads`: ¿el descuento que lleva la cotización ES el de la campaña? Si el
+// vendedor dio uno mayor (aunque sea 15.3 %), la campaña quedó reemplazada: la
+// proforma dice «Descuento», no el nombre de la campaña.
+const campaignStamp = (campaign, leads = true) => ({
   tool: CAMPAIGN_TOOL,
   key: campaign.key,
   name: campaign.name,
   discount_percent: campaign.percent,
-  dates_label: campaign.datesLabel
+  dates_label: campaign.datesLabel,
+  leads: Boolean(leads)
 });
 
-// Al CREAR una cotización. Devuelve { campaign, stamp } si hay campaña, o null.
+// Se decide por montos, no por el % que mande la pantalla (Cotizar lo redondea
+// a entero): la campaña manda si el total de productos queda a un centavo del
+// total con su descuento.
+const campaignLeads = ({ subtotal, total, deliveryFee = 0 }, percent) => {
+  const productsTotal = money(total) - money(deliveryFee);
+  return Math.abs(productsTotal - discountedTotal(subtotal, money(percent))) <= CENT_TOLERANCE;
+};
+
+// % de descuento que de verdad lleva la cotización, con los 4 decimales de la
+// columna. Solo se usa en campaña, para que la proforma reimpresa cuadre.
+const actualDiscountPercent = ({ subtotal, total, deliveryFee = 0 }) => {
+  const base = money(subtotal);
+  if (!(base > 0)) return 0;
+  const percent = ((base - (money(total) - money(deliveryFee))) / base) * 100;
+  return Math.round(Math.min(100, Math.max(0, percent)) * 10000) / 10000;
+};
+
+// Al CREAR una cotización. Devuelve null si no hay campaña, o
+// { campaign, stamp, leads, discountPercent }: `discountPercent` es el % que se
+// guarda (el de la campaña si manda ella; si no, el real del descuento mayor).
 // `declaredKey` es la campaña que la pantalla dice haber aplicado.
 const resolveQuoteCampaign = ({ now = Date.now(), subtotal, total, deliveryFee = 0, declaredKey = null }) => {
   const campaign = activeSiteCampaign(now);
@@ -71,7 +94,14 @@ const resolveQuoteCampaign = ({ now = Date.now(), subtotal, total, deliveryFee =
     err.code = 'campaign_required';
     throw err;
   }
-  return { campaign, stamp: campaignStamp(campaign) };
+  const amounts = { subtotal, total, deliveryFee };
+  const leads = campaignLeads(amounts, campaign.percent);
+  return {
+    campaign,
+    leads,
+    stamp: campaignStamp(campaign, leads),
+    discountPercent: leads ? campaign.percent : actualDiscountPercent(amounts)
+  };
 };
 
 // Un cupón personal que no supera a la campaña no se canjea: el cliente lo
@@ -80,24 +110,41 @@ const couponBeatsCampaign = (couponPercent, campaign) => !campaign || money(coup
 
 // Al EDITAR: la cotización conserva su sello mientras siga llevando al menos
 // ese descuento. Si la edición lo bajó, el sello se quita para que la proforma
-// no prometa algo que el total ya no trae. Nunca agrega un sello.
+// no prometa algo que el total ya no trae; si lo subió o lo dejó justo en el de
+// la campaña, `leads` se pone al día. Nunca agrega un sello.
 // Devuelve la lista nueva, o null si no hay nada que cambiar.
-const dropCampaignStampIfBelow = (promos, { subtotal, total, deliveryFee = 0 }) => {
+const syncCampaignStampOnEdit = (promos, { subtotal, total, deliveryFee = 0 }) => {
   if (!Array.isArray(promos)) return null;
   const stamp = promos.find((promo) => promo?.tool === CAMPAIGN_TOOL);
   if (!stamp) return null;
+  const amounts = { subtotal, total, deliveryFee };
+  const percent = money(stamp.discount_percent);
   const productsTotal = money(total) - money(deliveryFee);
-  const ceiling = discountedTotal(subtotal, money(stamp.discount_percent));
-  if (productsTotal - ceiling <= CENT_TOLERANCE) return null;
-  return promos.filter((promo) => promo?.tool !== CAMPAIGN_TOOL);
+  if (productsTotal - discountedTotal(subtotal, percent) > CENT_TOLERANCE) {
+    return promos.filter((promo) => promo?.tool !== CAMPAIGN_TOOL);
+  }
+  // Solo se puede DEJAR de aplicar. Una cotización que nació con un descuento
+  // mayor (leads false: la oferta estaba vigente pero no fue la que se aplicó)
+  // no pasa a contarse como venta de la campaña porque después la editen
+  // justo a su porcentaje.
+  if (stamp.leads !== true || campaignLeads(amounts, percent)) return null;
+  return promos.map((promo) => (promo?.tool === CAMPAIGN_TOOL ? { ...promo, leads: false } : promo));
 };
+
+// ¿La campaña fue el descuento que de verdad se aplicó? El sello también queda
+// (con leads false) cuando la oferta estaba vigente pero ganó un descuento
+// mayor: para contar ventas de la campaña o rotular, usar esto y no la mera
+// presencia del sello.
+const campaignApplied = (promos) => Array.isArray(promos)
+  && promos.some((promo) => promo?.tool === CAMPAIGN_TOOL && promo.leads === true);
 
 module.exports = {
   CAMPAIGN_TOOL,
   REPLACED_PROMO_TOOLS,
+  campaignApplied,
   campaignStamp,
   couponBeatsCampaign,
-  dropCampaignStampIfBelow,
+  syncCampaignStampOnEdit,
   quoteCampaignsPayload,
   resolveQuoteCampaign
 };

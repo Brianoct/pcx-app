@@ -31,6 +31,7 @@ export const LOCAL_QUOTE_CAMPAIGNS = [
 ];
 
 const cents = (value) => Math.round(Number(value || 0) * 100) / 100;
+const CENT_TOLERANCE = 0.011;
 
 // Respuesta de GET /api/promos/active → { campaigns, offset }. `offset` es lo
 // que hay que sumarle al reloj del equipo para tener la hora del servidor.
@@ -64,8 +65,9 @@ export const campaignPricing = ({ subtotal, campaign = null, manualAmount = 0 })
   const safeSubtotal = Math.max(0, Number(subtotal) || 0);
   const manual = Math.min(safeSubtotal, Math.max(0, Number(manualAmount) || 0));
   const campaignAmount = campaign ? cents(safeSubtotal - cents(safeSubtotal * (100 - campaign.percent) / 100)) : 0;
-  // Medio centavo de margen: un cupón del mismo % no «gana» por redondeo.
-  const manualWins = manual > campaignAmount + 0.005;
+  // Un centavo de margen, el mismo del servidor: un cupón del mismo % no
+  // «gana» por redondeo.
+  const manualWins = manual > campaignAmount + CENT_TOLERANCE;
   const discountAmount = manualWins ? manual : campaignAmount;
   const source = manualWins ? 'manual' : (campaignAmount > 0 ? 'campaign' : 'none');
   return {
@@ -95,14 +97,34 @@ export const campaignStampOf = (promos) => (
 );
 
 // Sello para la proforma cuando el servidor todavía no respondió con el suyo.
-export const stampFor = (campaign) => (campaign ? {
-  tool: CAMPAIGN_TOOL, key: campaign.key, name: campaign.name, discount_percent: campaign.percent, dates_label: campaign.datesLabel
+// `leads`: ¿el descuento aplicado es el de la campaña (y no uno mayor)?
+export const stampFor = (campaign, leads = true) => (campaign ? {
+  tool: CAMPAIGN_TOOL, key: campaign.key, name: campaign.name, discount_percent: campaign.percent, dates_label: campaign.datesLabel, leads: Boolean(leads)
 } : null);
 
-// Nombre de la línea de descuento: la campaña si es ella la que manda, o
-// «Descuento» si el vendedor dio uno mayor.
-export const discountLabelFor = (promos, discountPercent) => {
+// ¿La campaña fue el descuento que de verdad se aplicó? El sello también queda
+// guardado (leads false) cuando la oferta estaba vigente pero ganó un descuento
+// negociado o cupón mayor. Solo `leads === true` cuenta como aplicada: ni el
+// porcentaje guardado ni la presencia del sello alcanzan (una de 20% editada
+// después a 15% sigue siendo un descuento negociado).
+export const campaignApplied = (promos) => campaignStampOf(promos)?.leads === true;
+
+// Rótulo de la línea de descuento en pantalla y en la proforma.
+export const discountLabelFor = (promos) => {
   const stamp = campaignStampOf(promos);
-  if (!stamp) return 'Descuento';
-  return Math.abs(Number(discountPercent || 0) - Number(stamp.discount_percent || 0)) < 0.05 ? (stamp.name || 'Descuento') : 'Descuento';
+  return stamp && stamp.leads === true ? (stamp.name || 'Descuento') : 'Descuento';
+};
+
+// Espejo de lo que hace el servidor al EDITAR (syncCampaignStampOnEdit), para
+// que la proforma descargada justo después de editar ya salga bien: quita el
+// sello si el descuento bajó del de la campaña y, si subió, deja de contarla
+// como aplicada. Nunca la vuelve aplicada.
+export const syncCampaignStamp = (promos, { subtotal, total, deliveryFee = 0 }) => {
+  const stamp = campaignStampOf(promos);
+  if (!stamp) return promos;
+  const productsTotal = Number(total || 0) - Number(deliveryFee || 0);
+  const ceiling = Math.round(Number(subtotal || 0) * (100 - Number(stamp.discount_percent || 0))) / 100;
+  if (productsTotal - ceiling > CENT_TOLERANCE) return promos.filter((promo) => promo?.tool !== CAMPAIGN_TOOL);
+  if (stamp.leads !== true || Math.abs(productsTotal - ceiling) <= CENT_TOLERANCE) return promos;
+  return promos.map((promo) => (promo?.tool === CAMPAIGN_TOOL ? { ...promo, leads: false } : promo));
 };

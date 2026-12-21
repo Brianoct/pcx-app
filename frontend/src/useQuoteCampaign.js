@@ -7,7 +7,7 @@ import { LOCAL_QUOTE_CAMPAIGNS, activeQuoteCampaign, readServerCampaigns } from 
 // mientras empieza o termina la oferta.
 //   campaign      campaña vigente ahora, o null
 //   campaignNow() la misma respuesta, calculada en el instante (para guardar)
-//   resync()      vuelve a pedirle la hora al servidor
+//   resync()      vuelve a pedirle la hora al servidor; resuelve su lectura, o null si no respondió
 export default function useQuoteCampaign(token) {
   const [clock, setClock] = useState({ campaigns: LOCAL_QUOTE_CAMPAIGNS, offset: 0 });
   const [tick, setTick] = useState(() => Date.now());
@@ -23,6 +23,8 @@ export default function useQuoteCampaign(token) {
     const server = await fetchClock();
     if (server) setClock(server);
     setTick(Date.now());
+    // La lectura del servidor, o null si no respondió (fecha sin verificar).
+    return server;
   }, [fetchClock]);
 
   useEffect(() => {
