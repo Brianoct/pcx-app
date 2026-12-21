@@ -48,6 +48,29 @@ const pruneQuoteSaveIdempotencyCache = () => {
   }
 };
 
+// Arranque de un guardado. PRIMERO se mira si esta misma solicitud (mismo
+// usuario y misma llave) ya se guardó o se está guardando; solo si es nueva se
+// corre `validate`, que son las reglas que dependen de la hora (la campaña de
+// descuento vigente). Así, un reintento de una cotización YA guardada devuelve
+// esa cotización aunque entre tanto la oferta haya empezado o terminado.
+// Si `validate` lanza, no queda nada reservado: la llave sirve para reintentar.
+//   { busy: true }                      → la misma solicitud sigue en curso
+//   { duplicate: { statusCode, body } } → ya guardada: se repite su respuesta
+//   { value }                           → es nueva; `value` es lo que devolvió validate
+const beginQuoteSave = (cacheKey, validate = () => null) => {
+  pruneQuoteSaveIdempotencyCache();
+  const existing = cacheKey ? quoteSaveIdempotencyCache.get(cacheKey) : null;
+  if (existing?.inFlight) return { busy: true };
+  if (existing?.response) {
+    return { duplicate: { statusCode: existing.statusCode || 201, body: { ...existing.response, duplicate: true } } };
+  }
+  const value = validate();
+  if (cacheKey) {
+    quoteSaveIdempotencyCache.set(cacheKey, { inFlight: true, expiresAt: Date.now() + QUOTE_SAVE_IDEMPOTENCY_TTL_MS });
+  }
+  return { value };
+};
+
 const getQuoteSaveIdempotencyCacheKey = (userId, headerValue) => {
   const raw = Array.isArray(headerValue) ? headerValue[0] : headerValue;
   const key = String(raw || '').trim();
@@ -430,6 +453,7 @@ module.exports = {
   QUOTE_PAYMENT_METHODS,
   QUOTE_SAVE_IDEMPOTENCY_TTL_MS,
   QUOTE_STATUSES,
+  beginQuoteSave,
   deductStockForQuote,
   effectiveGiftItems,
   flattenQuoteLineItemsToSkuQtyMap,

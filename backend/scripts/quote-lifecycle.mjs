@@ -31,17 +31,64 @@ console.log('using product', sku);
 const stockBefore = await req('GET', `/api/stock?sku=${sku}&store_location=${encodeURIComponent('Santa Cruz')}`, token);
 console.log('stock before:', stockBefore.status, JSON.stringify(stockBefore.json).slice(0, 120));
 
-const create = await req('POST', '/api/quotes', token, {
+// Campaña de descuento del sitio (Navidad…): mientras dura, el servidor exige
+// que la cotización nueva traiga ese descuento (lib/quoteCampaign.js). Este
+// script hace lo que hace Cotizar: le pregunta al servidor qué campaña está
+// vigente a SU hora y arma el total con ella. Fuera de fecha no hay campaña y
+// la cotización va a precio de lista, como siempre.
+const SUBTOTAL = 100;
+const { json: active } = await req('GET', '/api/promos/active', token);
+const serverNow = Number(active?.server_now);
+const campaign = (Array.isArray(active?.quote_campaigns) ? active.quote_campaigns : [])
+  .find((c) => serverNow >= Number(c.starts_at) && serverNow < Number(c.ends_at)) || null;
+console.log('campaign:', campaign ? `${campaign.name} ${campaign.percent}% (${campaign.dates_label})` : 'none');
+
+const quoteBody = (total, extra = {}) => ({
   customer_name: 'Lifecycle Test',
   customer_phone: '70000002',
   department: 'Santa Cruz',
   store_location: 'Santa Cruz',
   venta_type: 'sf',
-  rows: [{ sku, qty: 1, unitPrice: 100, lineTotal: 100 }],
-  subtotal: 100,
-  total: 100
+  rows: [{ sku, qty: 1, unitPrice: SUBTOTAL, lineTotal: SUBTOTAL }],
+  subtotal: SUBTOTAL,
+  total,
+  ...extra
 });
+const countQuotes = async () => {
+  const list = await req('GET', '/api/quotes?team=true', adminToken);
+  if (list.status !== 200 || !Array.isArray(list.json)) fail(`list quotes: ${list.status}`);
+  return list.json.filter((q) => q.customer_name === 'Lifecycle Test').length;
+};
+
+// La regla del servidor, en los dos sentidos, sin dejar nada guardado.
+const quotesBefore = await countQuotes();
+if (campaign) {
+  // En campaña: a precio de lista se rechaza.
+  const listPrice = await req('POST', '/api/quotes', token, quoteBody(SUBTOTAL));
+  if (listPrice.status !== 409 || listPrice.json?.code !== 'campaign_required') {
+    fail(`campaign live but list-price quote was not rejected: ${listPrice.status} ${JSON.stringify(listPrice.json).slice(0, 200)}`);
+  }
+  console.log('PASS campaign live: list-price quote rejected (409 campaign_required)');
+} else {
+  // Sin campaña: declarar una oferta que no está vigente se rechaza.
+  const stale = await req('POST', '/api/quotes', token, quoteBody(SUBTOTAL * 0.85, { discount_percent: 15, campaign_key: 'nav' }));
+  if (stale.status !== 409 || stale.json?.code !== 'campaign_ended') {
+    fail(`no campaign but a quote declaring one was not rejected: ${stale.status} ${JSON.stringify(stale.json).slice(0, 200)}`);
+  }
+  console.log('PASS no campaign: quote declaring an ended offer rejected (409 campaign_ended)');
+}
+if (await countQuotes() !== quotesBefore) fail('a rejected quote was saved');
+
+const total = campaign ? Math.round(SUBTOTAL * (100 - Number(campaign.percent))) / 100 : SUBTOTAL;
+const create = await req('POST', '/api/quotes', token, quoteBody(
+  total,
+  campaign ? { discount_percent: Number(campaign.percent), campaign_key: campaign.key } : {}
+));
 if (create.status !== 201 && create.status !== 200) fail(`create quote: ${create.status} ${JSON.stringify(create.json).slice(0, 200)}`);
+// El servidor confirma con su hora si la cotización quedó en campaña.
+const stamped = create.json?.campaign?.key || null;
+if (stamped !== (campaign ? campaign.key : null)) fail(`campaign stamp: expected ${campaign ? campaign.key : 'none'}, got ${stamped || 'none'}`);
+console.log(`quote total ${total} (list ${SUBTOTAL}), campaign stamp: ${stamped || 'none'}`);
 const quoteId = create.json?.id || create.json?.quote?.id;
 console.log('created quote', quoteId, 'status', create.status);
 

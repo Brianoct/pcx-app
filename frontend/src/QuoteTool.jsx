@@ -16,6 +16,9 @@ import QuotePicker, { QtyStepper } from './QuotePicker';
 import CustomerHub, { CustomerSearchField } from './crm/CustomerHub';
 import { looksLikeMapsLink, parseGpsInput } from './gps';
 import { colorLabel, variantKey } from './productVariants';
+import { activeQuoteCampaign, campaignPricing, couponBeatsCampaign, discountedLine, promoReplacedByCampaign, stampFor } from './quoteCampaign';
+import useQuoteCampaign from './useQuoteCampaign';
+import { QUOTE_REVIEW_EVENT, reviewComparison, takeQuoteReview } from './quoteOutbox';
 
 const PRODUCTS_VIEW_STORAGE_KEY = 'pcx.quoteProductsView';
 const ALMACEN_STORAGE_KEY = 'pcx.quoteAlmacen';
@@ -152,6 +155,9 @@ export default function QuoteTool({ token, user }) {
   // la otra); sin grupo, combinan libremente. La elección viaja en
   // selected_promo_ids y el servidor estampa solo esas (y revalida grupos).
   const [selectedPromoIds, setSelectedPromoIds] = useState([]);
+  // Campaña de descuento del sitio (Navidad): se aplica sola a la cotización
+  // nueva mientras dura. Sale de la fecha; no se guarda en el borrador.
+  const { campaign: quoteCampaign, campaignNow, resync: resyncCampaign } = useQuoteCampaign(token);
   // Regalo en modo «elección»: qué producto de la lista eligió el vendedor,
   // por promo (promoId -> sku).
   const [giftChoiceByPromo, setGiftChoiceByPromo] = useState({});
@@ -191,7 +197,11 @@ export default function QuoteTool({ token, user }) {
   const isSavingRef = useRef(false);
   const restoredDraftKeyRef = useRef('');
   const [draftNotice, setDraftNotice] = useState('');
-  const { enqueue } = useOutbox();
+  const { enqueue, cancelItem: cancelOutboxItem } = useOutbox();
+  // Cotización sin conexión que el servidor no aceptó porque la oferta empezó
+  // o terminó antes de enviarse (quoteOutbox.js). Mientras se revisa aquí,
+  // sigue en la cola; sale de la cola solo cuando esta se guarda.
+  const [review, setReview] = useState(null);
   const [viewport, setViewport] = useState(readViewport);
   const { isMobile, isWide } = viewport;
   // Alto visible del área de contenido: limita la cotización fija de la
@@ -748,10 +758,22 @@ export default function QuoteTool({ token, user }) {
 
     return { discountAmount, discountPercent, targetTotal };
   };
+  // Lo que negoció el vendedor (o el cupón) y la campaña no se suman: vale
+  // el mayor de los dos.
   const discountMetrics = getDiscountMetrics(subtotal, discountMode, discountInput);
-  const discountAmountApplied = discountMetrics.discountAmount;
-  const effectiveDiscountPercent = discountMetrics.discountPercent;
-  const total = discountMetrics.targetTotal;
+  const pricing = campaignPricing({ subtotal, campaign: quoteCampaign, manualAmount: discountMetrics.discountAmount });
+  const campaignLeads = pricing.source === 'campaign';
+  const discountAmountApplied = pricing.discountAmount;
+  const effectiveDiscountPercent = pricing.discountPercent;
+  const total = pricing.total;
+  // En campaña, las promos que ella reemplaza (regalo, descuento en
+  // accesorios) no viajan aunque hayan quedado marcadas.
+  const appliedPromoIds = selectedPromoIds.filter(
+    (id) => !promoReplacedByCampaign(activePromos.find((promo) => promo.id === id), quoteCampaign)
+  );
+  // El cupón personal solo se canjea si su descuento es el que quedó
+  // aplicado; si manda la campaña, el cliente lo conserva.
+  const couponInUse = Boolean(selectedCouponCode) && (!quoteCampaign || pricing.source === 'manual');
   // El envío local se suma después del descuento: no participa de la
   // negociación ni de los mínimos de promos (esos miran solo productos).
   const deliveryFee = deliveryQuote?.in_range && deliveryIncluded ? Number(deliveryQuote.price_bs || 0) : 0;
@@ -764,7 +786,7 @@ export default function QuoteTool({ token, user }) {
     return item?.product_type === 'accesorio' ? sum + (row.lineTotal || 0) : sum;
   }, 0);
   const selectedAccessoryPromo = activePromos.find(
-    (promo) => selectedPromoIds.includes(promo.id) && promo.tool === 'descuento_accesorios'
+    (promo) => appliedPromoIds.includes(promo.id) && promo.tool === 'descuento_accesorios'
   ) || null;
   const accessoryPromoPercent = (
     selectedAccessoryPromo
@@ -858,6 +880,9 @@ export default function QuoteTool({ token, user }) {
     if (typeof values.shippingNotes === 'string') setShippingNotes(values.shippingNotes);
     if (typeof values.assignedSellerId === 'string') setAssignedSellerId(values.assignedSellerId);
     if (typeof values.selectedCouponCode === 'string') setSelectedCouponCode(values.selectedCouponCode);
+    // Si se recargó a media revisión, el borrador sigue ligado a la cotización
+    // detenida en la cola (al guardarlo, esa sale de la cola).
+    if (values.review && values.review.outboxId && values.review.frozen) setReview({ ...values.review, dateVerified: false });
     setDraftNotice('Se recuperó un borrador que no llegaste a guardar.');
   }, [draftStorageKey, draft]);
 
@@ -897,6 +922,77 @@ export default function QuoteTool({ token, user }) {
     }
   }, []);
 
+  // Revisión de una cotización detenida en la cola: se vuelve a armar con sus
+  // datos. El descuento no se traslada: sale de la fecha de hoy, a la vista, y
+  // el aviso de revisión muestra el total que se le dio al cliente.
+  const formStateRef = useRef({ hasContent: false, reviewId: null });
+  useEffect(() => {
+    formStateRef.current = { hasContent: rows.length > 0 || Boolean(draft?.hasContent), reviewId: review?.outboxId || null };
+  });
+  const loadReview = () => {
+    const data = takeQuoteReview();
+    if (!data) return;
+    const busy = formStateRef.current.hasContent && formStateRef.current.reviewId !== data.outboxId;
+    if (busy && !window.confirm('Hay una cotización a medio hacer en pantalla. ¿Reemplazarla por la que quedó sin enviar? (La que quedó sin enviar sigue en la cola si dices que no.)')) return;
+    setRows(sanitizeDraftRows(data.rows));
+    setVentaType(data.ventaType);
+    setDiscountMode('percent');
+    setDiscountInput(0);
+    setSelectedCouponCode('');
+    setCustomerName(data.customerName);
+    setCustomerPhone(data.customerPhone);
+    setShippingNotes(data.shippingNotes);
+    if (data.storeLocation) setAlmacen(data.storeLocation);
+    if (data.destination) {
+      setDestino(data.destination);
+      setDestFallback(false);
+    } else {
+      setDestino(null);
+      setDestFallback(Boolean(data.department));
+      setDepartment(data.department);
+      setFallbackCiudad(data.ciudad);
+    }
+    setUseAlternativeName(Boolean(data.alternativeName));
+    setAlternativeName(data.alternativeName);
+    setAlternativePhone(data.alternativePhone);
+    if (data.sellerUserId) setAssignedSellerId(data.sellerUserId);
+    if (data.origen && ORIGEN_KEYS.has(data.origen)) setOrigenAuto(data.origen);
+    setSelectedPromoIds(data.selectedPromoIds);
+    setDeliveryQuote(data.delivery);
+    setDeliveryIncluded(true);
+    // La fecha se verifica con el servidor antes de comparar (efecto de abajo).
+    setReview({ outboxId: data.outboxId, code: data.code, frozen: data.frozen, dateVerified: false });
+    setDraftNotice('');
+  };
+  useEffect(() => {
+    loadReview();
+    window.addEventListener(QUOTE_REVIEW_EVENT, loadReview);
+    return () => window.removeEventListener(QUOTE_REVIEW_EVENT, loadReview);
+  }, []);
+
+  // El servidor rechazó esa cotización porque la fecha que creía esta pantalla
+  // ya no valía: antes de comparar "lo cotizado" con "hoy" se le vuelve a pedir
+  // la fecha. Mientras no responda (sin conexión), el total en pantalla es una
+  // estimación y no se deja guardar; se reintenta solo al volver la conexión.
+  const reviewId = review?.outboxId || null;
+  const reviewDateVerified = Boolean(review?.dateVerified);
+  const verifyReviewDate = async () => {
+    const server = await resyncCampaign();
+    if (server) setReview((prev) => (prev ? { ...prev, dateVerified: true } : prev));
+    return server;
+  };
+  useEffect(() => {
+    if (!reviewId || reviewDateVerified) return undefined;
+    verifyReviewDate();
+    const retry = window.setInterval(verifyReviewDate, 8000);
+    window.addEventListener('online', verifyReviewDate);
+    return () => {
+      window.clearInterval(retry);
+      window.removeEventListener('online', verifyReviewDate);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewId, reviewDateVerified]);
+
   useEffect(() => {
     const hasContent =
       Boolean(customerName || customerPhone || department || destino || destQuery || fallbackCiudad || shippingNotes || alternativeName || alternativePhone)
@@ -922,12 +1018,14 @@ export default function QuoteTool({ token, user }) {
         fallbackCiudad,
         almacen,
         shippingNotes,
-        assignedSellerId
+        assignedSellerId,
+        review
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     rows,
+    review,
     ventaType,
     discountMode,
     discountInput,
@@ -1006,6 +1104,7 @@ export default function QuoteTool({ token, user }) {
     setShowShipping(false);
     setShowDiscount(false);
     setLastOrder(null);
+    setReview(null);
     if (requiresSellerAssignment && Array.isArray(salesUsers) && salesUsers.length > 0) {
       setAssignedSellerId(String(salesUsers[0].id));
     } else {
@@ -1028,6 +1127,35 @@ export default function QuoteTool({ token, user }) {
       if (!almacen || (useAlternativeName && (!alternativeName.trim() || !alternativePhone.trim()))) setShowShipping(true);
       return;
     }
+    // La oferta pudo empezar o terminar con la pantalla abierta: si lo que se
+    // ve ya no es lo vigente, se recalcula y el vendedor revisa antes de guardar.
+    if ((campaignNow()?.key || null) !== (quoteCampaign?.key || null)) {
+      await resyncCampaign();
+      toast.info('La oferta vigente cambió y el total se recalculó. Revísalo y guarda de nuevo.');
+      return;
+    }
+    // Revisión de una cotización que quedó sin enviar: si se guarda por otro
+    // total que el que se le dio al cliente, se confirma a propósito.
+    if (review) {
+      // Siempre con la fecha recién confirmada por el servidor.
+      const before = quoteCampaign?.key || null;
+      const server = await verifyReviewDate();
+      if (!server) {
+        setReview((prev) => (prev ? { ...prev, dateVerified: false } : prev));
+        toast.error('Sin conexión: no se pudo confirmar la fecha con el servidor. La cotización original sigue en la cola; guarda la revisión cuando vuelva la conexión.');
+        return;
+      }
+      const current = activeQuoteCampaign(Date.now() + server.offset, server.campaigns)?.key || null;
+      if (current !== before || !review.dateVerified) {
+        toast.info('Se confirmó la fecha con el servidor y el total se recalculó. Revísalo y guarda de nuevo.');
+        return;
+      }
+    }
+    if (review && !reviewState.same
+      && !window.confirm(`Al cliente se le cotizó por ${review.frozen.total.toFixed(2)} Bs y ahora se va a guardar por ${grandTotal.toFixed(2)} Bs. ¿Guardar con este total?`)) {
+      return;
+    }
+    const reviewedOutboxId = review?.outboxId || null;
     isSavingRef.current = true;
     setIsSaving(true);
 
@@ -1096,7 +1224,7 @@ export default function QuoteTool({ token, user }) {
     // producto que eligió el vendedor en el chip.
     const giftItemsMap = new Map();
     for (const promo of activePromos) {
-      if (!selectedPromoIds.includes(promo.id) || promo.tool !== 'regalo') continue;
+      if (!appliedPromoIds.includes(promo.id) || promo.tool !== 'regalo') continue;
       if (!(total > 0 && total >= Number(promo.config?.min_total || 0))) continue;
       const gifts = Array.isArray(promo.gift_products) ? promo.gift_products : [];
       if (gifts.length === 0) continue;
@@ -1129,10 +1257,12 @@ export default function QuoteTool({ token, user }) {
       vendor: requiresSellerAssignment ? assignedSellerName : vendedorName,
       venta_type: ventaType,
       discount_percent: discountPercentForStorage,
-      coupon_code: selectedCouponCode || null,
+      coupon_code: couponInUse ? selectedCouponCode : null,
+      // Campaña que esta pantalla aplicó: el servidor la confirma con su hora.
+      campaign_key: quoteCampaign ? quoteCampaign.key : null,
       seller_user_id: requiresSellerAssignment ? Number(assignedSellerId) : null,
       gift_items: giftItemsForSave.length > 0 ? giftItemsForSave : null,
-      selected_promo_ids: selectedPromoIds,
+      selected_promo_ids: appliedPromoIds,
       delivery_fee_bs: deliveryFee > 0 ? deliveryFee : null,
       delivery_label: deliveryFee > 0 ? (deliveryQuote?.label || 'Envío local') : null,
       delivery_gps: deliveryFee > 0 ? (deliveryQuote?.gps || null) : null,
@@ -1164,6 +1294,12 @@ export default function QuoteTool({ token, user }) {
       } catch (requestErr) {
         const isLikelyOffline = typeof navigator !== 'undefined' && !navigator.onLine;
         if (!isLikelyOffline) throw requestErr;
+        if (reviewedOutboxId) {
+          // Una revisión no se vuelve a encolar a ciegas: se queda en pantalla
+          // y la original sigue en la cola hasta poder guardarla en línea.
+          toast.error('Sin conexión: la revisión no se guardó. Sigue en pantalla y la cotización original sigue en la cola; guarda cuando vuelva la conexión.');
+          return;
+        }
         const queueId = enqueue({
           type: 'quote_create',
           label: `Cotización ${customerName || 'sin nombre'}`,
@@ -1184,6 +1320,8 @@ export default function QuoteTool({ token, user }) {
       }
 
       const quoteNumber = savedData?.id || savedData?.quote?.id || null;
+      // Guardada: la que estaba detenida en la cola ya no hace falta.
+      if (reviewedOutboxId) cancelOutboxItem(reviewedOutboxId);
       if (paid && quoteNumber) {
         try {
           await apiRequest(`/api/quotes/${quoteNumber}/payment-method`, { method: 'PATCH', token, body: { payment_method: payMethod } });
@@ -1236,7 +1374,11 @@ export default function QuoteTool({ token, user }) {
           : null,
         total: grandTotal,
         deliveryFee: deliveryFee > 0 ? deliveryFee : null,
-        promos: savedPromos
+        // El sello de la campaña viene del servidor; con un servidor anterior
+        // se usa el de la pantalla para que la proforma lo muestre igual.
+        promos: quoteCampaign && !savedPromos.some((promo) => promo?.tool === 'campana')
+          ? [stampFor(quoteCampaign, campaignLeads), ...savedPromos]
+          : savedPromos
       });
 
       if (whatsappConversationId && pdfDoc) {
@@ -1299,6 +1441,11 @@ export default function QuoteTool({ token, user }) {
       console.error('Error completo al guardar:', err);
       if (err?.status === 401 || /token inv[aá]lido/i.test(String(err?.message || ''))) {
         toast.error('Tu sesión venció. Vuelve a ingresar; lo que escribiste queda guardado como borrador.');
+      } else if (err?.payload?.code === 'campaign_ended' || err?.payload?.code === 'campaign_required') {
+        // El servidor decide si la oferta está vigente: se toma su hora y el
+        // total se recalcula en pantalla.
+        await resyncCampaign();
+        toast.error(err.message);
       } else {
         toast.error('Error al guardar: ' + (err.message || 'Error desconocido'));
       }
@@ -1383,6 +1530,20 @@ export default function QuoteTool({ token, user }) {
 
   // ── Piezas de la pantalla ────────────────────────────────────────────────
   const hasDiscount = discountAmountApplied > 0.004;
+  const hasManualDiscount = discountMetrics.discountAmount > 0.004;
+  const reviewState = review ? reviewComparison(review.frozen, {
+    currentTotal: grandTotal,
+    listSubtotal: subtotal,
+    deliveryFee,
+    campaignFloorTotal: quoteCampaign ? subtotal - pricing.campaignAmount : null
+  }) : null;
+  const honorReviewedTotal = () => {
+    setSelectedCouponCode('');
+    setDiscountMode('target');
+    setDiscountInput(reviewState.honorTarget);
+  };
+  // Cupón del cliente que no supera a la campaña: no se ofrece canjearlo.
+  const couponHeldByCampaign = Boolean(quoteCampaign && customerCoupon && !couponBeatsCampaign(customerCoupon.discount_percent, quoteCampaign));
   const hasAnyContent = rows.length > 0 || Boolean(customerName.trim() || customerPhone.trim());
   const showBlockers = !canSave && hasAnyContent;
   const totalLabel = deliveryFee > 0 ? 'Total con envío' : 'Total';
@@ -1913,7 +2074,15 @@ export default function QuoteTool({ token, user }) {
                           )}
                         </div>
                         <QtyStepper qty={row.qty} onChange={(next) => setItemQty(row.sku, next)} label={label} size="sm" />
-                        <span className="qt-line-total">{(row.lineTotal || 0).toFixed(2)}</span>
+                        <span className={`qt-line-total ${hasDiscount ? 'has-campaign' : ''}`}>
+                          <span className="qt-line-list">{(row.lineTotal || 0).toFixed(2)}</span>
+                          {/* Con descuento: precio final de la línea, junto al de lista tachado. */}
+                          {hasDiscount && (
+                            <small className="qt-line-final" title={`Con ${effectiveDiscountPercent.toFixed(1)}% de descuento`}>
+                              {discountedLine(row.lineTotal, effectiveDiscountPercent).toFixed(2)}
+                            </small>
+                          )}
+                        </span>
                         <button type="button" className="qt-line-del" onClick={() => removeRow(row.id)} aria-label={`Quitar ${label}`} title="Quitar">✕</button>
                       </li>
                     );
@@ -1935,8 +2104,11 @@ export default function QuoteTool({ token, user }) {
                     const config = promo.config || {};
                     const minTotal = Number(config.min_total || 0);
                     const reachesMin = minTotal <= 0 || total >= minTotal;
-                    const isSelected = selectedPromoIds.includes(promo.id);
-                    const applyControl = (label) => (
+                    const replaced = promoReplacedByCampaign(promo, quoteCampaign);
+                    const isSelected = !replaced && selectedPromoIds.includes(promo.id);
+                    const applyControl = (label) => (replaced ? (
+                      <span className="quote-promo-replaced"> — no se suma con {quoteCampaign.name} {quoteCampaign.percent}%</span>
+                    ) : (
                       <label
                         className="quote-promo-apply"
                         title="Solo las promos marcadas se imprimen en la proforma y aplican a esta venta"
@@ -1948,7 +2120,7 @@ export default function QuoteTool({ token, user }) {
                         />
                         {label}
                       </label>
-                    );
+                    ));
                     if (promo.tool === 'envio_gratis') {
                       return (
                         <div key={promo.id} className={`quote-promo-chip ${isSelected ? 'is-selected' : ''} ${isSelected && reachesMin ? 'is-earned' : ''}`}>
@@ -2019,8 +2191,8 @@ export default function QuoteTool({ token, user }) {
                           {minTotal > 0 && ` · desde ${minTotal} Bs`}
                           {promo.ends_on && ` · hasta ${promo.ends_on.split('-').reverse().join('/')}`}
                           {minTotal > 0 && !reachesMin && total > 0 && ` — faltan ${(minTotal - total).toFixed(0)} Bs`}
-                          {reachesMin && total > 0 && accessoriesSubtotal <= 0 && ' — la orden aún no tiene accesorios'}
-                          {reachesMin && chipDiscount > 0 && ` — descuenta ${chipDiscount.toFixed(2)} Bs`}
+                          {!replaced && reachesMin && total > 0 && accessoriesSubtotal <= 0 && ' — la orden aún no tiene accesorios'}
+                          {!replaced && reachesMin && chipDiscount > 0 && ` — descuenta ${chipDiscount.toFixed(2)} Bs`}
                           {applyControl('Aplicar')}
                           {earned && ' ✓'}
                         </div>
@@ -2054,8 +2226,8 @@ export default function QuoteTool({ token, user }) {
             <div className="qt-ticket-foot">
               {(customerCoupon || selectedCouponCode) && (
                 selectedCouponCode ? (
-                  <div className="quote-coupon-chip is-applied qt-coupon">
-                    🎫 <strong>{selectedCouponCode}</strong> aplicado
+                  <div className={`quote-coupon-chip qt-coupon ${couponInUse ? 'is-applied' : ''}`}>
+                    🎫 <strong>{selectedCouponCode}</strong> {couponInUse ? 'aplicado' : `no se canjea: ${quoteCampaign?.name} ya descuenta ${quoteCampaign?.percent}%`}
                     {customerCoupon?.code === selectedCouponCode && customerCoupon?.discount_percent
                       ? ` (${customerCoupon.discount_percent}% dcto)` : ''}
                     <button
@@ -2074,21 +2246,69 @@ export default function QuoteTool({ token, user }) {
                   <div className="quote-coupon-chip qt-coupon">
                     🎫 Este cliente tiene el cupón <strong>{customerCoupon.code}</strong> ({customerCoupon.discount_percent}% dcto
                     {customerCoupon.expires_on ? ` · vence ${customerCoupon.expires_on.split('-').reverse().join('/')}` : ''})
-                    <button
-                      type="button"
-                      className="quote-coupon-btn"
-                      onClick={() => {
-                        setSelectedCouponCode(customerCoupon.code);
-                        setDiscountMode('percent');
-                        setDiscountInput(Number(customerCoupon.discount_percent || 0));
-                      }}
-                    >
-                      Aplicar
-                    </button>
+                    {couponHeldByCampaign ? (
+                      <span> — {quoteCampaign.name} ya descuenta {quoteCampaign.percent}% y no se suman: lo conserva para otra compra.</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="quote-coupon-btn"
+                        onClick={() => {
+                          setSelectedCouponCode(customerCoupon.code);
+                          setDiscountMode('percent');
+                          setDiscountInput(Number(customerCoupon.discount_percent || 0));
+                        }}
+                      >
+                        Aplicar
+                      </button>
+                    )}
                   </div>
                 )
               )}
 
+              {review && (
+                <div className="qt-review" role="alert">
+                  <strong>Revisando una cotización que quedó sin enviar</strong>
+                  <span>
+                    {review.frozen.customerName ? `A ${review.frozen.customerName} se le cotizó` : 'Se cotizó'} sin conexión por{' '}
+                    <b>{review.frozen.total.toFixed(2)} Bs</b>
+                    {review.frozen.discountPercent > 0.005 ? ` (con ${review.frozen.discountPercent.toFixed(1)}% de descuento)` : ' (precio de lista)'}.{' '}
+                    {review.code === 'campaign_ended' ? 'Al enviarla la oferta ya había terminado' : 'Al enviarla ya estaba vigente la oferta'}, así que no se guardó.
+                    {review.frozen.couponCode ? ` Llevaba el cupón ${review.frozen.couponCode}: vuelve a aplicarlo si corresponde.` : ''}
+                  </span>
+                  {!review.dateVerified ? (
+                    <span className="qt-review-unverified">
+                      <b>Falta confirmar la fecha con el servidor</b> (sin conexión). El total que se ve abajo es una estimación con la última fecha conocida y puede no ser el de hoy: todavía no se puede guardar. Se vuelve a intentar solo al volver la conexión; la cotización original sigue en la cola.
+                    </span>
+                  ) : (
+                  <span>
+                    {reviewState.same
+                      ? 'Con la fecha de hoy el total es el mismo: puedes guardarla.'
+                      : <>Con la fecha de hoy el total es <b>{grandTotal.toFixed(2)} Bs</b>. {reviewState.canHonor
+                        ? 'Tú decides: guardarla así o respetarle lo cotizado.'
+                        : (quoteCampaign ? `Con ${quoteCampaign.name} vigente el cliente paga menos; no se puede guardar por encima.` : 'Revisa productos y precios antes de guardar.')}</>}
+                  </span>
+                  )}
+                  <span className="qt-review-actions">
+                    {!review.dateVerified && (
+                      <button type="button" className="qt-link-btn" onClick={verifyReviewDate}>Verificar ahora</button>
+                    )}
+                    {review.dateVerified && reviewState.canHonor && (
+                      <button type="button" className="qt-link-btn" onClick={honorReviewedTotal}>
+                        Respetar los {review.frozen.total.toFixed(2)} Bs
+                      </button>
+                    )}
+                    <button type="button" className="qt-link-btn" onClick={resetQuoteForm} title="La cotización sigue en la cola de sincronización">
+                      Dejarla en la cola
+                    </button>
+                  </span>
+                </div>
+              )}
+              {quoteCampaign && (
+                <div className="qt-campaign" role="status">
+                  <strong>🎄 {quoteCampaign.name}: {quoteCampaign.percent}% en todos los productos</strong>
+                  <span>Se aplica solo a esta cotización ({quoteCampaign.datesLabel}). No se suma con otros descuentos, cupones ni regalos.</span>
+                </div>
+              )}
               <div className="qt-totals">
                 {(hasDiscount || accessoryDiscountBs > 0 || deliveryFee > 0) && (
                   <div className="qt-total-line">
@@ -2104,7 +2324,9 @@ export default function QuoteTool({ token, user }) {
                     aria-expanded={showDiscount}
                     aria-controls="qt-discount-editor"
                   >
-                    {hasDiscount ? 'Descuento' : '+ Descuento'} {showDiscount ? '▴' : '▾'}
+                    {campaignLeads
+                      ? `🎄 ${quoteCampaign.name} ${quoteCampaign.percent}%`
+                      : (hasDiscount ? (quoteCampaign ? `Descuento (reemplaza a ${quoteCampaign.name})` : 'Descuento') : '+ Descuento')} {showDiscount ? '▴' : '▾'}
                   </button>
                   {hasDiscount && (
                     <strong>−{discountAmountApplied.toFixed(2)} Bs ({effectiveDiscountPercent.toFixed(1)}%)</strong>
@@ -2115,8 +2337,15 @@ export default function QuoteTool({ token, user }) {
                     <label>Descuento %<input {...discountFieldProps('percent')} aria-label="Descuento en porcentaje" /></label>
                     <label>Descuento Bs<input {...discountFieldProps('amount')} aria-label="Descuento en bolivianos" /></label>
                     <label>Total objetivo Bs<input {...discountFieldProps('target')} aria-label="Total objetivo en bolivianos" /></label>
-                    {hasDiscount && (
-                      <button type="button" className="qt-link-btn qt-discount-clear" onClick={clearDiscounts}>Quitar descuento</button>
+                    {quoteCampaign && (
+                      <p className="qt-discount-note">
+                        {quoteCampaign.name} ya descuenta {quoteCampaign.percent}%. Un descuento mayor lo reemplaza; uno menor no cambia nada. No se suman.
+                      </p>
+                    )}
+                    {hasManualDiscount && (
+                      <button type="button" className="qt-link-btn qt-discount-clear" onClick={clearDiscounts}>
+                        {quoteCampaign ? `Volver al ${quoteCampaign.percent}% de ${quoteCampaign.name}` : 'Quitar descuento'}
+                      </button>
                     )}
                   </div>
                 )}

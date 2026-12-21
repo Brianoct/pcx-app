@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import logoAsset from './assets/logo.png';
 import { getPdfCampaign } from './cyberMonday';
+import { CAMPAIGN_TOOL, discountLabelFor } from './quoteCampaign';
 
 const BRAND_RED = [225, 29, 72];
 const TEXT_DARK = [15, 23, 42];
@@ -496,7 +497,9 @@ export function generateModernQuotePdf({
   const summaryLines = [
     { label: 'Subtotal', value: `${toMoney(subtotal)} Bs` },
     ...(Number(discountPercent || 0) > 0
-      ? [{ label: `Descuento (${formatPercent(discountPercent)}%)`, value: `${toMoney(discountValue)} Bs` }]
+      // Con campaña (Navidad…) la línea lleva su nombre; si el vendedor dio un
+      // descuento mayor, dice «Descuento».
+      ? [{ label: `${discountLabelFor(promos, discountPercent)} (${formatPercent(discountPercent)}%)`, value: `${toMoney(discountValue)} Bs` }]
       : []),
     // Promo de accesorios: % aplicado solo a las líneas de accesorios.
     ...(accessoryDiscount && Number(accessoryDiscount.amount || 0) > 0
@@ -606,7 +609,20 @@ export function generateModernQuotePdf({
   };
 
   promoList.forEach((promo) => {
-    if (promo.tool === 'envio_gratis') {
+    if (promo.tool === CAMPAIGN_TOOL) {
+      // Campaña de descuento del sitio, ya aplicada al total. Si el vendedor
+      // dio un descuento mayor, ese la reemplaza y no se anuncia la campaña.
+      if (Number(discountPercent || 0) > 0 && discountLabelFor(promos, discountPercent) !== 'Descuento') {
+        drawPromoBox({
+          fill: [254, 242, 242],
+          stroke: [185, 28, 28],
+          titleColor: [153, 27, 27],
+          title: `${String(promo.name || 'PROMOCIÓN').toUpperCase()}: ${formatPercent(promo.discount_percent)}% EN TODOS LOS PRODUCTOS`,
+          detail: `Ya aplicado al total: ahorras ${toMoney(discountValue)} Bs${promo.dates_label ? ` · oferta ${promo.dates_label}` : ''}`,
+          detailColor: [127, 29, 29]
+        });
+      }
+    } else if (promo.tool === 'envio_gratis') {
       drawPromoBox({
         fill: [236, 253, 245],
         stroke: [4, 120, 87],

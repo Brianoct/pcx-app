@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { useOutbox } from './OutboxProvider';
+import { frozenQuoteSummary, isFrozenQuoteItem, stashQuoteReview } from './quoteOutbox';
 
 // Where "Abrir registro" should land, by record type or API path fragment.
 const TYPE_ROUTES = {
@@ -30,6 +31,7 @@ function resolveOutboxRoute(item) {
 const statusLabel = (item) => {
   if (item.status === 'syncing') return 'Sincronizando';
   if (item.status === 'pending') return 'Pendiente';
+  if (isFrozenQuoteItem(item)) return 'Por revisar';
   if (item.status === 'error' && item.retryable === false) return 'Error manual';
   if (item.status === 'error') return 'Error reintento';
   return 'Pendiente';
@@ -84,7 +86,45 @@ function OutboxPanel({ isOnline, authPaused }) {
         {sortedItems.length === 0 && (
           <div className="outbox-item-detail">Sin acciones en cola.</div>
         )}
-        {sortedItems.map((item) => (
+        {sortedItems.map((item) => (isFrozenQuoteItem(item) ? (
+          // Cotización sin conexión detenida por el inicio o el fin de una
+          // oferta: no se reintenta tal cual ni se reprecia sola. Se revisa en
+          // Cotizar o se descarta a propósito.
+          <div key={item.id} className="outbox-item is-frozen-quote">
+            <div className="outbox-item-head">
+              <div className="outbox-item-label">{item.meta?.label || 'Cotización'}</div>
+              <span className="outbox-item-status error">{statusLabel(item)}</span>
+            </div>
+            <div className="outbox-item-detail">
+              Cotizada: {formatDate(item.created_at)} · {frozenQuoteSummary(item.request?.body).lines} producto(s) ·{' '}
+              <strong>{frozenQuoteSummary(item.request?.body).total.toFixed(2)} Bs</strong>
+              {frozenQuoteSummary(item.request?.body).customerPhone ? ` · cel. ${frozenQuoteSummary(item.request?.body).customerPhone}` : ''}
+            </div>
+            <div className="outbox-item-conflict">{item.user_message}</div>
+            <div className="outbox-item-guidance">{item.recommended_action}</div>
+            <div className="outbox-item-actions">
+              <button
+                type="button"
+                className="outbox-item-btn open"
+                onClick={() => { if (stashQuoteReview(item)) navigate('/cotizar'); }}
+                disabled={processing}
+              >
+                Revisar en Cotizar
+              </button>
+              <button
+                type="button"
+                className="outbox-item-btn cancel"
+                onClick={() => {
+                  const frozen = frozenQuoteSummary(item.request?.body);
+                  if (window.confirm(`¿Descartar la cotización${frozen.customerName ? ` de ${frozen.customerName}` : ''} por ${frozen.total.toFixed(2)} Bs? No quedó guardada en ningún otro lado.`)) cancelItem(item.id);
+                }}
+                disabled={processing}
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        ) : (
           <div key={item.id} className="outbox-item">
             <div className="outbox-item-head">
               <div className="outbox-item-label">
@@ -149,7 +189,7 @@ function OutboxPanel({ isOnline, authPaused }) {
               </button>
             </div>
           </div>
-        ))}
+        )))}
         {items.length > sortedItems.length && (
           <div className="outbox-item-detail">
             +{items.length - sortedItems.length} acciones mas en cola
