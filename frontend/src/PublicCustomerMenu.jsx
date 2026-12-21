@@ -596,7 +596,14 @@ export default function PublicCustomerMenu() {
       })
   ), [products, quantities, ventaType]);
   const cartUnits = cartItems.reduce((sum, item) => sum + Number(item.qty || 0), 0);
-  const cartTotal = cartItems.reduce((sum, item) => sum + Number(item.lineTotal || 0), 0);
+  const cartSubtotal = cartItems.reduce((sum, item) => sum + Number(item.lineTotal || 0), 0);
+  // Campaña del sitio vigente (Navidad…): la manda el servidor con el catálogo
+  // y él mismo la aplica al guardar el pedido. Mismo redondeo que el servidor.
+  const campaign = menuData?.campaign && Number(menuData.campaign.percent) > 0 ? menuData.campaign : null;
+  const cartTotal = campaign
+    ? Math.round(cartSubtotal * (100 - Number(campaign.percent))) / 100
+    : cartSubtotal;
+  const campaignSaving = cartSubtotal - cartTotal;
   const ventaTypeLabel = ventaType === 'cf' ? 'Con factura' : 'Sin factura';
 
   useEffect(() => {
@@ -1341,6 +1348,12 @@ export default function PublicCustomerMenu() {
           }}
         >
           <h3 style={{ marginBottom: '6px', color: LIGHT_THEME.text }}>Tu pedido</h3>
+          {campaign && (
+            <div role="status" style={{ marginBottom: '8px', padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.88rem' }}>
+              <strong>🎄 {campaign.name}: {campaign.percent}% en todos los productos</strong>
+              {campaign.dates_label ? ` (${campaign.dates_label})` : ''}. Se aplica solo al total de tu pedido.
+            </div>
+          )}
           <div style={{ color: LIGHT_THEME.textMuted, fontSize: '0.86rem', marginBottom: '10px' }}>
             {cartUnits} unidad(es) · {ventaTypeLabel}
           </div>
@@ -1465,10 +1478,22 @@ export default function PublicCustomerMenu() {
               );
             })}
           </div>
+          {campaign && cartItems.length > 0 && (
+            <div style={{ paddingTop: '8px', borderTop: `1px solid ${LIGHT_THEME.border}`, fontSize: '0.9rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: LIGHT_THEME.textSoft }}>
+                <span>Subtotal</span>
+                <span>{cartSubtotal.toFixed(2)} Bs</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b91c1c', fontWeight: 700 }}>
+                <span>🎄 {campaign.name} {campaign.percent}%</span>
+                <span>−{campaignSaving.toFixed(2)} Bs</span>
+              </div>
+            </div>
+          )}
           <div style={{
             marginBottom: '12px',
             paddingTop: '8px',
-            borderTop: `1px solid ${LIGHT_THEME.border}`,
+            borderTop: campaign && cartItems.length > 0 ? 'none' : `1px solid ${LIGHT_THEME.border}`,
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center'
@@ -1577,6 +1602,10 @@ export default function PublicCustomerMenu() {
             <div style={{ marginTop: '10px', color: '#86efac', fontSize: '0.9rem' }}>
               {success.message || 'Pedido enviado correctamente'}
               {success.quote_id ? ` · N° ${success.quote_id}` : ''}
+              {/* El total que guardó el servidor, con la campaña si estaba vigente. */}
+              {Number.isFinite(Number(success.total)) && success.total != null
+                ? ` · Total ${Number(success.total).toFixed(2)} Bs${success.campaign ? ` (${success.campaign.name} ${success.campaign.percent}% ya aplicado)` : ''}`
+                : ''}
             </div>
           )}
         </div>

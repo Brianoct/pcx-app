@@ -10,6 +10,8 @@ const { CUSTOMER_MENU_CATEGORIES, CUSTOMER_MENU_IMAGE_ALLOWED_EXTENSIONS, CUSTOM
 const { resolveInventoryScopeByCity } = require('../lib/inventory');
 const { inferProductMenuCategory, loadProductCatalogRows, normalizeProductSku } = require('../lib/products');
 const { parseAndNormalizeQuoteRows } = require('../lib/quotes');
+const { campaignStamp } = require('../lib/quoteCampaign');
+const { campaignPricing, publicCampaign } = require('../lib/siteCampaign');
 const { canAccessPanel, normalizeText } = require('../lib/rbac');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { normalizeDepartmentLabel } = require('../lib/util');
@@ -275,6 +277,9 @@ router.get('/api/public/menu/:shareToken', async (req, res) => {
       },
       default_store: defaultStore,
       categories: CUSTOMER_MENU_CATEGORIES,
+      // Campaña del sitio vigente (Navidad…), según la hora del servidor: la
+      // página la muestra y el pedido se guarda con ese descuento.
+      campaign: publicCampaign(),
       products
     });
   } catch (err) {
@@ -448,7 +453,10 @@ router.post('/api/public/menu/:shareToken/order', publicOrderLimiter, async (req
     });
     const normalizedLineItems = parseAndNormalizeQuoteRows(lineItems);
     const subtotal = normalizedLineItems.reduce((sum, row) => sum + Number(row.lineTotal || 0), 0);
-    const total = subtotal;
+    // Misma campaña que el sitio público («con o sin asesor»): el descuento
+    // lo decide la hora del servidor, no lo que mande el navegador.
+    const { campaign, discountPercent, total } = campaignPricing(subtotal);
+    const promos = campaign ? [campaignStamp(campaign)] : null;
     const cityScope = resolveInventoryScopeByCity(seller.city || '');
     const storeLocation = cityScope?.canonical || 'Cochabamba';
     const vendorName = resolveUserDisplayName(seller, 'Vendedor');
@@ -457,8 +465,8 @@ router.post('/api/public/menu/:shareToken/order', publicOrderLimiter, async (req
       `INSERT INTO quotes (
         user_id, customer_name, customer_phone, department, provincia, shipping_notes,
         alternative_name, alternative_phone, store_location, vendor, venta_type, discount_percent, line_items, subtotal,
-        total, status, created_at, origen, origen_detalle
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), 'whatsapp', 'catálogo compartido')
+        total, status, promos, created_at, origen, origen_detalle
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW(), 'whatsapp', 'catálogo compartido')
       RETURNING id, created_at`,
       [
         seller.id,
@@ -472,11 +480,12 @@ router.post('/api/public/menu/:shareToken/order', publicOrderLimiter, async (req
         storeLocation,
         vendorName,
         ventaType,
-        0,
+        discountPercent,
         JSON.stringify(normalizedLineItems),
         subtotal,
         total,
-        'Cotizado'
+        'Cotizado',
+        promos ? JSON.stringify(promos) : null
       ]
     );
 
@@ -484,7 +493,12 @@ router.post('/api/public/menu/:shareToken/order', publicOrderLimiter, async (req
       message: 'Pedido enviado correctamente',
       quote_id: insertResult.rows[0]?.id || null,
       created_at: insertResult.rows[0]?.created_at || null,
-      seller_name: vendorName
+      seller_name: vendorName,
+      // Lo que quedó guardado, para que la página confirme el mismo total.
+      subtotal,
+      total,
+      discount_percent: discountPercent,
+      campaign: campaign ? { name: campaign.name, percent: campaign.percent, dates_label: campaign.datesLabel } : null
     });
   } catch (err) {
     if (err?.name === 'TokenExpiredError') {
