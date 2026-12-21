@@ -42,6 +42,11 @@ const WHATSAPP_MEDIA_UPLOAD_MAX_BYTES = 16 * 1024 * 1024;
 //    líder también queda habilitado con esta).
 const WHATSAPP_INBOX_FLAG_LIDER = 'whatsapp_inbox_lider';
 const WHATSAPP_INBOX_FLAG_VENTAS = 'whatsapp_inbox_ventas';
+// Reparto automático de conversaciones nuevas (Admin -> Paneles). Apagado: los
+// mensajes entran y se guardan igual, pero la conversación queda SIN asignar
+// (etapa de solo monitoreo). Encendido: cartera primero, luego round robin.
+// Asignar a mano desde la bandeja funciona siempre.
+const WHATSAPP_AUTO_ASSIGN_FLAG = 'whatsapp_auto_assign';
 
 // Ids de los botones del mensaje «¿Prefieres que te llamemos?».
 const WHATSAPP_CALLBACK_YES_ID = 'pcx_callback_yes';
@@ -676,6 +681,30 @@ const assignConversationToCustomerOwner = async (client, conversationId, waPhone
   }
 };
 
+// ─── Reparto automático al entrar un mensaje ────────────────────────────────
+const isWhatsAppAutoAssignEnabled = async (client = null) => {
+  const db = client || pool;
+  const res = await db.query('SELECT enabled FROM feature_flags WHERE key = $1', [WHATSAPP_AUTO_ASSIGN_FLAG]);
+  return res.rowCount > 0 && Boolean(res.rows[0].enabled);
+};
+
+// Conversación sin asignar que recibe un mensaje. Con el reparto apagado no
+// se asigna a nadie ni se mueve el turno del round robin. Devuelve el id del
+// vendedor asignado, o null si quedó sin asignar.
+const autoAssignInboundConversation = async (client, conversationId, fromPhone, {
+  isEnabled = isWhatsAppAutoAssignEnabled,
+  assignToOwner = assignConversationToCustomerOwner,
+  assignRoundRobin = assignConversationRoundRobin
+} = {}) => {
+  if (!(await isEnabled(client))) return null;
+  // Cartera first: if this number belongs to a known customer with an
+  // owning rep, assign the conversation straight to that rep WITHOUT
+  // touching round-robin state — new-customer distribution stays even.
+  const ownerAssigned = await assignToOwner(client, conversationId, fromPhone);
+  if (ownerAssigned) return ownerAssigned;
+  return assignRoundRobin(client, conversationId, { reason: 'auto_round_robin_inbound', changedBy: null });
+};
+
 // ─── Acceso a la bandeja por rol y fase ─────────────────────────────────────
 const loadInboxFlags = async () => {
   const res = await pool.query(
@@ -1070,13 +1099,7 @@ const processInboundWhatsAppMessage = async (message = {}, contactsByWaId = new 
         [conversationId, textBody || null, createdAt]
       );
       if (!currentlyAssigned) {
-        // Cartera first: if this number belongs to a known customer with an
-        // owning rep, assign the conversation straight to that rep WITHOUT
-        // touching round-robin state — new-customer distribution stays even.
-        const ownerAssigned = await assignConversationToCustomerOwner(client, conversationId, fromPhone);
-        if (!ownerAssigned) {
-          await assignConversationRoundRobin(client, conversationId, { reason: 'auto_round_robin_inbound', changedBy: null });
-        }
+        await autoAssignInboundConversation(client, conversationId, fromPhone);
       }
       if (isCallbackYes) {
         const assignedRes = await client.query('SELECT assigned_user_id FROM whatsapp_conversations WHERE id = $1', [conversationId]);
@@ -1166,7 +1189,10 @@ module.exports = {
   WHATSAPP_PHONE_NUMBER_ID,
   WHATSAPP_PIPELINE_STAGES,
   WHATSAPP_VERIFY_TOKEN,
+  WHATSAPP_AUTO_ASSIGN_FLAG,
   assignConversationRoundRobin,
+  autoAssignInboundConversation,
+  isWhatsAppAutoAssignEnabled,
   authenticateWhatsAppWsClient,
   buildOutboundWhatsAppPayload,
   extractWhatsAppTextBody,

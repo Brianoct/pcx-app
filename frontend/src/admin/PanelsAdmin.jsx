@@ -34,6 +34,13 @@ const PANELS = [
     icon: '📱',
     detail: 'Fase 3: cada vendedor ve y responde solo sus conversaciones asignadas desde Ventas → WhatsApp (habilita también al líder).',
     available: true
+  },
+  {
+    key: 'whatsapp_auto_assign',
+    label: 'WhatsApp: reparto automático',
+    icon: '🔀',
+    detail: 'Apagado: los mensajes entran pero las conversaciones quedan sin asignar (solo monitoreo; se puede asignar a mano). Encendido: cada conversación sin asignar que reciba un mensaje va al vendedor de cartera del cliente o, si no tiene, al siguiente vendedor por turno. Las ya asignadas no cambian.',
+    available: true
   }
 ];
 
