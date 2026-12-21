@@ -12,7 +12,7 @@ import { track } from './siteTrack';
 import {
   CITIES, LINES, OTHER_CITY, STORE_CITIES, buildMessage, cartLine, cartLines, cartTotals, colorOf, comboContents,
   deliveryMode, deliveryNote, deliveryReady, displayName, emptyCart, featuredBoard, featuredExtra, formatBs,
-  giftProgress, groupBoards, helpMessage, isAccessory, isBoard, lineDef, loadCart, matchesSearch, parseSize,
+  giftProgress, groupBoards, helpMessage, inLine, isAccessory, isBoard, lineDef, lineLabel, lineSizeKeys, loadCart, matchesSearch, parseSize,
   clientNote, quotePayload, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
 
@@ -191,54 +191,62 @@ function AddControl({ sku, qty, onSet, label = 'Agregar' }) {
   return <button type="button" className="shop-btn is-dark is-small" onClick={() => onSet(sku, 1)}>{label}</button>;
 }
 
-// Una medida de tablero con sus colores: se elige el color y se agrega.
-function BoardRow({ group, cart, onSet, onOpen }) {
-  const [picked, setPicked] = useState(group.variants[0].sku);
-  const variant = group.variants.find((v) => v.sku === picked) || group.variants[0];
+// Elección de línea: siempre a la vista sobre el catálogo. Son dos opciones
+// de radio (flechas y Tab funcionan solas); el color acompaña al texto, no lo
+// reemplaza.
+function LineSwitch({ lines, value, onPick }) {
+  if (lines.length < 2) return null;
   return (
-    <li className="shop-board">
-      <button type="button" className="shop-board-main" onClick={() => onOpen(variant.sku)} aria-label={`Ver detalles de ${displayName(variant)} ${variant.color}`}>
-        <Thumb item={variant} />
-        <span className="shop-board-text">
-          <strong>{sizeLabel(group.size) || variant.name}{variant.color ? ` · ${variant.color}` : ''}</strong>
-          <Prices item={variant} />
-          {variant.best_seller_rank > 0 && <em className="shop-best">Más vendido</em>}
-        </span>
-      </button>
-      {group.variants.length > 1 && (
-        <span className="shop-colors" role="group" aria-label="Color">
-          {group.variants.map((v) => (
-            <button key={v.sku} type="button" className={v.sku === variant.sku ? 'is-on' : ''} aria-pressed={v.sku === variant.sku} onClick={() => setPicked(v.sku)}>{v.color || v.sku}</button>
-          ))}
-        </span>
-      )}
-      <span className="shop-board-actions">
-        <button type="button" className="shop-link" onClick={() => onOpen(variant.sku)}>Ver detalles</button>
-        <AddControl sku={variant.sku} qty={cart.qty[variant.sku] || 0} onSet={onSet} />
-      </span>
-    </li>
+    <fieldset className="shop-lineswitch">
+      <legend>Elige tu línea</legend>
+      <div className="shop-lineswitch-options">
+        {lines.map((def) => (
+          <label key={def.key} className={`is-${def.key} ${value === def.key ? 'is-on' : ''}`}>
+            <input type="radio" name="shop-linea" value={def.key} checked={value === def.key} onChange={() => onPick(def.key)} />
+            <span className="shop-lineswitch-dot" aria-hidden="true" />
+            <span className="shop-lineswitch-text"><b>{def.short}</b> <span>{def.use}</span></span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
-function ItemCard({ item, items, cart, onSet, onOpen }) {
+// Tarjeta compacta: foto real, línea, medidas, los dos precios, color (si hay
+// más de uno) y Agregar. La foto y el nombre abren la ficha.
+function ProductCard({ variants, items, cart, onSet, onOpen }) {
+  const [picked, setPicked] = useState(variants[0].sku);
+  const item = variants.find((v) => v.sku === picked) || variants[0];
+  const def = lineDef(item.product_line);
+  const size = parseSize(item.name);
+  const color = isBoard(item) ? colorOf(item.name) : '';
   const contents = item.is_combo ? comboContents(item, items) : [];
+  const title = isBoard(item) ? `Tablero${color ? ` · ${color}` : ''}` : displayName(item);
   return (
-    <li className="shop-card">
-      <button type="button" className="shop-card-main" onClick={() => onOpen(item.sku)} aria-label={`Ver detalles de ${displayName(item)}`}>
+    <li className={`shop-pcard ${def ? `is-${def.key}` : ''}`}>
+      <button type="button" className="shop-pcard-main" onClick={() => onOpen(item.sku)} aria-label={`Ver detalles de ${displayName(item)}${color ? ` ${color}` : ''}`}>
         <Thumb item={item} />
-        <span className="shop-card-text">
-          {item.is_combo && lineDef(item.product_line) && <em className={`shop-line-tag is-${item.product_line}`}>{lineDef(item.product_line).tag}</em>}
-          <strong>{displayName(item)}{isBoard(item) && colorOf(item.name) ? ` · ${colorOf(item.name)}` : ''}</strong>
+        <span className="shop-pcard-text">
+          {def && <em className={`shop-line-tag is-${def.key}`}>{def.tag}</em>}
+          <strong>{title}</strong>
+          {size && <span className="shop-pcard-size">{sizeLabel(size)}</span>}
           <Prices item={item} />
           {item.best_seller_rank > 0 && <em className="shop-best">Más vendido</em>}
         </span>
       </button>
+      {variants.length > 1 && (
+        <span className="shop-colors" role="group" aria-label={`Color del tablero de ${sizeLabel(size) || item.name}`}>
+          {variants.map((v) => (
+            <button key={v.sku} type="button" className={v.sku === item.sku ? 'is-on' : ''} aria-pressed={v.sku === item.sku} onClick={() => setPicked(v.sku)}>{v.color || v.sku}</button>
+          ))}
+        </span>
+      )}
       {item.is_combo && (
         contents.length > 0
           ? <ul className="shop-contents">{contents.map((part, i) => <li key={i}>{part.qty} × {part.name}</li>)}</ul>
           : <p className="shop-contents-ask">Consulta el contenido por WhatsApp.</p>
       )}
-      <span className="shop-card-actions"><AddControl sku={item.sku} qty={cart.qty[item.sku] || 0} onSet={onSet} /></span>
+      <span className="shop-pcard-actions"><AddControl sku={item.sku} qty={cart.qty[item.sku] || 0} onSet={onSet} /></span>
     </li>
   );
 }
@@ -530,12 +538,12 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
 
 // ── Página ─────────────────────────────────────────────────────────────────
 // `board`: { title, detail, until, weeks, index } de la promo vigente o null.
-export default function SiteShop({ content, section, preview = false, campaign = null, board = null, gift = null, openQuoteTick = 0, onCartChange = null }) {
+export default function SiteShop({ content, section, preview = false, campaign = null, board = null, gift = null, openQuoteTick = 0, onCartChange = null, onLineChange = null }) {
   const [items, setItems] = useState(null);
   const [error, setError] = useState('');
   const [cart, setCart] = useState(() => (preview || typeof window === 'undefined' ? emptyCart() : loadCart(window.localStorage)));
   const [tab, setTab] = useState('tablero');
-  const [accLine, setAccLine] = useState('');
+  const [pickedLine, setPickedLine] = useState('');
   const [search, setSearch] = useState('');
   const [sheetSku, setSheetSku] = useState('');
   const [quoteOpen, setQuoteOpen] = useState(false);
@@ -672,15 +680,51 @@ export default function SiteShop({ content, section, preview = false, campaign =
   };
 
   const goToCatalog = () => document.getElementById('cotizar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  const quoteFeatured = (sku) => { setQty(sku, Math.max(1, cart.qty[sku] || 0)); const item = all.find((it) => it.sku === sku); if (!(orderLine && item?.product_line && item.product_line !== orderLine)) setQuoteOpen(true); };
+  const quoteFeatured = (sku) => { setQty(sku, Math.max(1, cart.qty[sku] || 0)); const item = all.find((it) => it.sku === sku); if (lineDef(item?.product_line)) setPickedLine(item.product_line); if (!(orderLine && item?.product_line && item.product_line !== orderLine)) setQuoteOpen(true); };
 
-  // Accesorios: se ven los de la línea del pedido, o la que el visitante elija.
-  const shownAccLine = accLine || orderLine || availableLines[0]?.key || '';
+  // Línea a la vista: la que el visitante eligió; si no eligió, la de su
+  // pedido o la primera. Cambiarla cambia tableros, combos y accesorios.
+  const shownLine = pickedLine || orderLine || availableLines[0]?.key || '';
+  const otherLine = availableLines.find((def) => def.key !== shownLine) || null;
   const searching = search.trim().length > 0;
-  const found = useMemo(() => (searching ? all.filter((item) => matchesSearch(item, search)) : []), [all, search, searching]);
-  const accessories = useMemo(() => all.filter((item) => isAccessory(item) && (!item.product_line || !shownAccLine || item.product_line === shownAccLine)), [all, shownAccLine]);
-  const combos = useMemo(() => all.filter((item) => item.is_combo), [all]);
+  const matched = useMemo(() => (searching ? all.filter((item) => matchesSearch(item, search)) : []), [all, search, searching]);
+  const found = useMemo(() => matched.filter((item) => inLine(item, shownLine)), [matched, shownLine]);
+  // Lo que coincide en la otra línea se muestra debajo, sin un clic más.
+  const foundElsewhere = useMemo(() => matched.filter((item) => !inLine(item, shownLine)), [matched, shownLine]);
+  const boardGroups = useMemo(() => groupBoards(all, shownLine), [all, shownLine]);
+  const accessories = useMemo(() => all.filter((item) => isAccessory(item) && inLine(item, shownLine)), [all, shownLine]);
+  const combos = useMemo(() => all.filter((item) => item.is_combo && inLine(item, shownLine)), [all, shownLine]);
+  const counts = { tablero: boardGroups.length, combo: combos.length, accesorio: accessories.length };
   const cardProps = { items: all, cart, onSet: setQty, onOpen: openSheet };
+  const sizeKeys = useMemo(() => lineSizeKeys(all, shownLine).join(','), [all, shownLine]);
+  useEffect(() => { onLineChange?.(shownLine, sizeKeys); }, [shownLine, sizeKeys, onLineChange]);
+
+  // La elección de línea queda pegada bajo el encabezado: se mide su alto.
+  const catalogRef = useRef(null);
+  useEffect(() => {
+    const nav = document.querySelector('.lp .landing-top');
+    const node = catalogRef.current;
+    if (!nav || !node) return undefined;
+    const apply = () => node.style.setProperty('--shop-sticky-top', `${nav.offsetHeight}px`);
+    apply();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(apply);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, []);
+
+  // Pestañas: flechas, Inicio y Fin mueven entre Tableros, Combos y Accesorios.
+  const onTabKey = (event) => {
+    const index = TABS.findIndex((entry) => entry.key === tab);
+    const next = event.key === 'ArrowRight' ? (index + 1) % TABS.length
+      : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    setTab(TABS[next].key);
+    document.getElementById(`shop-tab-${TABS[next].key}`)?.focus();
+  };
+  const shownDef = lineDef(shownLine);
 
   return (
     <>
@@ -702,7 +746,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
               const size = item ? parseSize(item.name) : null;
               return (
                 <article key={def.key} className="shop-feature">
-                  <button type="button" className="shop-feature-photo" onClick={() => item && openSheet(item.sku)} aria-label={`Ver detalles del tablero para ${def.use.toLowerCase()}`}>
+                  <button type="button" className="shop-feature-photo" onClick={() => { if (item) { setPickedLine(def.key); openSheet(item.sku); } }} aria-label={`Ver detalles del tablero para ${def.use.toLowerCase()}`}>
                     {photo && <img src={photo} alt={def.photoAlt} />}
                     <span className="shop-feature-flag">Accesorios no incluidos</span>
                   </button>
@@ -725,64 +769,64 @@ export default function SiteShop({ content, section, preview = false, campaign =
         <p className="shop-notice"><b>El precio es solo del tablero.</b> Los accesorios y objetos de las fotos se venden aparte.</p>
       </section>
 
-      <section className="shop-catalog" id="cotizar">
+      <section className={`shop-catalog ${shownLine ? `is-${shownLine}` : ''}`} id="cotizar" ref={catalogRef}>
         <div className="shop-catalog-head">
-          <h2>Tableros y precios</h2>
-          <input type="search" className="shop-search" placeholder="Buscar por medida, uso o código" aria-label="Buscar productos" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <h2>{searching ? 'Resultados' : `${TABS.find((entry) => entry.key === tab)?.label || 'Productos'} y precios`}{shownDef && !searching ? <small className={`shop-head-line is-${shownDef.key}`}> · {shownDef.short}</small> : null}</h2>
+          <input type="search" className="shop-search" placeholder="Buscar por medida, p. ej. 94 x 95" aria-label="Buscar por medida, uso o código" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
+        {items && <LineSwitch lines={availableLines} value={shownLine} onPick={setPickedLine} />}
         {error && <p className="shop-error">{error}. <a href={helpUrl} target="_blank" rel="noopener noreferrer">Pide tu cotización por WhatsApp</a>.</p>}
         {!items && !error && <p className="shop-loading">Cargando productos…</p>}
 
         {items && searching && (
-          found.length === 0
-            ? <p className="shop-empty">No encontramos «{search.trim()}». Prueba con la medida, por ejemplo 94 x 95.</p>
-            : <ul className="shop-grid">{found.map((item) => <ItemCard key={item.sku} item={item} {...cardProps} />)}</ul>
+          <div aria-live="polite">
+            {found.length === 0
+              ? <p className="shop-empty">No encontramos «{search.trim()}»{shownDef ? ` en ${shownDef.short}` : ''}. Prueba con la medida, por ejemplo 94 x 95.</p>
+              : <ul className="shop-pgrid">{found.map((item) => <ProductCard key={item.sku} variants={[item]} {...cardProps} />)}</ul>}
+            {otherLine && foundElsewhere.length > 0 && (
+              <>
+                <h3 className={`shop-other-line is-${otherLine.key}`}>También en {lineLabel(otherLine)}</h3>
+                <ul className="shop-pgrid">{foundElsewhere.map((item) => <ProductCard key={item.sku} variants={[item]} {...cardProps} />)}</ul>
+              </>
+            )}
+          </div>
         )}
 
         {items && !searching && (
           <>
-            <div className="shop-tabs" role="tablist" aria-label="Tipo de producto">
+            <div className="shop-tabs" role="tablist" aria-label="Tipo de producto" onKeyDown={onTabKey}>
               {TABS.map((entry) => (
-                <button key={entry.key} type="button" role="tab" aria-selected={tab === entry.key} className={tab === entry.key ? 'is-on' : ''} onClick={() => setTab(entry.key)}>{entry.label}</button>
+                <button key={entry.key} type="button" role="tab" id={`shop-tab-${entry.key}`} aria-controls="shop-tabpanel" aria-selected={tab === entry.key} tabIndex={tab === entry.key ? 0 : -1} className={tab === entry.key ? 'is-on' : ''} onClick={() => setTab(entry.key)}>{entry.label} <small>{counts[entry.key]}</small></button>
               ))}
             </div>
 
-            {tab === 'tablero' && (
-              <div className="shop-boards">
-                <p className="shop-hint"><strong>Compara las medidas en cm.</strong> Precios por tablero. Accesorios aparte.</p>
-                {availableLines.map((def, i) => (
-                  <div key={def.key} className="shop-boards-slot">
-                    <div className="shop-group">
-                      <p className={`shop-group-title is-${def.key}`}>{def.tag} · {def.use}</p>
-                      <ul>{groupBoards(all, def.key).map((group) => <BoardRow key={group.key} group={group} cart={cart} onSet={setQty} onOpen={openSheet} />)}</ul>
-                    </div>
-                    {i === 0 && board && <BillboardCard board={board} onOpen={() => setPromoOpen(true)} />}
-                  </div>
-                ))}
-                <button type="button" className="shop-link is-center" onClick={() => document.getElementById('elegir')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>¿Qué tamaño necesito?</button>
-              </div>
-            )}
+            <div role="tabpanel" id="shop-tabpanel" aria-labelledby={`shop-tab-${tab}`} className="shop-tabpanel">
+              {tab === 'tablero' && (
+                <>
+                  <p className="shop-hint"><strong>Compara las medidas en cm.</strong> Precios por tablero. Accesorios aparte.</p>
+                  {board && <BillboardCard board={board} onOpen={() => setPromoOpen(true)} />}
+                  {boardGroups.length === 0
+                    ? <p className="shop-empty">Por ahora no hay tableros{shownDef ? ` de ${shownDef.short}` : ''}.</p>
+                    : <ul className="shop-pgrid">{boardGroups.map((group) => <ProductCard key={group.key} variants={group.variants} {...cardProps} />)}</ul>}
+                  <button type="button" className="shop-link is-center" onClick={() => document.getElementById('elegir')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>¿Qué tamaño necesito?</button>
+                </>
+              )}
 
-            {tab === 'combo' && (
-              combos.length === 0
-                ? <p className="shop-empty">Por ahora no hay combos.</p>
-                : <ul className="shop-grid is-wide">{combos.map((item) => <ItemCard key={item.sku} item={item} {...cardProps} />)}</ul>
-            )}
+              {tab === 'combo' && (
+                combos.length === 0
+                  ? <p className="shop-empty">Por ahora no hay combos{shownDef ? ` de ${shownDef.short}` : ''}.</p>
+                  : <ul className="shop-pgrid is-wide">{combos.map((item) => <ProductCard key={item.sku} variants={[item]} {...cardProps} />)}</ul>
+              )}
 
-            {tab === 'accesorio' && (
-              <>
-                {availableLines.length > 1 && (
-                  <div className="shop-acc-lines" role="group" aria-label="Línea del tablero">
-                    <span>Para tableros</span>
-                    {availableLines.map((def) => (
-                      <button key={def.key} type="button" className={shownAccLine === def.key ? 'is-on' : ''} aria-pressed={shownAccLine === def.key} onClick={() => setAccLine(def.key)}>{def.tag} · {def.use}</button>
-                    ))}
-                  </div>
-                )}
-                {board && <BillboardLine board={board} gift={gift} sfTotal={totals.sf} onOpen={() => setPromoOpen(true)} />}
-                <ul className="shop-grid">{accessories.map((item) => <ItemCard key={item.sku} item={item} {...cardProps} />)}</ul>
-              </>
-            )}
+              {tab === 'accesorio' && (
+                <>
+                  {board && <BillboardLine board={board} gift={gift} sfTotal={totals.sf} onOpen={() => setPromoOpen(true)} />}
+                  {accessories.length === 0
+                    ? <p className="shop-empty">Por ahora no hay accesorios{shownDef ? ` de ${shownDef.short}` : ''}.</p>
+                    : <ul className="shop-pgrid">{accessories.map((item) => <ProductCard key={item.sku} variants={[item]} {...cardProps} />)}</ul>}
+                </>
+              )}
+            </div>
           </>
         )}
         {section?.note && <p className="shop-fine">{String(section.note).replace(/\s*sin factura/gi, '')}</p>}

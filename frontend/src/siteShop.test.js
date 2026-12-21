@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMessage, cartLine, cartLines, cartTotals, colorOf, deliveryMode, deliveryNote, deliveryReady, deliveryText,
   displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, placeName,
+  LINES, guideRowFits, inLine, lineLabel, lineSizeKeys, withoutLine,
   NOTE_MAX, clientNote, quotePayload, quoteSignature, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
 import { matchesQuoteSearch } from './quoteSearch';
@@ -220,5 +221,38 @@ describe('compra nueva del sitio', () => {
     expect(newShopEnabled('', storage)).toBe(true);
     expect(newShopEnabled('', null)).toBe(true);
     expect(newShopEnabled('?compra=actual', null)).toBe(false);
+  });
+
+  it('la línea se nombra con texto y al elegirla se ve lo suyo y lo que el catálogo no clasifica', () => {
+    expect(LINES.map(lineLabel)).toEqual(['Acero — Taller y garaje', 'Armonía — Casa u oficina']);
+    const acero = { sku: 'A', product_line: 'acero' };
+    const armonia = { sku: 'B', product_line: 'armonia' };
+    const sinLinea = { sku: 'C', product_line: '' };
+    const lineaRara = { sku: 'D', product_line: 'otra' };
+    expect([acero, armonia, sinLinea, lineaRara].filter((item) => inLine(item, 'acero')).map((item) => item.sku)).toEqual(['A', 'C', 'D']);
+    expect([acero, armonia, sinLinea, lineaRara].filter((item) => inLine(item, 'armonia')).map((item) => item.sku)).toEqual(['B', 'C', 'D']);
+    expect(inLine(armonia, '')).toBe(true);
+    expect(withoutLine([acero, armonia, sinLinea, lineaRara]).map((item) => item.sku)).toEqual(['C', 'D']);
+  });
+
+  it('un tablero sin línea aparece en las dos líneas y no cuenta como medida de ninguna', () => {
+    const mixed = [
+      ...items,
+      { sku: 'T4764B', name: 'Tablero 47x64 Blanco', product_type: 'tablero', product_line: 'armonia', price: 200, price_cf: 232 },
+      { sku: 'T1099X', name: 'Tablero 10x99 Gris', product_type: 'tablero', product_line: '', price: 90, price_cf: 104 }
+    ];
+    expect(groupBoards(mixed, 'acero').map((group) => group.key)).toEqual(['94x95', '61x95', '10x99']);
+    expect(groupBoards(mixed, 'armonia').map((group) => group.key)).toEqual(['47x64', '10x99']);
+    expect(lineSizeKeys(mixed, 'acero')).toEqual(['94x95', '61x95']);
+    expect(lineSizeKeys(mixed, 'armonia')).toEqual(['47x64']);
+  });
+
+  it('la guía de tamaños muestra solo las filas con medidas de la línea elegida', () => {
+    expect(guideRowFits('1 tablero grande (94x95 cm) o 2 medianos (61x95 cm)', ['94x95', '61x95'])).toBe(true);
+    expect(guideRowFits('1 tablero grande (94x95 cm) o 2 medianos (61x95 cm)', ['47x64'])).toBe(false);
+    expect(guideRowFits('El tablero angosto (10 × 99 cm)', ['10x99'])).toBe(true);
+    expect(guideRowFits('Consulta a un asesor', ['47x64'])).toBe(true);
+    expect(guideRowFits('2 tableros grandes (94x95 cm)', [])).toBe(true);
+    expect(guideRowFits('2 tableros grandes (94x95 cm)', null)).toBe(true);
   });
 });

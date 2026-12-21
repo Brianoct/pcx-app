@@ -3,10 +3,17 @@
 // Sin React, para poder probarla sola.
 
 export const LINES = [
-  { key: 'acero', name: 'PCX Acero', tag: 'ACERO', use: 'Taller y garaje', photoAlt: 'Tablero PCX Acero con herramientas en un taller' },
-  { key: 'armonia', name: 'PCX Armonía', tag: 'ARMONÍA', use: 'Casa u oficina', photoAlt: 'Tablero PCX Armonía con útiles en casa' }
+  { key: 'acero', name: 'PCX Acero', short: 'Acero', tag: 'ACERO', use: 'Taller y garaje', photoAlt: 'Tablero PCX Acero con herramientas en un taller' },
+  { key: 'armonia', name: 'PCX Armonía', short: 'Armonía', tag: 'ARMONÍA', use: 'Casa u oficina', photoAlt: 'Tablero PCX Armonía con útiles en casa' }
 ];
 export const lineDef = (key) => LINES.find((line) => line.key === key) || null;
+// "Acero — Taller y garaje": así se nombra la línea al elegirla.
+export const lineLabel = (def) => (def ? `${def.short} — ${def.use}` : '');
+// Lo que se muestra al elegir una línea: lo de esa línea y lo que el catálogo
+// todavía no clasifica (no se adivina a cuál pertenece, así que no se esconde).
+export const inLine = (item, line) => !line || !lineDef(item?.product_line) || item.product_line === line;
+// Productos sin línea en el catálogo, para avisar a quien lo administra.
+export const withoutLine = (items) => (items || []).filter((item) => !lineDef(item?.product_line));
 
 export const formatBs = (value) => `Bs ${Number(value || 0).toLocaleString('es-BO', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
@@ -49,7 +56,7 @@ export const isAccessory = (item) => !item.is_combo && item.product_type !== 'ta
 export const groupBoards = (items, line) => {
   const groups = new Map();
   for (const item of items) {
-    if (!isBoard(item) || item.product_line !== line) continue;
+    if (!isBoard(item) || !inLine(item, line)) continue;
     const size = parseSize(item.name);
     const key = size ? `${size.w}x${size.h}` : item.sku;
     if (!groups.has(key)) groups.set(key, { key, size, variants: [] });
@@ -85,6 +92,19 @@ export const featuredExtra = (items, line, preferred = FEATURED_EXTRA[line]) => 
 };
 
 // Nombre para mostrar: los tableros dicen su medida con unidad.
+// Medidas de tablero que tiene una línea, como "94x95".
+export const lineSizeKeys = (items, line) => [...new Set((items || [])
+  .filter((item) => isBoard(item) && item.product_line === line)
+  .map((item) => parseSize(item.name)).filter(Boolean).map((size) => `${size.w}x${size.h}`))];
+// Una recomendación de tamaño ("1 tablero grande (94x95 cm)") vale para una
+// línea si esa línea tiene alguna de las medidas que nombra. Sin medidas
+// conocidas (catálogo sin cargar) no se descarta nada.
+export const guideRowFits = (text, sizeKeys) => {
+  if (!sizeKeys || sizeKeys.length === 0) return true;
+  const named = [...String(text || '').matchAll(/(\d{1,3})\s*[x×]\s*(\d{1,3})/gi)].map((m) => `${Number(m[1])}x${Number(m[2])}`);
+  return named.length === 0 || named.some((key) => sizeKeys.includes(key));
+};
+
 export const displayName = (item) => {
   if (!item) return '';
   if (isBoard(item)) {
