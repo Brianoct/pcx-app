@@ -770,11 +770,24 @@ export default function SiteShop({ content, section, preview = false, campaign =
       </section>
 
       <section className={`shop-catalog ${shownLine ? `is-${shownLine}` : ''}`} id="cotizar" ref={catalogRef}>
+        {/* A la izquierda en pantallas anchas; arriba, en una fila, en el celular. */}
+        <aside className="shop-side" aria-label="Línea y cotización">
+          {items && <LineSwitch lines={availableLines} value={shownLine} onPick={setPickedLine} />}
+          <div className="shop-side-quote" role="region" aria-label="Mi cotización">
+            <strong>Mi cotización</strong>
+            {totals.units > 0 ? (
+              <>
+                <span><b>{totals.units} {totals.units === 1 ? 'producto' : 'productos'}</b> · {cart.invoice ? formatBs(cart.invoice === 'cf' ? totals.cf : totals.sf) : `desde ${formatBs(totals.sf)}`}</span>
+                <button type="button" className="shop-btn is-red is-small" onClick={() => setQuoteOpen(true)}>Ver mi cotización</button>
+              </>
+            ) : <span>Agrega un producto para verla aquí.</span>}
+          </div>
+        </aside>
+        <div className="shop-main">
         <div className="shop-catalog-head">
           <h2>{searching ? 'Resultados' : `${TABS.find((entry) => entry.key === tab)?.label || 'Productos'} y precios`}{shownDef && !searching ? <small className={`shop-head-line is-${shownDef.key}`}> · {shownDef.short}</small> : null}</h2>
           <input type="search" className="shop-search" placeholder="Buscar por medida, p. ej. 94 x 95" aria-label="Buscar por medida, uso o código" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        {items && <LineSwitch lines={availableLines} value={shownLine} onPick={setPickedLine} />}
         {error && <p className="shop-error">{error}. <a href={helpUrl} target="_blank" rel="noopener noreferrer">Pide tu cotización por WhatsApp</a>.</p>}
         {!items && !error && <p className="shop-loading">Cargando productos…</p>}
 
@@ -830,6 +843,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
           </>
         )}
         {section?.note && <p className="shop-fine">{String(section.note).replace(/\s*sin factura/gi, '')}</p>}
+        </div>
       </section>
 
       {totals.units > 0 && !quoteOpen && !sheetItem && (

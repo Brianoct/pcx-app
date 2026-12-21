@@ -175,6 +175,7 @@ function Guide({ line = '', sizeKeys = null, helpUrl = '' }) {
         <h2>Cómo elegir</h2>
         <p>{def ? <>Guía para <b className={`lp-guide-line is-${line}`}>{lineLabel(def)}</b>, la línea que estás viendo.</> : 'Lo que necesitas saber antes de comprar.'}</p>
       </div>
+      <div className="lp-guide-top">
       <div className="lp-sell-grid is-two">
         {lines.map((entry) => (
           <article key={entry.name} className={`lp-sell-card ${def && entry.key === line ? `is-current is-${line}` : ''}`}>
@@ -199,7 +200,8 @@ function Guide({ line = '', sizeKeys = null, helpUrl = '' }) {
             : 'Pregunta por WhatsApp qué medida te conviene'}.
         </p>
       )}
-      <div className="lp-sell-grid">
+      </div>
+      <div className="lp-sell-grid lp-guide-facts">
         {GUIDE_FACTS.map((fact) => (
           <article key={fact.title} className="lp-sell-card">
             <h3>{fact.title}</h3>
@@ -360,7 +362,7 @@ function Testimonials({ section }) {
       <div className="lp-section-head">
         <h2>{section.title}</h2>
       </div>
-      <div className="lp-testimonial-grid">
+      <div className="lp-testimonial-grid" role="group" aria-label="Opiniones de clientes" tabIndex={0}>
         {items.map((t, i) => (
           <blockquote key={i} className="lp-testimonial">
             <Stars count={t.stars} />
