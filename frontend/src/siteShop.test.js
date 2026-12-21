@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMessage, cartLine, cartLines, cartTotals, colorOf, deliveryMode, deliveryNote, deliveryReady, deliveryText,
-  displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, placeName,
+  displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, placeName, promoBoard, promoCalendar, weekState,
   LINES, guideRowFits, inLine, lineLabel, lineSizeKeys, withoutLine,
   NOTE_MAX, clientNote, quotePayload, quoteSignature, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
@@ -273,5 +273,76 @@ describe('Navidad: 15% en todos los productos', () => {
     const store = { data: {}, getItem(k) { return this.data[k] || null; }, setItem(k, v) { this.data[k] = v; } };
     saveCart(store, { ...emptyCart(), qty: { T9495N: 1 }, saved: { id: 9, sig: 'x', total: 382.5, percent: 15 } });
     expect(loadCart(store).saved).toEqual({ id: 9, sig: 'x', total: 382.5, percent: 15 });
+  });
+});
+
+describe('calendario del modal de promos', () => {
+  // La misma cartelera que arma el inicio (LandingPage) para una fecha.
+  // `title`: la promo vigente fuera de la oferta (regalo o texto de Marketing).
+  const boardAt = async (iso, title = 'Regalo con tu compra desde 500 Bs') => {
+    const { getCampaign, getEndedOffer } = await import('./cyberMonday');
+    const { getHolidays } = await import('./holidays');
+    const now = Date.parse(iso);
+    const campaign = getCampaign(now, '');
+    const holiday = getHolidays(now, { override: '' });
+    const offer = campaign.live && campaign.title ? campaign : null;
+    return promoBoard({ holiday, offer, endedOffer: offer ? null : getEndedOffer(now, ''), title: offer ? offer.title : title, detail: '' });
+  };
+  const content = { holidays: { weeks: [{ title: 'Regalo de la semana 1' }, { title: 'Promo de Navidad escrita' }] } };
+  const cal = async (iso) => promoCalendar(await boardAt(iso), content).map((w) => [w.tag, w.state, w.dates]);
+  const SEMANA1 = ['Semana 1', 'past', '14 al 20 de diciembre'];
+  const ANIO = ['Año Nuevo', 'next', '28 de diciembre al 3 de enero'];
+  const REYES = ['Reyes', 'next', '4 al 10 de enero'];
+  const offerCal = [SEMANA1, ['Navidad', 'now', '20 al 23 de diciembre'], ANIO, REYES];
+  const endedNavidad = ['Navidad', 'past', '20 al 23 de diciembre'];
+
+  it('antes del 20, la semana 1 es la vigente y Navidad aún no se anuncia', async () => {
+    expect((await cal('2026-12-19T23:59:59-04:00')).slice(0, 2)).toEqual([
+      ['Semana 1', 'now', '14 al 20 de diciembre'], ['Navidad', 'next', '21 al 27 de diciembre']
+    ]);
+  });
+  it('del 20 al 23 inclusive, el 15% es la promo de Navidad, con sus fechas y una sola vez', async () => {
+    for (const iso of ['2026-12-20T00:00:00-04:00', '2026-12-20T23:59:59-04:00', '2026-12-21T00:00:00-04:00', '2026-12-23T23:59:59-04:00']) {
+      const rows = await cal(iso);
+      expect(rows).toEqual(offerCal);
+      expect(rows.filter((row) => row[1] === 'now')).toHaveLength(1);
+    }
+  });
+  it('del 24 al 27, Navidad figura terminada con sus fechas reales y la promo vigente va aparte', async () => {
+    for (const iso of ['2026-12-24T00:00:00-04:00', '2026-12-25T12:00:00-04:00', '2026-12-27T23:59:59-04:00']) {
+      const board = await boardAt(iso);
+      const rows = promoCalendar(board, content);
+      expect(rows.map((w) => [w.tag, w.state, w.dates])).toEqual([SEMANA1, endedNavidad, ['', 'now', 'Hasta el domingo 27'], ANIO, REYES]);
+      // La casilla terminada nombra la oferta real, no el texto de la semana ni el regalo.
+      expect(rows[1].written).toBe('15% off en todos los productos');
+      expect(rows.some((w) => w.dates === '21 al 27 de diciembre')).toBe(false);
+      // Los puntos y las etiquetas de la cartelera tampoco marcan Navidad como vigente.
+      expect(board.weeks.map((_, i) => weekState(board, i))).toEqual(['past', 'past', 'next', 'next']);
+    }
+  });
+  it('del 24 al 27 sin regalo ni texto: solo el calendario, sin casilla vigente ni promo inventada', async () => {
+    for (const iso of ['2026-12-24T00:00:00-04:00', '2026-12-27T23:59:59-04:00']) {
+      const board = await boardAt(iso, '');
+      expect([board.idle, board.title, board.teaser]).toEqual([true, '', 'La promo de Año Nuevo se anuncia el lunes 28']);
+      expect(promoCalendar(board, content).map((w) => [w.tag, w.state, w.dates])).toEqual([SEMANA1, endedNavidad, ANIO, REYES]);
+    }
+    // Fuera de esa semana, sin promo no hay cartelera (como antes).
+    expect(await boardAt('2026-12-19T12:00:00-04:00', '')).toBe(null);
+    expect(await boardAt('2026-12-28T00:00:00-04:00', '')).toBe(null);
+  });
+  it('desde el 28, Año Nuevo es la vigente y Navidad sigue terminada con sus fechas', async () => {
+    expect(await cal('2026-12-28T00:00:00-04:00')).toEqual([SEMANA1, endedNavidad, ['Año Nuevo', 'now', '28 de diciembre al 3 de enero'], REYES]);
+    expect(await cal('2027-01-10T23:59:59-04:00')).toEqual([SEMANA1, endedNavidad, ['Año Nuevo', 'past', '28 de diciembre al 3 de enero'], ['Reyes', 'now', '4 al 10 de enero']]);
+  });
+  it('la oferta terminada se informa desde el 24 a las 00:00, hora de Bolivia', async () => {
+    const { getEndedOffer } = await import('./cyberMonday');
+    expect(getEndedOffer(Date.parse('2026-12-23T23:59:59-04:00'), '')).toBe(null);
+    expect(getEndedOffer(Date.parse('2026-12-24T00:00:00-04:00'), '')).toEqual({ weekTag: 'Navidad', dates: '20 al 23 de diciembre', title: '15% off en todos los productos' });
+    expect(getEndedOffer(Date.parse('2026-12-25T00:00:00-04:00'), 'off')).toBe(null);
+  });
+  it('conserva lo que se escribió para las otras semanas', async () => {
+    expect(promoCalendar(await boardAt('2026-12-21T10:00:00-04:00'), content)[0].written).toBe('Regalo de la semana 1');
+    expect(promoCalendar(await boardAt('2026-12-25T10:00:00-04:00'), content)[0].written).toBe('Regalo de la semana 1');
+    expect(promoCalendar({ title: 'x' })).toEqual([]);
   });
 });
