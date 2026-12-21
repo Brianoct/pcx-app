@@ -4,7 +4,7 @@
 // desde la app sin tocar código. Mientras carga (o si la API falla) se
 // muestra el contenido inicial embebido, así el visitante nunca ve una
 // página en blanco.
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import PublicNav from './PublicNav';
 import { apiRequest } from './apiClient';
@@ -16,7 +16,7 @@ import { getHolidays, giftPromoTitle, holidayPromo } from './holidays';
 import { GiftPromo, HolidayGreeting, HolidayTop } from './HolidayHome';
 import { track } from './siteTrack';
 import SiteShop from './SiteShop';
-import { newShopEnabled } from './siteShop';
+import { guideRowFits, lineDef, lineLabel, newShopEnabled } from './siteShop';
 
 const waUrl = (whatsapp) => {
   const number = String(whatsapp?.number || '').replace(/\D/g, '');
@@ -139,8 +139,8 @@ function Doors({ campaign, content, preview }) {
 // ── Lo que el cliente necesita saber para decidir ─────────────────────────
 // Datos del negocio (no del editor del sitio): si cambian, se cambian aquí.
 const GUIDE_LINES = [
-  { name: 'PCX Acero', text: 'Para herramientas: talleres mecánicos, garajes, carpinterías y fábricas.' },
-  { name: 'PCX Armonía', text: 'Para la casa y la oficina: escritorio y home office, cocina, entrada con llaves y bolsos, manualidades y costura, cuarto de los niños, baño y lavandería.' }
+  { key: 'acero', name: 'PCX Acero', text: 'Para herramientas: talleres mecánicos, garajes, carpinterías y fábricas.' },
+  { key: 'armonia', name: 'PCX Armonía', text: 'Para la casa y la oficina: escritorio y home office, cocina, entrada con llaves y bolsos, manualidades y costura, cuarto de los niños, baño y lavandería.' }
 ];
 const GUIDE_SIZES = [
   { place: 'Garaje de casa', pick: '1 tablero grande (94x95 cm) o 2 medianos (61x95 cm)' },
@@ -160,29 +160,45 @@ const INFO_ITEMS = [
   { q: '¿Y si algo llega dañado?', a: 'Te enviamos la pieza nueva.' }
 ];
 
-function Guide() {
+const scrollToId = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+// Guía para elegir. Con la compra nueva sigue a la línea elegida arriba: su
+// descripción va primero y la tabla de tamaños muestra solo las filas cuyas
+// medidas existen en esa línea (según el catálogo, sin adivinar).
+function Guide({ line = '', sizeKeys = null, helpUrl = '' }) {
+  const def = lineDef(line);
+  const lines = def ? [...GUIDE_LINES].sort((a, b) => Number(b.key === line) - Number(a.key === line)) : GUIDE_LINES;
+  const sizes = def ? GUIDE_SIZES.filter((row) => guideRowFits(row.pick, sizeKeys)) : GUIDE_SIZES;
   return (
-    <section className="lp-sell" id="elegir">
+    <section className={`lp-sell ${def ? `is-line-${line}` : ''}`} id="elegir">
       <div className="lp-section-head">
         <h2>Cómo elegir</h2>
-        <p>Lo que necesitas saber antes de comprar.</p>
+        <p>{def ? <>Guía para <b className={`lp-guide-line is-${line}`}>{lineLabel(def)}</b>, la línea que estás viendo.</> : 'Lo que necesitas saber antes de comprar.'}</p>
       </div>
       <div className="lp-sell-grid is-two">
-        {GUIDE_LINES.map((line) => (
-          <article key={line.name} className="lp-sell-card">
-            <h3>{line.name}</h3>
-            <p>{line.text}</p>
+        {lines.map((entry) => (
+          <article key={entry.name} className={`lp-sell-card ${def && entry.key === line ? `is-current is-${line}` : ''}`}>
+            <h3>{entry.name}{def && entry.key === line && <small> · la que estás viendo</small>}</h3>
+            <p>{entry.text}</p>
           </article>
         ))}
       </div>
-      <div className="lp-sell-sizes">
-        <h3>¿Qué tamaño necesito?</h3>
-        <dl>
-          {GUIDE_SIZES.map((row) => (
-            <div key={row.place}><dt>{row.place}</dt><dd>{row.pick}</dd></div>
-          ))}
-        </dl>
-      </div>
+      {sizes.length > 0 ? (
+        <div className="lp-sell-sizes">
+          <h3>¿Qué tamaño necesito?{def ? ` (${def.short})` : ''}</h3>
+          <dl>
+            {sizes.map((row) => (
+              <div key={row.place}><dt>{row.place}</dt><dd>{row.pick}</dd></div>
+            ))}
+          </dl>
+        </div>
+      ) : (
+        <p className="lp-guide-ask">
+          Para {def.short} todavía no hay una tabla de tamaños. {helpUrl
+            ? <a href={helpUrl} target="_blank" rel="noopener noreferrer" data-tt-event="Contact">Pregunta por WhatsApp qué medida te conviene</a>
+            : 'Pregunta por WhatsApp qué medida te conviene'}.
+        </p>
+      )}
       <div className="lp-sell-grid">
         {GUIDE_FACTS.map((fact) => (
           <article key={fact.title} className="lp-sell-card">
@@ -190,6 +206,43 @@ function Guide() {
             <p>{fact.text}</p>
           </article>
         ))}
+      </div>
+    </section>
+  );
+}
+
+// Índice de la parte baja de la página: guía de la línea, envíos y pagos,
+// opiniones y contacto. Son botones (la app usa # para sus rutas).
+function ShopIndex({ line, hasOpinions }) {
+  const def = lineDef(line);
+  return (
+    <nav className="shop-index" aria-label="Más información">
+      <h2>Antes de cotizar</h2>
+      <ul>
+        <li><button type="button" onClick={() => scrollToId('elegir')}><b>Cómo elegir</b><span>{def ? `Guía para ${lineLabel(def)}` : 'Tamaños y usos'}</span></button></li>
+        <li><button type="button" onClick={() => scrollToId('info')}><b>Envíos y pagos</b><span>Igual para las dos líneas</span></button></li>
+        {hasOpinions && <li><button type="button" onClick={() => scrollToId('testimonios')}><b>Opiniones</b><span>Lo que dicen los clientes</span></button></li>}
+        <li><Link to="/contacto"><b>Contacto</b><span>Tiendas y teléfonos</span></Link></li>
+      </ul>
+    </nav>
+  );
+}
+
+// Cierre de la página: el resumen de la cotización y cómo seguir.
+function ShopClosing({ units, onOpenQuote, helpUrl, preview }) {
+  return (
+    <section className="shop-closing" aria-label="Tu cotización">
+      <div>
+        <h2>Tu cotización</h2>
+        <p role="status">{units > 0
+          ? `Tienes ${units} ${units === 1 ? 'producto' : 'productos'} en tu cotización. Revísala, guárdala y avisa a ventas cuando quieras.`
+          : 'Todavía no agregaste productos. Elige tu línea y agrega un tablero para ver tu cotización.'}</p>
+      </div>
+      <div className="shop-closing-actions">
+        {units > 0
+          ? <button type="button" className="shop-btn is-red" onClick={onOpenQuote}>Ver mi cotización</button>
+          : <button type="button" className="shop-btn is-red" onClick={() => scrollToId('cotizar')}>Ver tableros y precios</button>}
+        <a className="shop-link" data-tt-event="Contact" href={preview ? undefined : helpUrl} target="_blank" rel="noopener noreferrer">Necesito ayuda por WhatsApp</a>
       </div>
     </section>
   );
@@ -242,6 +295,7 @@ const SHOP_NAV = [
   { label: 'Productos', target: 'cotizar' },
   { label: 'Cómo elegir', target: 'elegir' },
   { label: 'Envíos y pagos', target: 'info' },
+  { label: 'Opiniones', target: 'testimonios' },
   { label: 'Contacto', to: '/contacto' }
 ];
 
@@ -350,6 +404,9 @@ export function LandingContent({ content, preview = false }) {
     && newShopEnabled(`${window.location.search}&${String(window.location.hash).split('?')[1] || ''}`, window.sessionStorage));
   const [cartUnits, setCartUnits] = useState(0);
   const [openQuoteTick, setOpenQuoteTick] = useState(0);
+  // Línea elegida en la compra nueva y sus medidas: la guía de abajo la sigue.
+  const [shopLine, setShopLine] = useState({ line: '', sizes: '' });
+  const onLineChange = useCallback((line, sizes) => setShopLine({ line, sizes }), []);
   // Cartelera: la promo escrita para la semana o, si no hay, la de regalo.
   const board = useMemo(() => {
     if (!promoTitle) return null;
@@ -379,7 +436,8 @@ export function LandingContent({ content, preview = false }) {
   const stores = pick('facts')?.stores || null;
   // La galería no se dibuja sin fotos: su enlace del menú tampoco.
   const hasGallery = Boolean(gallery && (gallery.items || []).some((it) => it.before || it.after || it.image));
-  const navLinks = newShop ? SHOP_NAV : SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
+  const hasOpinions = Boolean(testimonials && (testimonials.items || []).length > 0);
+  const navLinks = newShop ? SHOP_NAV.filter((link) => link.target !== 'testimonios' || hasOpinions) : SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
   // Con productos elegidos, el botón del encabezado abre la cotización en vez
   // de un chat vacío.
   const onNavCta = newShop ? (event) => { if (cartUnits > 0) { event.preventDefault(); setOpenQuoteTick((n) => n + 1); } } : undefined;
@@ -392,7 +450,7 @@ export function LandingContent({ content, preview = false }) {
       <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel={newShop && cartUnits > 0 ? 'Ver mi cotización' : 'Cotizar por WhatsApp'} showLogin={false} onCtaClick={onNavCta} />
       <main>
         {newShop ? (
-          <SiteShop content={content} section={quote} preview={preview} campaign={campaign} board={board} gift={gift} openQuoteTick={openQuoteTick} onCartChange={setCartUnits} />
+          <SiteShop content={content} section={quote} preview={preview} campaign={campaign} board={board} gift={gift} openQuoteTick={openQuoteTick} onCartChange={setCartUnits} onLineChange={onLineChange} />
         ) : (
           <>
             <PromoBanner campaign={campaign} content={content} preview={preview} />
@@ -408,12 +466,16 @@ export function LandingContent({ content, preview = false }) {
             {quote && <Quote section={quote} {...shared} />}
           </>
         )}
-        <Guide />
+        {newShop && <ShopIndex line={shopLine.line} hasOpinions={hasOpinions} />}
+        {newShop
+          ? <Guide line={shopLine.line} sizeKeys={shopLine.sizes ? shopLine.sizes.split(',') : null} helpUrl={preview ? '' : whatsappUrl} />
+          : <Guide />}
         {video && <Video section={video} {...shared} />}
         {gallery && <Gallery section={gallery} {...shared} />}
         <Info stores={stores} />
         {testimonials && <Testimonials section={testimonials} {...shared} />}
         {holiday && <HolidayGreeting holiday={holiday} />}
+        {newShop && <ShopClosing units={cartUnits} onOpenQuote={() => setOpenQuoteTick((n) => n + 1)} helpUrl={whatsappUrl} preview={preview} />}
       </main>
       <footer className="lp-footer">
         <span>{content.footer?.text || 'PCX · Hecho en Bolivia'}</span>
