@@ -13684,12 +13684,10 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
   .lp .shop-side-quote { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; background: #fff; border: 1px solid #e2ded5; font-size: 0.9rem; color: #44403c; }
   .lp .shop-side-quote strong { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #57534e; }
   .lp .shop-side-quote b { color: var(--lp-ink); }
-  /* La cotización vive en la columna y en el encabezado: sin barra flotante. */
-  .lp .shop-bar { display: none; }
-  .lp.is-shop { padding-bottom: 0; }
 }
-/* Con la barra de cotización abajo, el pie de página queda libre. */
-@media (max-width: 959px) { .lp.is-shop { padding-bottom: 88px; } }
+/* Ya no hay barra flotante de cotización: nada tapa el contenido al bajar. */
+.lp.is-shop { padding-bottom: 0; }
+.lp .shop-sent { bottom: 12px; }
 /* Índice: una fila de accesos, no cuatro bloques. */
 .lp .shop-index { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 0; }
 .lp .shop-index h2 { margin: 0; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: #57534e; }
@@ -13734,12 +13732,18 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .lp.is-shop .lp-stars { font-size: 0.85rem; }
 .lp.is-shop .lp-testimonial footer { gap: 10px; font-size: 0.88rem; }
 .lp.is-shop .lp-testimonial footer img, .lp.is-shop .lp-testimonial .lp-avatar { width: 32px; height: 32px; font-size: 0.85rem; }
-.lp.is-shop .lp-testimonial-grid:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 4px; }
+.lp-testimonial-nav { display: none; }
 @media (min-width: 860px) {
   .lp.is-shop .lp-guide-top { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: stretch; }
   .lp.is-shop .lp-sell-sizes { display: flex; flex-direction: column; justify-content: center; }
 }
 @media (max-width: 719px) {
-  .lp.is-shop .lp-testimonial-grid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -20px; padding: 0 20px 8px; scroll-padding-left: 20px; }
-  .lp.is-shop .lp-testimonial { flex: 0 0 82%; scroll-snap-align: start; }
+  .lp.is-shop .lp-testimonial-grid { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -20px; padding: 0 20px 8px; scroll-padding-inline: 20px; overscroll-behavior-x: contain; }
+  .lp.is-shop .lp-testimonial { flex: 0 0 84%; scroll-snap-align: start; }
+  /* El último queda con su margen: no se corta contra el borde. */
+  .lp.is-shop .lp-testimonial-grid::after { content: ''; flex: 0 0 10px; }
+  .lp.is-shop .lp-testimonial-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 1120px; margin: 0 auto 10px; font-size: 0.88rem; color: #44403c; }
+  .lp.is-shop .lp-testimonial-nav button { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid #cfcabd; background: #fff; color: var(--lp-ink); font: inherit; font-weight: 700; cursor: pointer; }
+  .lp.is-shop .lp-testimonial-nav button:disabled { opacity: 0.45; cursor: default; }
+  .lp.is-shop .lp-testimonial-nav button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
 }

@@ -846,12 +846,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
         </div>
       </section>
 
-      {totals.units > 0 && !quoteOpen && !sheetItem && (
-        <div className="shop-bar" role="region" aria-label="Mi cotización">
-          <span><b>{totals.units} {totals.units === 1 ? 'producto' : 'productos'}</b> · {cart.invoice ? formatBs(cart.invoice === 'cf' ? totals.cf : totals.sf) : `desde ${formatBs(totals.sf)}`}</span>
-          <button type="button" className="shop-btn is-light" onClick={() => setQuoteOpen(true)}>Ver mi cotización</button>
-        </div>
-      )}
+      {/* Sin barra flotante: la cotización se abre desde el encabezado (siempre a la vista), la columna lateral y el cierre de la página. */}
       {sent && <p className="shop-sent" role="status">Se abrió WhatsApp con el aviso listo para que lo envíes. Tu cotización sigue guardada.</p>}
 
       {sheetItem && !quoteOpen && !promoOpen && (
