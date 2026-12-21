@@ -4,7 +4,7 @@
 // desde la app sin tocar código. Mientras carga (o si la API falla) se
 // muestra el contenido inicial embebido, así el visitante nunca ve una
 // página en blanco.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import PublicNav from './PublicNav';
 import { apiRequest } from './apiClient';
@@ -175,6 +175,7 @@ function Guide({ line = '', sizeKeys = null, helpUrl = '' }) {
         <h2>Cómo elegir</h2>
         <p>{def ? <>Guía para <b className={`lp-guide-line is-${line}`}>{lineLabel(def)}</b>, la línea que estás viendo.</> : 'Lo que necesitas saber antes de comprar.'}</p>
       </div>
+      <div className="lp-guide-top">
       <div className="lp-sell-grid is-two">
         {lines.map((entry) => (
           <article key={entry.name} className={`lp-sell-card ${def && entry.key === line ? `is-current is-${line}` : ''}`}>
@@ -199,7 +200,8 @@ function Guide({ line = '', sizeKeys = null, helpUrl = '' }) {
             : 'Pregunta por WhatsApp qué medida te conviene'}.
         </p>
       )}
-      <div className="lp-sell-grid">
+      </div>
+      <div className="lp-sell-grid lp-guide-facts">
         {GUIDE_FACTS.map((fact) => (
           <article key={fact.title} className="lp-sell-card">
             <h3>{fact.title}</h3>
@@ -354,13 +356,40 @@ function Gallery({ section }) {
 
 function Testimonials({ section }) {
   const items = section.items || [];
+  const rowRef = useRef(null);
+  const [current, setCurrent] = useState(0);
   if (items.length === 0) return null;
+  // En el celular las opiniones van en una fila: se deslizan con el dedo o
+  // con los botones Anterior y Siguiente, que dicen cuál se está viendo.
+  const cards = () => [...(rowRef.current?.children || [])];
+  const onScroll = () => {
+    const row = rowRef.current;
+    if (!row) return;
+    const left = row.getBoundingClientRect().left;
+    const nearest = cards().reduce((best, card, i) => (Math.abs(card.getBoundingClientRect().left - left) < Math.abs(cards()[best].getBoundingClientRect().left - left) ? i : best), 0);
+    // Al final del recorrido la última tarjeta es la que se ve entera.
+    setCurrent(row.scrollLeft + row.clientWidth >= row.scrollWidth - 2 ? items.length - 1 : nearest);
+  };
+  const go = (index) => {
+    const row = rowRef.current;
+    const card = cards()[index];
+    if (!row || !card) return;
+    row.scrollTo({ left: row.scrollLeft + card.getBoundingClientRect().left - row.getBoundingClientRect().left - parseFloat(getComputedStyle(row).paddingLeft || 0), behavior: 'smooth' });
+    setCurrent(index);
+  };
   return (
     <section className="lp-testimonials" id="testimonios">
       <div className="lp-section-head">
         <h2>{section.title}</h2>
       </div>
-      <div className="lp-testimonial-grid">
+      {items.length > 1 && (
+        <div className="lp-testimonial-nav">
+          <button type="button" onClick={() => go(current - 1)} disabled={current === 0} aria-label="Opinión anterior">‹ Anterior</button>
+          <span aria-live="polite">Opinión {current + 1} de {items.length}</span>
+          <button type="button" onClick={() => go(current + 1)} disabled={current === items.length - 1} aria-label="Opinión siguiente">Siguiente ›</button>
+        </div>
+      )}
+      <div className="lp-testimonial-grid" role="group" aria-label="Opiniones de clientes" ref={rowRef} onScroll={onScroll}>
         {items.map((t, i) => (
           <blockquote key={i} className="lp-testimonial">
             <Stars count={t.stars} />
@@ -447,7 +476,7 @@ export function LandingContent({ content, preview = false }) {
   return (
     <div className={`lp ${holiday ? 'is-fiestas' : ''} ${newShop ? 'is-shop' : ''}`}>
       <CampaignStrip campaign={campaign} />
-      <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel={newShop && cartUnits > 0 ? 'Ver mi cotización' : 'Cotizar por WhatsApp'} showLogin={false} onCtaClick={onNavCta} />
+      <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel={newShop && cartUnits > 0 ? `Ver mi cotización (${cartUnits})` : 'Cotizar por WhatsApp'} showLogin={false} onCtaClick={onNavCta} />
       <main>
         {newShop ? (
           <SiteShop content={content} section={quote} preview={preview} campaign={campaign} board={board} gift={gift} openQuoteTick={openQuoteTick} onCartChange={setCartUnits} onLineChange={onLineChange} />
