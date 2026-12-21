@@ -12,6 +12,7 @@ const { resolveGeoDestination } = require('../lib/geo');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, getUserDisplayName } = require('../lib/util');
 const { SITE_VENDOR, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
+const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, dropCampaignStampIfBelow, resolveQuoteCampaign } = require('../lib/quoteCampaign');
 
 const router = express.Router();
 
@@ -105,6 +106,7 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
     gift_qty,
     gift_items,
     selected_promo_id,
+    campaign_key,
     delivery_fee_bs,
     delivery_label,
     delivery_gps,
@@ -169,6 +171,8 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
   let subtotalValue;
   let totalValue;
   let discountPercentValue;
+  // Campaña de descuento del sitio vigente AHORA (hora del servidor), o null.
+  let quoteCampaign;
   try {
     lineItemsWithDisplay = parseAndNormalizeQuoteRows(rows);
     subtotalValue = Number(subtotal);
@@ -190,9 +194,21 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
     if (totalValue - subtotalValue - (deliveryFields.fee || 0) > 0.01) {
       throw createHttpError(400, 'El total no puede ser mayor al subtotal');
     }
+    // Navidad y demás campañas del sitio: la cotización nueva debe traer al
+    // menos ese descuento. Fuera de fecha devuelve null y nada cambia.
+    quoteCampaign = resolveQuoteCampaign({
+      subtotal: subtotalValue,
+      total: totalValue,
+      deliveryFee: deliveryFields.fee || 0,
+      declaredKey: campaign_key
+    });
+    // El % guardado nunca queda por debajo del de la campaña aplicada.
+    if (quoteCampaign && subtotalValue > 0) {
+      discountPercentValue = Math.max(discountPercentValue, quoteCampaign.campaign.percent);
+    }
   } catch (err) {
     const statusCode = err?.statusCode || 400;
-    return res.status(statusCode).json({ error: err.message || 'Datos inválidos en la cotización' });
+    return res.status(statusCode).json({ error: err.message || 'Datos inválidos en la cotización', ...(err?.code ? { code: err.code } : {}) });
   }
 
   pruneQuoteSaveIdempotencyCache();
@@ -274,12 +290,19 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
     // de ESTE cliente, está activo y no venció. El % sale del cupón, no del
     // cliente HTTP — nadie inventa descuentos desde el navegador.
     let couponDiscountForStorage = 0;
+    let couponCodeForStorage = coupon_code ? String(coupon_code).trim().toUpperCase() : null;
     if (coupon_code) {
       const couponCheck = await validateCouponForRedemption(client, coupon_code, customer_phone);
       if (!couponCheck.ok) {
         throw createHttpError(400, couponCheck.error || 'Cupón inválido');
       }
       couponDiscountForStorage = couponCheck.discount_percent;
+      // En campaña no se suman: un cupón que no la supera no se canjea y el
+      // cliente lo conserva para otra compra.
+      if (!couponBeatsCampaign(couponCheck.discount_percent, quoteCampaign?.campaign)) {
+        couponCodeForStorage = null;
+        couponDiscountForStorage = 0;
+      }
     }
 
     // Destino canónico: si viene dest_geo_id, el catálogo manda — los campos
@@ -322,7 +345,7 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
         vendorDisplayName,
         venta_type,
         discountPercentValue,
-        coupon_code ? String(coupon_code).trim().toUpperCase() : null,
+        couponCodeForStorage,
         couponDiscountForStorage,
         giftSelection.gift_name,
         giftSelection.gift_sku,
@@ -360,8 +383,12 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
       selectedPromoId: selectedPromoIdValue,
       selectedPromoIds: selectedPromoIdsValue,
       lineItems: lineItemsWithDisplay,
-      giftItems: effectiveGiftItems(giftSelection)
+      giftItems: effectiveGiftItems(giftSelection),
+      replacedBy: quoteCampaign ? { name: quoteCampaign.campaign.name, tools: REPLACED_PROMO_TOOLS } : null
     });
+    // El sello de la campaña va primero: es lo que la proforma muestra como
+    // motivo del descuento, también al reimprimirla después.
+    if (quoteCampaign) promoSnapshot.unshift(quoteCampaign.stamp);
     if (promoSnapshot.length > 0) {
       await client.query('UPDATE quotes SET promos = $1 WHERE id = $2', [JSON.stringify(promoSnapshot), quoteId]);
     }
@@ -394,7 +421,7 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
 
     // Si la cotización nace ya cobrada (o trae cupón), dejar el canje y los
     // tickets al día de inmediato (no bloqueante).
-    if (coupon_code || FINALIZED_QUOTE_STATUSES.includes(normalizedStatus)) {
+    if (couponCodeForStorage || FINALIZED_QUOTE_STATUSES.includes(normalizedStatus)) {
       await syncPromoTicketsForQuote(quoteId);
     }
 
@@ -404,7 +431,10 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
         ? `Cotización guardada y asignada a ${carteraOwnerName} (cliente de su cartera)`
         : 'Cotización guardada',
       assigned_to: carteraOwnerName,
-      promos: promoSnapshot
+      promos: promoSnapshot,
+      campaign: quoteCampaign ? quoteCampaign.stamp : null,
+      discount_percent: discountPercentValue,
+      coupon_code: couponCodeForStorage
     };
     if (idempotencyCacheKey) {
       quoteSaveIdempotencyCache.set(idempotencyCacheKey, {
@@ -422,7 +452,7 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
     }
     console.error(err);
     const statusCode = err?.statusCode || 500;
-    res.status(statusCode).json({ error: err.message || 'Error al guardar cotización' });
+    res.status(statusCode).json({ error: err.message || 'Error al guardar cotización', ...(err?.code ? { code: err.code } : {}) });
   } finally {
     client.release();
   }
@@ -1281,7 +1311,17 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
 
     // La promo de accesorios estampada se recalcula con las líneas nuevas:
     // el monto impreso en la proforma siempre cuadra con los ítems editados.
-    const refreshedPromos = await refreshAccessoryDiscountSnapshot(client, currentQuote.promos, lineItemsWithDisplay);
+    // Sello de campaña (Navidad…): se conserva mientras la cotización siga
+    // llevando ese descuento; si la edición lo bajó, se quita. Editar nunca
+    // agrega la campaña a una cotización que no la tenía.
+    const promosWithoutCampaign = dropCampaignStampIfBelow(currentQuote.promos, {
+      subtotal: subtotalValue,
+      total: totalValue,
+      deliveryFee: deliveryFieldsUpdate ? (deliveryFieldsUpdate.fee || 0) : Number(currentQuote.delivery_fee_bs || 0)
+    });
+    const promosBeforeRefresh = promosWithoutCampaign || currentQuote.promos;
+    const refreshedPromos = (await refreshAccessoryDiscountSnapshot(client, promosBeforeRefresh, lineItemsWithDisplay))
+      || promosWithoutCampaign;
     if (refreshedPromos) {
       await client.query('UPDATE quotes SET promos = $1 WHERE id = $2', [JSON.stringify(refreshedPromos), quoteId]);
     }

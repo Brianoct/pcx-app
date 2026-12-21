@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { pool } = require('../db');
 const { authenticateToken, requireRole } = require('../lib/authMiddleware');
 const { PROMO_TOOL_TYPES, giftRemaining, loadGiftUsage } = require('../lib/promos');
+const { quoteCampaignsPayload } = require('../lib/quoteCampaign');
 
 const router = express.Router();
 
@@ -138,7 +139,9 @@ router.get('/api/promos/active', authenticateToken, async (_req, res) => {
         row.gift_products = (row.gift_products || []).map((item) => ({ ...item, remaining: giftRemaining(row, usage, item.sku) }));
       }
     }
-    res.json({ promos: rows });
+    // Campaña de descuento del sitio que Cotizar aplica sola, con la hora del
+    // servidor para decidir el corte.
+    res.json({ promos: rows, ...quoteCampaignsPayload() });
   } catch (err) {
     console.error('Error cargando promos activas:', err);
     res.status(500).json({ error: 'No se pudieron cargar promociones activas' });

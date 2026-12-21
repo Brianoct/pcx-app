@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import logo from './assets/logo.png';
 import { generateModernQuotePdf } from './quotePdf';
+import { discountLabelFor } from './quoteCampaign';
 import { canAccessPanel } from './roleAccess';
 import { apiRequest } from './apiClient';
 import { useOutbox } from './OutboxProvider';
@@ -2105,6 +2106,9 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
               <span>
                 Descuento: −{(Number(editingQuote.subtotal || 0) * Math.max(0, Math.min(100, Number(editingQuote.discount_percent || 0))) / 100).toFixed(2)} Bs
                 {' '}({Number(editingQuote.discount_percent || 0).toFixed(2)}%)
+                {/* Cotizada en campaña: el descuento es el de la oferta, no uno negociado. */}
+                {discountLabelFor(editingQuote.promos, editingQuote.discount_percent) !== 'Descuento'
+                  && ` · ${discountLabelFor(editingQuote.promos, editingQuote.discount_percent)}`}
               </span>
               {accessoryPromoOf(editingQuote) && (
                 <span style={{ color: '#0f766e' }}>

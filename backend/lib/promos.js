@@ -225,7 +225,9 @@ const refreshAccessoryDiscountSnapshot = async (client, promos, lineItems) => {
 // combinan (el servidor lo rechaza); sin grupo, combinan libremente. Se
 // mantienen los contratos viejos: selectedPromoId (una sola) y undefined
 // (clientes/scripts legacy = aplicar todas las que califican).
-const applyPromosToNewQuote = async (client, { quoteId, total, status, customerPhone, customerName, hasGift = false, selectedPromoId, selectedPromoIds, lineItems = [], giftItems = [] }) => {
+// `replacedBy` = { name, tools }: campaña de descuento vigente y los tipos de
+// promo que reemplaza en esta venta.
+const applyPromosToNewQuote = async (client, { quoteId, total, status, customerPhone, customerName, hasGift = false, selectedPromoId, selectedPromoIds, lineItems = [], giftItems = [], replacedBy = null }) => {
   let requestedIds;
   if (Array.isArray(selectedPromoIds)) {
     requestedIds = [...new Set(selectedPromoIds.map((value) => Number.parseInt(value, 10)))];
@@ -246,6 +248,15 @@ const applyPromosToNewQuote = async (client, { quoteId, total, status, customerP
       err.statusCode = 400;
       throw err;
     }
+    // Campaña de descuento vigente (lib/quoteCampaign.js): no viaja con las
+    // promos que reemplaza. Si la pantalla marcó una, se frena antes de
+    // imprimir dos beneficios que no se suman.
+    const replaced = replacedBy ? tools.find((tool) => replacedBy.tools.includes(tool.tool)) : null;
+    if (replaced) {
+      const err = new Error(`«${replaced.name}» no se suma con ${replacedBy.name}. Recarga la página y vuelve a guardar.`);
+      err.statusCode = 409;
+      throw err;
+    }
     // Exclusividad por grupo: dos promos del mismo grupo no viajan juntas.
     const groupOwner = new Map();
     for (const tool of tools) {
@@ -258,6 +269,9 @@ const applyPromosToNewQuote = async (client, { quoteId, total, status, customerP
       }
       groupOwner.set(group, tool.name);
     }
+  } else if (replacedBy) {
+    // Cliente legacy (aplica todas las que califican): las reemplazadas no entran.
+    tools = tools.filter((tool) => !replacedBy.tools.includes(tool.tool));
   }
   if (tools.length === 0) return [];
   const snapshot = [];

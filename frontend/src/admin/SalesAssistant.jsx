@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiRequest, API_BASE } from '../apiClient';
 import { generateModernQuotePdf } from '../quotePdf';
 import CustomerHub from '../crm/CustomerHub';
+import { campaignPricing, stampFor } from '../quoteCampaign';
+import useQuoteCampaign from '../useQuoteCampaign';
 
 const MEDIA_TYPES = ['image', 'video', 'audio', 'document'];
 
@@ -449,6 +451,11 @@ function SalesAssistant({ token, user }) {
   const removeRow = (index) => setQuoteRows((prev) => prev.filter((_, i) => i !== index));
 
   const subtotal = quoteRows.reduce((sum, r) => sum + Number(r.lineTotal || 0), 0);
+  // Campaña de descuento del sitio (Navidad): se aplica sola, igual que en
+  // Cotizar. Fuera de fecha `campaign` es null y el total es el subtotal.
+  const { campaign: quoteCampaign, campaignNow, resync: resyncCampaign } = useQuoteCampaign(token);
+  const pricing = campaignPricing({ subtotal: Number(subtotal.toFixed(2)), campaign: quoteCampaign });
+  const quoteTotal = Number(pricing.total.toFixed(2));
 
   const normalizedProductQuery = productQuery.trim().toLowerCase();
   const productSearchResults = normalizedProductQuery
@@ -477,7 +484,15 @@ function SalesAssistant({ token, user }) {
     const customerName = customerNameInput.trim() || (conversation.contact_name || '').trim() || 'Cliente WhatsApp';
     const customerPhone = (conversation.contact_phone || '').trim();
     const destination = destinationInput.trim();
-    if (!window.confirm(`¿Crear cotización para ${customerName} por ${money(subtotal)}?`)) return;
+    if ((campaignNow()?.key || null) !== (quoteCampaign?.key || null)) {
+      await resyncCampaign();
+      setError('La oferta vigente cambió y el total se recalculó. Revísalo y vuelve a crear la cotización.');
+      return;
+    }
+    const confirmText = quoteCampaign
+      ? `¿Crear cotización para ${customerName} por ${money(quoteTotal)}? (${quoteCampaign.name} ${quoteCampaign.percent}% ya aplicado; precio de lista ${money(subtotal)})`
+      : `¿Crear cotización para ${customerName} por ${money(subtotal)}?`;
+    if (!window.confirm(confirmText)) return;
 
     setCreatingQuote(true);
     setError('');
@@ -504,7 +519,8 @@ function SalesAssistant({ token, user }) {
             lineTotal: r.lineTotal
           })),
           subtotal: Number(subtotal.toFixed(2)),
-          total: Number(subtotal.toFixed(2)),
+          total: quoteTotal,
+          ...(quoteCampaign ? { discount_percent: quoteCampaign.percent, campaign_key: quoteCampaign.key } : {}),
           status: 'Cotizado'
         }
       });
@@ -516,9 +532,16 @@ function SalesAssistant({ token, user }) {
         storeLocation,
         department: destination,
         rows: quoteRows,
-        subtotal: Number(subtotal.toFixed(2))
+        subtotal: Number(subtotal.toFixed(2)),
+        total: quoteTotal,
+        discountPercent: quoteCampaign ? quoteCampaign.percent : 0,
+        discountAmount: pricing.discountAmount,
+        // Promos estampadas por el servidor (incluye el sello de la campaña).
+        promos: Array.isArray(res?.promos) && res.promos.length > 0 ? res.promos : [stampFor(quoteCampaign)].filter(Boolean)
       });
     } catch (err) {
+      // El servidor decide si la oferta está vigente: se toma su hora.
+      if (err?.payload?.code === 'campaign_ended' || err?.payload?.code === 'campaign_required') await resyncCampaign();
       setError(err?.message || 'No se pudo crear la cotización.');
     } finally {
       setCreatingQuote(false);
@@ -544,7 +567,10 @@ function SalesAssistant({ token, user }) {
         dateText: new Date().toLocaleDateString('es-BO'),
         rows: quoteResult.rows,
         subtotal: quoteResult.subtotal,
-        total: quoteResult.subtotal
+        discountPercent: quoteResult.discountPercent || 0,
+        discountAmount: quoteResult.discountAmount || 0,
+        total: quoteResult.total ?? quoteResult.subtotal,
+        promos: quoteResult.promos || []
       });
       const blob = doc.output('blob');
       const file = new File([blob], filename, { type: 'application/pdf' });
@@ -923,7 +949,13 @@ function SalesAssistant({ token, user }) {
                 </div>
 
                 <div className="sales-ia-quote-foot">
-                  <strong>Total: {money(subtotal)}</strong>
+                  {quoteCampaign && quoteRows.length > 0 ? (
+                    <strong>
+                      🎄 {quoteCampaign.name} {quoteCampaign.percent}%: {money(subtotal)} − {money(pricing.discountAmount)} = Total: {money(quoteTotal)}
+                    </strong>
+                  ) : (
+                    <strong>Total: {money(subtotal)}</strong>
+                  )}
                   <button type="button" className="btn" onClick={createQuote} disabled={creatingQuote || quoteRows.length === 0}>
                     {creatingQuote ? 'Creando…' : 'Crear cotización'}
                   </button>

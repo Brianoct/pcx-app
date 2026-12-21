@@ -12835,6 +12835,13 @@ button.vc-kpi {
 .qt-total-line strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .qt-total-line.is-discount strong { color: var(--accent-primary); }
 .qt-total-line.is-promo strong { color: #0f766e; }
+.qt-campaign { display: grid; gap: 2px; padding: 8px 10px; border: 1px solid #f0c8a0; border-left: 4px solid #b91c1c; border-radius: 10px; background: #fff7ed; font-size: 0.8rem; color: #7c2d12; }
+.qt-campaign strong { font-size: 0.88rem; color: #991b1b; }
+.qt-discount-note { grid-column: 1 / -1; margin: 0; font-size: 0.74rem; color: #78716c; }
+.qt-line-total.has-campaign { display: inline-flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+.qt-line-total.has-campaign .qt-line-list { font-size: 0.76rem; font-weight: 600; color: var(--text-secondary); text-decoration: line-through; }
+.qt-line-final { font-size: 0.9rem; font-weight: 800; color: #b91c1c; }
+.quote-promo-replaced { font-style: italic; opacity: 0.8; }
 .qt-discount-editor { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px; border-radius: 10px; background: #faf8f5; }
 .qt-discount-editor label { display: grid; gap: 2px; font-size: 0.7rem; font-weight: 600; color: #78716c; }
 .qt-discount-editor input { width: 100%; padding: 7px 8px; border: 1px solid #e7e0d8; border-radius: 8px; background: #fff; color: var(--text-primary); font: inherit; font-size: 0.9rem; font-weight: 700; }
@@ -12892,6 +12899,9 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
   .qt-line { grid-template-columns: minmax(0, 1fr) auto 32px; row-gap: 4px; }
   .qt-line-total { grid-column: 1; grid-row: 2; text-align: left; min-width: 0; color: var(--text-secondary); }
   .qt-line-total::after { content: ' Bs'; font-weight: 600; }
+  .qt-line-total.has-campaign { flex-direction: row; align-items: baseline; gap: 6px; }
+  .qt-line-total.has-campaign::after { content: none; }
+  .qt-line-final::after { content: ' Bs'; font-weight: 600; }
   .qt-line .qt-stepper { grid-row: 1 / span 2; }
   .qt-line-del { grid-row: 1 / span 2; }
 }
