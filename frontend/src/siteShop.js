@@ -140,7 +140,7 @@ export const loadCart = (storage, now = Date.now()) => {
       name: String(saved.name || '').slice(0, 120),
       phone: String(saved.phone || '').slice(0, 40),
       request: saved.request && typeof saved.request.key === 'string' && typeof saved.request.sig === 'string' ? { key: saved.request.key, sig: saved.request.sig } : null,
-      saved: saved.saved && Number.isInteger(saved.saved.id) && typeof saved.saved.sig === 'string' ? { id: saved.saved.id, sig: saved.saved.sig, total: Number(saved.saved.total) || 0 } : null
+      saved: saved.saved && Number.isInteger(saved.saved.id) && typeof saved.saved.sig === 'string' ? { id: saved.saved.id, sig: saved.saved.sig, total: Number(saved.saved.total) || 0, percent: Number(saved.saved.percent) || 0 } : null
     };
   } catch { return emptyCart(); }
 };
@@ -273,7 +273,7 @@ export const quotePayload = (cart, request, note = '') => ({
 // Lleva lo mismo que la cotización en pantalla: productos con cantidad,
 // factura, entrega y subtotal referencial. Es un pedido de cotización, no una
 // compra confirmada: cierra pidiendo que PCX confirme.
-export const buildMessage = ({ intro, lines, invoice, city = '', place = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '', reference = 0, name = '' }) => {
+export const buildMessage = ({ intro, lines, invoice, city = '', place = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '', allProducts = false, reference = 0, name = '' }) => {
   const priceOf = (line) => (invoice === 'cf' ? line.cf : line.sf);
   const total = lines.reduce((sum, line) => sum + line.qty * priceOf(line), 0);
   const line = lineDef(cartLine(lines));
@@ -296,7 +296,8 @@ export const buildMessage = ({ intro, lines, invoice, city = '', place = '', del
   const noShipping = ships ? ' (sin envío)' : '';
   if (percent > 0) {
     parts.push(`Subtotal: ${formatBs(total)}`);
-    parts.push(`${promoName || 'Promoción'}, pedido armado por mí en la web: ${percent}% de descuento`);
+    // `allProducts`: la oferta vale para todo, con o sin asesor.
+    parts.push(allProducts ? `${promoName || 'Promoción'}: ${percent}% de descuento en todos los productos` : `${promoName || 'Promoción'}, pedido armado por mí en la web: ${percent}% de descuento`);
     parts.push(`Subtotal referencial: ${formatBs(Math.round(total * (100 - percent)) / 100)}${noShipping}`);
   } else {
     parts.push(`Subtotal referencial: ${formatBs(total)}${noShipping}`);

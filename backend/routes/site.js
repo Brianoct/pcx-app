@@ -10,6 +10,7 @@ const { loadProductCatalogRows } = require('../lib/products');
 const { normalizeCatalogImageUrl } = require('../lib/customerMenu');
 const { getActivePromoTools, giftRemaining, loadGiftUsage } = require('../lib/promos');
 const { COMPLETED_STATUSES } = require('../lib/reporting');
+const { activeSiteCampaign } = require('../lib/siteCampaign');
 
 const router = express.Router();
 
@@ -66,6 +67,12 @@ const normalizeType = (value) => {
 // ventas pagadas descuentan. Sin promo de regalo activa devuelve promo: null.
 router.get('/api/site/gift-promo', async (req, res) => {
   try {
+    // Una campaña de descuento que reemplaza al regalo: el sitio no lo ofrece
+    // mientras dura. La promo de regalo y su historial no se tocan.
+    if (activeSiteCampaign()?.replacesGift) {
+      res.set('Cache-Control', 'public, max-age=30');
+      return res.json({ promo: null });
+    }
     const tools = (await getActivePromoTools()).filter((tool) => tool.tool === 'regalo'
       && Array.isArray(tool.config?.gift_items) && tool.config.gift_items.length > 0);
     // Si hay varias, manda la de elección; si no, la primera.

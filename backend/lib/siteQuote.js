@@ -3,8 +3,11 @@
 // compartido (routes/customerMenu.js), pero sin vendedor: queda sin asignar.
 // Los precios se calculan aquí con el catálogo; lo que mande el navegador
 // como precio se ignora. En «Cotizado» no se descuenta stock.
+// El único descuento que se guarda es el de la campaña vigente del sitio
+// (lib/siteCampaign.js), decidido aquí por la fecha del servidor.
 const { parseAndNormalizeQuoteRows } = require('./quotes');
 const { createHttpError } = require('./util');
+const { activeSiteCampaign, discountedTotal } = require('./siteCampaign');
 
 const SITE_CITIES = ['La Paz', 'El Alto', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potosí', 'Sucre', 'Tarija', 'Trinidad', 'Cobija', 'Otra ciudad'];
 const SITE_STORE_CITIES = ['Cochabamba', 'Santa Cruz'];
@@ -117,14 +120,14 @@ const buildSiteQuoteRows = ({ qtyBySku, ventaType }, products, combos) => {
 // Guarda la cotización. `client` es una conexión propia (pg): aquí se abre y
 // se cierra la transacción. Un reintento con la misma `request_key` devuelve
 // la cotización ya guardada en vez de crear otra.
-const createSiteQuote = async (client, body) => {
+const createSiteQuote = async (client, body, now = Date.now()) => {
   const input = validateSiteQuoteInput(body);
   const detail = originDetail(input.requestKey);
   await client.query('BEGIN');
   try {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [detail]);
     const existing = await client.query(
-      `SELECT id, created_at, subtotal, total FROM quotes
+      `SELECT id, created_at, subtotal, total, discount_percent FROM quotes
        WHERE origen_detalle = $1 AND created_at > NOW() - INTERVAL '${DEDUPE_DAYS} days'
        ORDER BY id LIMIT 1`,
       [detail]
@@ -132,7 +135,7 @@ const createSiteQuote = async (client, body) => {
     if (existing.rowCount > 0) {
       await client.query('COMMIT');
       const row = existing.rows[0];
-      return { quote_id: row.id, created_at: row.created_at, subtotal: Number(row.subtotal), total: Number(row.total), duplicate: true };
+      return { quote_id: row.id, created_at: row.created_at, subtotal: Number(row.subtotal), total: Number(row.total), discount_percent: Number(row.discount_percent || 0), duplicate: true };
     }
 
     const skus = [...input.qtyBySku.keys()];
@@ -152,10 +155,15 @@ const createSiteQuote = async (client, body) => {
     );
     const lineItems = buildSiteQuoteRows(input, products.rows, combos.rows);
     const subtotal = lineItems.reduce((sum, row) => sum + Number(row.lineTotal || 0), 0);
+    // Campaña vigente: el descuento queda aplicado en la cotización guardada.
+    const campaign = activeSiteCampaign(now);
+    const discountPercent = campaign ? campaign.percent : 0;
+    const total = campaign ? discountedTotal(subtotal, discountPercent) : subtotal;
     const ships = input.mode === 'entrega';
     const notes = [
       'Cotización hecha por el cliente en el sitio web. Sin vendedor asignado.',
       `Entrega: ${deliverySummary(input)}.`,
+      campaign ? `${campaign.name}: ${discountPercent}% de descuento en todos los productos (${campaign.datesLabel}), ya aplicado al total.` : null,
       ships ? 'El envío no está cotizado ni incluido en el total.' : null,
       input.replaces ? `El cliente la cambió: reemplaza a la cotización N.º ${input.replaces}.` : null,
       input.clientNote ? `Nota del sitio (sin verificar): ${input.clientNote}` : null
@@ -170,12 +178,12 @@ const createSiteQuote = async (client, body) => {
       RETURNING id, created_at`,
       [
         null, input.customerName, input.customerPhone, DEPARTMENT_BY_CITY[input.city] || null, null, notes,
-        null, null, input.mode === 'recojo' ? input.city : DEFAULT_STORE, SITE_VENDOR, input.ventaType, 0,
-        JSON.stringify(lineItems), subtotal, subtotal, 'Cotizado', detail
+        null, null, input.mode === 'recojo' ? input.city : DEFAULT_STORE, SITE_VENDOR, input.ventaType, discountPercent,
+        JSON.stringify(lineItems), subtotal, total, 'Cotizado', detail
       ]
     );
     await client.query('COMMIT');
-    return { quote_id: inserted.rows[0].id, created_at: inserted.rows[0].created_at, subtotal, total: subtotal, duplicate: false };
+    return { quote_id: inserted.rows[0].id, created_at: inserted.rows[0].created_at, subtotal, total, discount_percent: discountPercent, duplicate: false };
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch { /* la conexión ya se cerró */ }
     throw err;

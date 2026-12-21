@@ -256,3 +256,22 @@ describe('compra nueva del sitio', () => {
     expect(guideRowFits('2 tableros grandes (94x95 cm)', null)).toBe(true);
   });
 });
+
+describe('Navidad: 15% en todos los productos', () => {
+  const lines = cartLines({ qty: { T9495N: 2 } }, items);
+  it('el mensaje dice que el descuento vale para todo, no solo por armar el pedido en la web', () => {
+    const text = buildMessage({ lines, invoice: 'sf', percent: 15, promoName: 'Navidad', allProducts: true, reference: 77 });
+    expect(text).toContain('Subtotal: Bs 900');
+    expect(text).toContain('Navidad: 15% de descuento en todos los productos');
+    expect(text).toContain('Subtotal referencial: Bs 765');
+    expect(text).not.toContain('armado por mí');
+  });
+  it('otras campañas conservan su texto', () => {
+    expect(buildMessage({ lines, invoice: 'sf', percent: 20, promoName: 'Cyber Monday' })).toContain('Cyber Monday, pedido armado por mí en la web: 20% de descuento');
+  });
+  it('la cotización guardada recuerda el descuento que aplicó el servidor', () => {
+    const store = { data: {}, getItem(k) { return this.data[k] || null; }, setItem(k, v) { this.data[k] = v; } };
+    saveCart(store, { ...emptyCart(), qty: { T9495N: 1 }, saved: { id: 9, sig: 'x', total: 382.5, percent: 15 } });
+    expect(loadCart(store).saved).toEqual({ id: 9, sig: 'x', total: 382.5, percent: 15 });
+  });
+});

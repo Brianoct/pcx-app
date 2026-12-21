@@ -127,14 +127,16 @@ export function GiftPromo({ gift }) {
   );
 }
 
-export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null }) {
+// `offer`: oferta de campaña ({ title, detail, until }) que reemplaza a la
+// promo de la semana mientras dura.
+export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null, offer = null }) {
   const { index, week, weeks, christmas } = holiday;
   const written = holidayPromo(content, index);
   // Sin texto escrito para la semana, la portada anuncia la promo de regalo.
-  const promo = written.title || !gift
+  const promo = offer ? { title: offer.title, detail: offer.detail } : written.title || !gift
     ? written
     : { title: giftPromoTitle(gift), detail: gift.mode === 'eleccion' && gift.gifts.length > 1 ? `Elige 1 de ${gift.gifts.length} regalos. Hasta agotar.` : 'Hasta agotar.' };
-  const next = weeks[index + 1] || null;
+  const next = offer ? null : weeks[index + 1] || null;
   const deadline = String(content?.holidays?.christmas_deadline || '').trim();
   return (
     <section className="lp-fx" id="comprar">
@@ -160,7 +162,7 @@ export function HolidayTop({ holiday, content, preview, assistedUrl, gift = null
               {weeks.map((w, i) => <span key={w.tag} className={i <= index ? 'is-done' : ''} />)}
             </div>
             <p className="lp-fx-promo-until">
-              Vale hasta el {week.until}.{next ? ` El ${next.reveal} llega la promo de ${next.tag}.` : ''}
+              Vale hasta el {offer?.until || week.until}.{next ? ` El ${next.reveal} llega la promo de ${next.tag}.` : ''}
             </p>
           </div>
           <div className="lp-fx-promo-actions">

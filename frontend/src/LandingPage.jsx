@@ -418,7 +418,7 @@ export function LandingContent({ content, preview = false }) {
   // para que Marketing vea sus promos antes de la fecha.
   const holiday = useMemo(() => getHolidays(undefined, { force: preview }), [preview]);
   // Promo de regalo vigente (Promos → Regalo por compra), con lo que queda.
-  const [gift, setGift] = useState(null);
+  const [activeGift, setGift] = useState(null);
   useEffect(() => {
     let alive = true;
     apiRequest('/api/site/gift-promo')
@@ -426,7 +426,11 @@ export function LandingContent({ content, preview = false }) {
       .catch(() => { /* sin promo de regalo */ });
     return () => { alive = false; };
   }, []);
-  const promoTitle = (holiday ? holidayPromo(content, holiday.index).title : '') || giftPromoTitle(gift);
+  // Oferta de campaña con título propio (Navidad: 15 % en todo). Mientras
+  // dura reemplaza al regalo y a la promo escrita de la semana: no se suman.
+  const offer = campaign.live && campaign.title ? campaign : null;
+  const gift = offer?.replacesGift ? null : activeGift;
+  const promoTitle = offer ? offer.title : ((holiday ? holidayPromo(content, holiday.index).title : '') || giftPromoTitle(gift));
   // Compra nueva (tableros y precios en la primera pantalla). Es la de todos;
   // ?compra=actual muestra la anterior.
   const [newShop] = useState(() => !preview && typeof window !== 'undefined'
@@ -439,11 +443,15 @@ export function LandingContent({ content, preview = false }) {
   // Cartelera: la promo escrita para la semana o, si no hay, la de regalo.
   const board = useMemo(() => {
     if (!promoTitle) return null;
+    if (offer) {
+      const first = offer.datesLabel.charAt(0).toUpperCase() + offer.datesLabel.slice(1);
+      return { title: offer.title, detail: `${first}. Con o sin asesor, sin compra mínima.`, until: offer.until, weeks: holiday?.weeks || null, index: holiday?.index ?? 0, offer: true };
+    }
     const written = holiday ? holidayPromo(content, holiday.index) : { title: '', detail: '' };
     const detail = written.title ? written.detail
       : gift ? (gift.mode === 'eleccion' && gift.gifts.length > 1 ? `Elige 1 de ${gift.gifts.length} regalos. Hasta agotar.` : 'Hasta agotar.') : '';
     return { title: promoTitle, detail, until: holiday?.week.until || '', weeks: holiday?.weeks || null, index: holiday?.index ?? 0 };
-  }, [promoTitle, holiday, content, gift]);
+  }, [promoTitle, holiday, content, gift, offer]);
   const holidayMessage = promoTitle
     ? `Hola PCX, quiero que un asesor me ayude con mi pedido. Vi la promo de la semana: ${promoTitle}.`
     : 'Hola PCX, quiero que un asesor me ayude a armar mi pedido y conocer la promo de la semana.';
@@ -474,8 +482,9 @@ export function LandingContent({ content, preview = false }) {
   // al pedido sin haber elegido ve la pregunta ahí: nadie se la salta.
   const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle, gift };
   return (
-    <div className={`lp ${holiday ? 'is-fiestas' : ''} ${newShop ? 'is-shop' : ''}`}>
-      <CampaignStrip campaign={campaign} />
+    <div className={`lp ${holiday ? 'is-fiestas' : ''} ${campaign.live && campaign.key === 'nav' ? 'is-navidad' : ''} ${newShop ? 'is-shop' : ''}`}>
+      {/* La oferta con título propio ya va en la cartelera: sin franja repetida. */}
+      {!board?.offer && <CampaignStrip campaign={campaign} />}
       <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel={newShop && cartUnits > 0 ? `Ver mi cotización (${cartUnits})` : 'Cotizar por WhatsApp'} showLogin={false} onCtaClick={onNavCta} />
       <main>
         {newShop ? (
@@ -484,7 +493,7 @@ export function LandingContent({ content, preview = false }) {
           <>
             <PromoBanner campaign={campaign} content={content} preview={preview} />
             {holiday
-              ? <HolidayTop holiday={holiday} content={content} preview={preview} assistedUrl={whatsappUrl} gift={gift} />
+              ? <HolidayTop holiday={holiday} content={content} preview={preview} assistedUrl={whatsappUrl} gift={gift} offer={board?.offer ? board : null} />
               : <Doors campaign={campaign} content={content} preview={preview} />}
             {/* Fuera de fiestas, la promo de regalo se explica justo antes del pedido. */}
             {!holiday && gift && (
