@@ -8,6 +8,7 @@ const geoip = require('fast-geoip');
 const { pool } = require('../db');
 const { authenticateToken, requireRole } = require('../lib/authMiddleware');
 const { REPORTING_TIMEZONE } = require('../lib/reporting');
+const { isSandboxRequest } = require('../lib/requestContext');
 
 const router = express.Router();
 
@@ -84,39 +85,47 @@ router.post('/api/site/track', trackLimiter, async (req, res) => {
   return res.status(204).end();
 });
 
+const SPANS = [7, 14, 30, 90];
+const spanOf = (days) => (SPANS.includes(Number(days)) ? Number(days) : 14);
+
 const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
-  const span = [7, 14, 30, 90].includes(Number(days)) ? Number(days) : 14;
+  const span = spanOf(days);
   const day = `(e.created_at AT TIME ZONE '${REPORTING_TIMEZONE}')::date`;
   const today = `(NOW() AT TIME ZONE '${REPORTING_TIMEZONE}')::date`;
-  const inRange = `${day} > ${today} - $1::int AND ${day} <= ${today}`;
+  // Los últimos `span` días de Bolivia, hoy incluido. Se compara created_at
+  // directo (sin envolverlo en una función) para que sirva el índice por fecha.
+  const dayStart = (date) => `((${date})::timestamp AT TIME ZONE '${REPORTING_TIMEZONE}')`;
+  const inRange = `e.created_at >= ${dayStart(`${today} - ($1::int - 1)`)} AND e.created_at < ${dayStart(`${today} + 1`)}`;
 
-  const [dailyRes, stageRes, deviceRes, lineRes, productRes, sendRes, assistRes, placeRes] = await Promise.all([
+  // Una consulta a la vez: con las ocho en paralelo la tarjeta ocupaba casi
+  // todas las conexiones y frenaba al resto del panel.
+  const queries = [
     // Cada visitante cuenta una vez por día, con el origen de su primera visita.
-    db.query(
+    () => db.query(
       `SELECT to_char(d, 'YYYY-MM-DD') AS day, source, COUNT(*)::int AS visitors FROM (
          SELECT DISTINCT ON (${day}, e.visitor_id) ${day} AS d, e.source
          FROM site_events e WHERE ${inRange} ORDER BY ${day}, e.visitor_id, e.created_at
        ) t GROUP BY 1, 2`,
       [span]
     ),
-    db.query(
+    () => db.query(
       `SELECT stage, COUNT(*)::int AS visitors FROM (
          SELECT e.visitor_id, MAX(CASE e.event ${Object.entries(STAGE).map(([k, v]) => `WHEN '${k}' THEN ${v}`).join(' ')} ELSE 0 END) AS stage
          FROM site_events e WHERE ${inRange} GROUP BY 1
        ) t GROUP BY 1`,
       [span]
     ),
-    db.query(
+    () => db.query(
       `SELECT COALESCE(device, 'sin dato') AS device, COUNT(DISTINCT e.visitor_id)::int AS visitors
        FROM site_events e WHERE ${inRange} AND e.event = 'visit' GROUP BY 1`,
       [span]
     ),
-    db.query(
+    () => db.query(
       `SELECT e.line, e.event, COUNT(DISTINCT e.visitor_id)::int AS visitors
        FROM site_events e WHERE ${inRange} AND e.line IS NOT NULL AND e.event IN ('line', 'add', 'send') GROUP BY 1, 2`,
       [span]
     ),
-    db.query(
+    () => db.query(
       `SELECT e.sku, COALESCE(p.name, c.name || ' (Combo)', e.sku) AS name, COUNT(*)::int AS adds, COUNT(DISTINCT e.visitor_id)::int AS visitors
        FROM site_events e
        LEFT JOIN products p ON UPPER(p.sku) = e.sku
@@ -125,24 +134,27 @@ const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
        GROUP BY 1, 2 ORDER BY adds DESC, name ASC LIMIT 10`,
       [span]
     ),
-    db.query(
+    () => db.query(
       `SELECT COUNT(*)::int AS orders, COALESCE(SUM(e.total), 0)::numeric AS total, COALESCE(SUM(e.units), 0)::int AS units
        FROM site_events e WHERE ${inRange} AND e.event = 'send'`,
       [span]
     ),
-    db.query(
+    () => db.query(
       `SELECT COUNT(DISTINCT e.visitor_id)::int AS visitors FROM site_events e WHERE ${inRange} AND e.event = 'assist'`,
       [span]
     ),
     // Cada visitante cuenta una vez, en el lugar de su primera visita del periodo.
-    db.query(
+    () => db.query(
       `SELECT country, region, city, COUNT(*)::int AS visitors FROM (
          SELECT DISTINCT ON (e.visitor_id) e.country, e.region, e.city
          FROM site_events e WHERE ${inRange} AND e.event = 'visit' ORDER BY e.visitor_id, e.created_at
        ) t GROUP BY 1, 2, 3`,
       [span]
     )
-  ]);
+  ];
+  const results = [];
+  for (const run of queries) results.push(await run());
+  const [dailyRes, stageRes, deviceRes, lineRes, productRes, sendRes, assistRes, placeRes] = results;
 
   const todayRes = await db.query(`SELECT to_char(${today}, 'YYYY-MM-DD') AS today`);
   const end = Date.parse(`${todayRes.rows[0].today}T00:00:00Z`);
@@ -204,9 +216,47 @@ const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
   };
 };
 
+// El cálculo recorre todas las visitas del periodo. Para que abrir el panel
+// (o los reintentos del navegador) no lo repitan, el resultado se guarda unos
+// minutos y dos pedidos iguales comparten un mismo cálculo. Corre en una sola
+// conexión, con un tope de tiempo.
+const STATS_TTL_MS = 5 * 60 * 1000;
+const STATS_QUERY_TIMEOUT_MS = 50 * 1000;
+const statsCache = new Map(); // clave → { at, data } | { promise }
+
+const cachedSiteStats = (days, { now = Date.now(), compute = null } = {}) => {
+  const span = spanOf(days);
+  const key = `${isSandboxRequest() ? 'sandbox' : 'real'}:${span}`;
+  const hit = statsCache.get(key);
+  if (hit?.promise) return hit.promise;
+  if (hit && now - hit.at < STATS_TTL_MS) return Promise.resolve(hit.data);
+  const started = Date.now();
+  const promise = (compute ? compute(span) : computeOnOneConnection(span))
+    .then((data) => {
+      statsCache.set(key, { at: Date.now(), data });
+      const took = Date.now() - started;
+      if (took > 5000) console.warn(`Estadísticas del sitio (${span} días): el cálculo tardó ${took} ms`);
+      return data;
+    })
+    .catch((err) => { statsCache.delete(key); throw err; });
+  statsCache.set(key, { promise });
+  return promise;
+};
+
+const computeOnOneConnection = async (span) => {
+  const client = await pool.connect();
+  try {
+    await client.query(`SET statement_timeout = ${STATS_QUERY_TIMEOUT_MS}`);
+    return await computeSiteStats({ days: span }, client);
+  } finally {
+    await client.query('RESET statement_timeout').catch(() => {});
+    client.release();
+  }
+};
+
 router.get('/api/admin/site-stats', authenticateToken, requireRole(['admin']), async (req, res) => {
   try {
-    res.json(await computeSiteStats({ days: req.query.days }));
+    res.json(await cachedSiteStats(req.query.days));
   } catch (err) {
     console.error('Error en estadísticas del sitio:', err);
     res.status(500).json({ error: 'No se pudo calcular las visitas del sitio' });
@@ -215,3 +265,6 @@ router.get('/api/admin/site-stats', authenticateToken, requireRole(['admin']), a
 
 module.exports = router;
 module.exports.computeSiteStats = computeSiteStats;
+module.exports.cachedSiteStats = cachedSiteStats;
+module.exports.statsCache = statsCache;
+module.exports.STATS_TTL_MS = STATS_TTL_MS;

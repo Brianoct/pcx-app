@@ -24,7 +24,9 @@ export default function SiteVisitorsCard({ token }) {
 
   useEffect(() => {
     let alive = true;
-    apiRequest(`/api/admin/site-stats?days=${days}`, { token })
+    // El cálculo puede tardar con muchas visitas: se espera más que lo normal
+    // y no se reintenta (cada reintento volvía a lanzar el cálculo entero).
+    apiRequest(`/api/admin/site-stats?days=${days}`, { token, timeoutMs: 60000, retries: 0 })
       .then((data) => { if (alive) setResult({ days, data }); })
       .catch((err) => { if (alive) setResult({ days, error: err.message || 'No se pudo cargar' }); });
     return () => { alive = false; };
