@@ -150,11 +150,20 @@ const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
          FROM site_events e WHERE ${inRange} AND e.event = 'visit' ORDER BY e.visitor_id, e.created_at
        ) t GROUP BY 1, 2, 3`,
       [span]
+    ),
+    // Origen del periodo: cada visitante cuenta una sola vez, con el origen de
+    // su primera visita. Así los orígenes suman el total de visitantes.
+    () => db.query(
+      `SELECT source, COUNT(*)::int AS visitors FROM (
+         SELECT DISTINCT ON (e.visitor_id) e.source
+         FROM site_events e WHERE ${inRange} ORDER BY e.visitor_id, e.created_at
+       ) t GROUP BY 1`,
+      [span]
     )
   ];
   const results = [];
   for (const run of queries) results.push(await run());
-  const [dailyRes, stageRes, deviceRes, lineRes, productRes, sendRes, assistRes, placeRes] = results;
+  const [dailyRes, stageRes, deviceRes, lineRes, productRes, sendRes, assistRes, placeRes, sourceRes] = results;
 
   const todayRes = await db.query(`SELECT to_char(${today}, 'YYYY-MM-DD') AS today`);
   const end = Date.parse(`${todayRes.rows[0].today}T00:00:00Z`);
@@ -166,7 +175,7 @@ const computeSiteStats = async ({ days = 14 } = {}, db = pool) => {
     daily.push({ day: iso, visitors: Object.values(bySource).reduce((a, b) => a + b, 0), by_source: bySource });
   }
   const sources = SOURCES
-    .map((source) => ({ source, visitors: daily.reduce((sum, d) => sum + (d.by_source[source] || 0), 0) }))
+    .map((source) => ({ source, visitors: sourceRes.rows.find((r) => r.source === source)?.visitors || 0 }))
     .filter((s) => s.visitors > 0)
     .sort((a, b) => b.visitors - a.visitors);
 
