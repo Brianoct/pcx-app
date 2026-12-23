@@ -94,7 +94,7 @@ function CommissionConfig({ token }) {
   }
 
   const rows = [
-    { key: 'ventas_lider_percent', label: 'Ventas Líder (% sobre ventas de equipo + propias)' },
+    { key: 'ventas_lider_percent', label: 'Ventas Líder (% sobre el total de ventas)' },
     { key: 'ventas_top_percent', label: 'Ventas top (% sobre ventas propias)' },
     { key: 'ventas_regular_percent', label: 'Asesor de ventas (% sobre ventas propias)' },
     { key: 'almacen_percent', label: 'Almacén (% sobre ventas del almacén local)' },

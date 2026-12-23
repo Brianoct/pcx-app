@@ -86,8 +86,6 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
 
   const allSalesDateFilter = buildDateFilter(month, year, 'q', 2);
   if (allSalesDateFilter.error) return res.status(400).json({ error: allSalesDateFilter.error });
-  const teamDateFilter = buildDateFilter(month, year, 'q', 4);
-  if (teamDateFilter.error) return res.status(400).json({ error: teamDateFilter.error });
   const ownDateFilter = buildDateFilter(month, year, 'q', 3);
   if (ownDateFilter.error) return res.status(400).json({ error: ownDateFilter.error });
   const almacenDateFilter = buildDateFilter(month, year, 'q', 3);
@@ -132,6 +130,7 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
 
     const percentOfAllSales = (rate, percentLabel) => res.json({
       commission: allSales * rate,
+      all_sales: allSales,
       isTopSeller: false,
       topSellerEmail: null,
       breakdown: {
@@ -159,27 +158,8 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
     }
 
     if (isVentasLider) {
-      // Ventas Lider: configurable % on own sales + all users with exactly Ventas role.
-      const teamSalesRes = await pool.query(
-        `SELECT COALESCE(SUM(q.total), 0) AS total_sales
-         FROM commission_entries q
-         JOIN users u ON u.id = q.user_id
-         WHERE q.kind = ANY($1::text[])
-           AND u.is_active = TRUE
-           AND (LOWER(u.role) = $2 OR u.id = $3)${teamDateFilter.sql}`,
-        [COMMISSION_SALE_KINDS, ROLE_KEYS.ventas, req.user.id, ...teamDateFilter.params]
-      );
-      const teamSales = Number(teamSalesRes.rows[0]?.total_sales || 0);
-      return res.json({
-        commission: teamSales * rateVentasLider,
-        isTopSeller: false,
-        topSellerEmail: null,
-        breakdown: {
-          role: req.user.role,
-          rate: rateVentasLider,
-          source: `${Number(commissionSettings.ventas_lider_percent || 0)}% ventas equipo + propias`
-        }
-      });
+      // Ventas Lider: % de todas las ventas, igual que los demás líderes.
+      return percentOfAllSales(rateVentasLider, Number(commissionSettings.ventas_lider_percent || 0));
     }
 
     // Usuarios de ventas: quien lidera ventas recibe 12%, los demás 8%.
@@ -443,41 +423,8 @@ router.get('/api/commission/current/orders', authenticateToken, async (req, res)
       });
     }
 
-    // Ventas Lider: ventas del equipo Ventas + propias en estados completados.
-    if (isVentasLider) {
-      const teamDateFilter = buildDateFilter(month, year, 'q', 4);
-      if (teamDateFilter.error) return res.status(400).json({ error: teamDateFilter.error });
-
-      const result = await pool.query(
-        `SELECT q.quote_id AS id, q.created_at, qq.created_at AS quote_created_at, qq.customer_name, q.total, qq.status, q.reason,
-                q.store_location, q.user_id, u.email AS seller_email
-         FROM commission_entries q
-         LEFT JOIN quotes qq ON qq.id = q.quote_id
-         JOIN users u ON u.id = q.user_id
-         WHERE q.kind = ANY($1::text[])
-           AND u.is_active = TRUE
-           AND (LOWER(u.role) = $2 OR u.id = $3)${teamDateFilter.sql}
-         ORDER BY q.created_at DESC, q.id DESC`,
-        [COMMISSION_SALE_KINDS, ROLE_KEYS.ventas, req.user.id, ...teamDateFilter.params]
-      );
-      const totalSales = result.rows.reduce((acc, row) => acc + Number(row.total || 0), 0);
-      return res.json({
-        role: req.user.role,
-        criteria: {
-          statuses: PAID_STATUSES,
-          team_role: ROLE_KEYS.ventas,
-          include_own_user_id: req.user.id,
-          month: month !== undefined ? Number.parseInt(month, 10) : null,
-          year: year !== undefined ? Number.parseInt(year, 10) : null
-        },
-        total_sales: totalSales,
-        orders_count: result.rows.length,
-        orders: result.rows
-      });
-    }
-
-    // Marketing Lider y Admin: todas las ventas completadas.
-    if (isMarketingLider || isAdmin) {
+    // Marketing Lider, Ventas Lider y Admin: todas las ventas completadas.
+    if (isMarketingLider || isVentasLider || isAdmin) {
       const allSalesDateFilter = buildDateFilter(month, year, 'q', 2);
       if (allSalesDateFilter.error) return res.status(400).json({ error: allSalesDateFilter.error });
 
@@ -524,7 +471,7 @@ router.get('/api/commission/current/orders', authenticateToken, async (req, res)
 // KPIs del mes elegido, ranking del equipo (solo líderes/global) y los últimos
 // 6 meses para comparar. Mismas reglas de comisión que /api/commission/current
 // y Pagos: mejor en ventas → ventas_top_percent, asesor → ventas_regular_percent,
-// líder → ventas_lider_percent × (equipo + propias).
+// líder → ventas_lider_percent × todas las ventas.
 const MONTHS_ES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const HISTORY_MONTHS = 6;
 
@@ -573,6 +520,19 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
       [COMMISSION_SALE_KINDS, toDateStr(windowStart), toDateStr(windowEnd)]
     );
 
+    // Todas las ventas de cada mes, de cualquier usuario: base del líder.
+    const allSalesRes = await pool.query(
+      `SELECT to_char(date_trunc('month', ${createdExpr}), 'YYYY-MM') AS month_start,
+              COALESCE(SUM(q.total), 0) AS total_sales
+       FROM commission_entries q
+       WHERE q.kind = ANY($1::text[])
+         AND date_trunc('month', ${createdExpr}) >= $2::date
+         AND date_trunc('month', ${createdExpr}) < $3::date
+       GROUP BY 1`,
+      [COMMISSION_SALE_KINDS, toDateStr(windowStart), toDateStr(windowEnd)]
+    );
+    const allSalesByMonth = new Map(allSalesRes.rows.map((row) => [row.month_start, Number(row.total_sales || 0)]));
+
     const settings = await loadCommissionSettings();
     const topPercent = Number(settings.ventas_top_percent || 0);
     const regularPercent = Number(settings.ventas_regular_percent || 0);
@@ -615,7 +575,7 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
         .map((u) => ({ id: u.user_id, sales: get(u.user_id).sales }))
         .sort((a, b) => (b.sales - a.sales) || (a.id - b.id));
       const topSellerId = sellers.length > 0 && sellers[0].sales > 0 ? sellers[0].id : null;
-      const sellersTotal = sellers.reduce((sum, s) => sum + s.sales, 0);
+      const allSales = allSalesByMonth.get(key) || 0;
       const perUser = new Map();
       let teamSales = 0;
       let teamClosed = 0;
@@ -629,8 +589,8 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
           commission = sales * (isTop ? topPercent : regularPercent) / 100;
           rule = isTop ? `Mejor en ventas (${topPercent}%)` : `Asesor de ventas (${regularPercent}%)`;
         } else if (isLider(u.role)) {
-          commission = (sellersTotal + sales) * liderPercent / 100;
-          rule = `Líder de ventas (${liderPercent}% equipo + propias)`;
+          commission = allSales * liderPercent / 100;
+          rule = `Líder de ventas (${liderPercent}% del total de ventas)`;
         }
         perUser.set(u.user_id, {
           sales: round2(sales),

@@ -17,6 +17,13 @@ const countryName = (code) => {
   try { return new Intl.DisplayNames(['es'], { type: 'region' }).of(code) || code; } catch { return code; }
 };
 const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
+// Para mostrar: una parte chica pero real no se lee como «0%».
+const pctText = (part, whole) => {
+  const value = pct(part, whole);
+  if (value === 0 && part > 0) return '<1%';
+  if (value === 100 && part < whole) return '>99%';
+  return `${value}%`;
+};
 
 export default function SiteVisitorsCard({ token }) {
   const [days, setDays] = useState(14);
@@ -72,7 +79,7 @@ export default function SiteVisitorsCard({ token }) {
             </div>
             <div className="ls-tile">
               <span className="ls-tile-name">De visitante a pedido</span>
-              <strong className="ls-tile-value">{pct(data.funnel[4].visitors, top)}%</strong>
+              <strong className="ls-tile-value">{pctText(data.funnel[4].visitors, top)}</strong>
               <span className="ls-tile-detail">{data.funnel[4].visitors} de {top} enviaron un pedido</span>
             </div>
             <div className="ls-tile">
@@ -90,11 +97,11 @@ export default function SiteVisitorsCard({ token }) {
                   <li key={step.key}>
                     <div className="sv-funnel-row">
                       <span>{i + 1}. {step.label}</span>
-                      <strong>{step.visitors} <em>{pct(step.visitors, top)}%</em></strong>
+                      <strong>{step.visitors} <em>{pctText(step.visitors, top)}</em></strong>
                     </div>
                     <div className="sv-bar"><span style={{ width: `${Math.max(step.visitors > 0 ? 2 : 0, pct(step.visitors, top))}%` }} /></div>
                     {i > 0 && data.funnel[i - 1].visitors > 0 && (
-                      <small>Se pierde {pct(data.funnel[i - 1].visitors - step.visitors, data.funnel[i - 1].visitors)}% respecto al paso anterior</small>
+                      <small>Se pierde {pctText(data.funnel[i - 1].visitors - step.visitors, data.funnel[i - 1].visitors)} respecto al paso anterior</small>
                     )}
                   </li>
                 ))}
@@ -106,7 +113,7 @@ export default function SiteVisitorsCard({ token }) {
               <ul className="sv-list">
                 {data.sources.map((s) => (
                   <li key={s.source}>
-                    <div className="sv-funnel-row"><span>{SOURCE_LABEL[s.source] || s.source}</span><strong>{s.visitors} <em>{pct(s.visitors, top)}%</em></strong></div>
+                    <div className="sv-funnel-row"><span>{SOURCE_LABEL[s.source] || s.source}</span><strong>{s.visitors} <em>{pctText(s.visitors, top)}</em></strong></div>
                     <div className="sv-bar is-soft"><span style={{ width: `${pct(s.visitors, top)}%` }} /></div>
                   </li>
                 ))}

@@ -74,11 +74,6 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
   const topSeller = sellers[0] || null;
   const topSellerId = topSeller && topSeller.sales > 0 ? topSeller.id : null;
 
-  // Ventas Líder base: all users whose role is exactly Ventas, plus own sales.
-  const ventasTeamSales = users
-    .filter((u) => String(u.role || '').toLowerCase() === ROLE_KEYS.ventas)
-    .reduce((sum, u) => sum + (salesByUser.get(Number(u.id)) || 0), 0);
-
   // Almacén: 'Enviado' totals of the local warehouse, one query per distinct
   // city among almacén users (mirrors the regexp matching of the personal rule).
   const almacenCities = new Map();
@@ -116,8 +111,9 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
       commission = allSales * rateMarketingLider;
       source = `${Number(settings.marketing_lider_percent || 0)}% de todas las ventas`;
     } else if (role === ROLE_KEYS.ventasLider) {
-      commission = (ventasTeamSales + ownSales) * rateVentasLider;
-      source = `${Number(settings.ventas_lider_percent || 0)}% ventas equipo + propias`;
+      // Igual que los demás roles de liderazgo: % de todas las ventas.
+      commission = allSales * rateVentasLider;
+      source = `${Number(settings.ventas_lider_percent || 0)}% del total de ventas`;
     } else if (isSalesRole(u.role)) {
       const isTop = topSellerId === Number(u.id);
       commission = ownSales * (isTop ? rateVentasTop : rateVentasRegular);
