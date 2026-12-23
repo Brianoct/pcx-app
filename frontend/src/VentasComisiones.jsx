@@ -333,7 +333,7 @@ export default function VentasComisiones({ token, goals = null, panel = null }) 
           )}
 
           <p className="vc-note">
-            ℹ️ La posición se calcula por ventas del mes. El mejor en ventas gana {data.settings?.top_percent}% y los asesores {data.settings?.regular_percent}%; el líder gana {data.settings?.lider_percent}% del equipo + propias.
+            ℹ️ La posición se calcula por ventas del mes. El mejor en ventas gana {data.settings?.top_percent}% y los asesores {data.settings?.regular_percent}%; el líder gana {data.settings?.lider_percent}% del total de ventas.
           </p>
         </>
       )}

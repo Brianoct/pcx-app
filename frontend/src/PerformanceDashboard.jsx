@@ -127,14 +127,17 @@ function PerformanceDashboard({ token, user, role, access }) {
             }
 
             if (isVentasLiderRole(row.role)) {
-              const base = row.totalVentas + salesTeamTotal;
+              // Líder: % de todas las ventas. El total lo da el servidor a
+              // quien cobra sobre todas; si no llega, se usa el del equipo.
+              const allSales = Number(commissionData?.all_sales);
+              const base = Number.isFinite(allSales) ? allSales : row.totalVentas + salesTeamTotal;
               const liderPercent = Number(settingsData?.ventas_lider_percent ?? 5);
               return {
                 ...row,
                 displayRole: 'Ventas Lider',
                 rate: liderPercent / 100,
                 commission: base * (liderPercent / 100),
-                rule: `Ventas líder (${liderPercent}% equipo + propias)`,
+                rule: `Ventas líder (${liderPercent}% del total de ventas)`,
                 isTopSeller: false
               };
             }
@@ -251,7 +254,7 @@ function PerformanceDashboard({ token, user, role, access }) {
             <KpiCard label="Cotizaciones confirmadas" value={String(totalTeamCotizaciones)} accent="#f59e0b" />
             <KpiCard label="Comisiones" value={formatMoney(totalTeamCommissions)} accent="#047857" hint="Suma de reglas por rol" />
             <KpiCard label="Mejor en ventas" value={topSeller ? topSeller.vendor : 'Sin datos'} hint={topSeller ? formatMoney(topSeller.totalVentas) : ''} accent="#b45309" />
-            {isVentasLider && <KpiCard label="Comisión líder" value={formatMoney(leaderCommission)} hint={`${Number(commissionSettings?.ventas_lider_percent ?? 5)}% equipo + propias`} accent="#22c55e" />}
+            {isVentasLider && <KpiCard label="Comisión líder" value={formatMoney(leaderCommission)} hint={`${Number(commissionSettings?.ventas_lider_percent ?? 5)}% del total de ventas`} accent="#22c55e" />}
           </div>
 
           <div style={{ overflowX: 'auto', background: '#ffffff', border: '1px solid #e7e0d8', borderRadius: '12px' }}>
