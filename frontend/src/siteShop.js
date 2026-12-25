@@ -344,7 +344,9 @@ export const weekState = (board, i) => {
 
 // Parte de calendario de la cartelera, según la semana de fiestas, la oferta
 // de campaña vigente (ocupa su casilla, con sus fechas) o la que ya terminó.
-export const boardCalendar = (holiday, { offer = null, endedOffer = null } = {}) => {
+// `pastOffers`: todas las ofertas ya terminadas; las que no son la `ended`
+// conservan sus fechas y su título en su casilla (`board.past`).
+export const boardCalendar = (holiday, { offer = null, endedOffer = null, pastOffers = [] } = {}) => {
   const weeks = holiday?.weeks || null;
   const slot = (tag) => (weeks && tag ? weeks.findIndex((week) => week.tag === tag) : -1);
   const live = offer ? slot(offer.weekTag) : -1;
@@ -353,7 +355,8 @@ export const boardCalendar = (holiday, { offer = null, endedOffer = null } = {})
     weeks,
     index: live >= 0 ? live : holiday?.index ?? 0,
     dates: offer?.calendarDates || '',
-    ended: done >= 0 ? { index: done, dates: endedOffer.dates, title: endedOffer.title } : null
+    ended: done >= 0 ? { index: done, dates: endedOffer.dates, title: endedOffer.title } : null,
+    past: (pastOffers || []).map((o) => ({ index: slot(o.weekTag), dates: o.dates, title: o.title })).filter((o) => o.index >= 0)
   };
 };
 
@@ -363,8 +366,8 @@ export const boardCalendar = (holiday, { offer = null, endedOffer = null } = {})
 // · Sin promo, en la semana cuya oferta ya terminó (`idle`): no anuncia nada
 //   nuevo; solo da paso al calendario, donde la oferta figura terminada, y
 //   avisa cuándo se anuncia la siguiente.
-export const promoBoard = ({ holiday = null, offer = null, endedOffer = null, title = '', detail = '' } = {}) => {
-  const calendar = boardCalendar(holiday, { offer, endedOffer });
+export const promoBoard = ({ holiday = null, offer = null, endedOffer = null, pastOffers = [], title = '', detail = '' } = {}) => {
+  const calendar = boardCalendar(holiday, { offer, endedOffer, pastOffers });
   if (offer) {
     const first = offer.datesLabel.charAt(0).toUpperCase() + offer.datesLabel.slice(1);
     return { title: offer.title, detail: `${first}. Con o sin asesor, sin compra mínima.`, until: offer.until, ...calendar, offer: true };
@@ -385,13 +388,15 @@ export const promoCalendar = (board, content = null) => {
   (board?.weeks || []).forEach((week, i) => {
     const state = weekState(board, i);
     const ended = board.ended && board.ended.index === i ? board.ended : null;
+    // Oferta terminada en una casilla ya pasada: se recuerda qué fue.
+    const prior = !ended && state === 'past' ? (board.past || []).find((o) => o.index === i) || null : null;
     rows.push({
       key: week.tag,
       tag: week.tag,
       state,
-      dates: ended ? ended.dates : (state === 'now' && board.dates) || week.dates,
+      dates: ended ? ended.dates : prior ? prior.dates : (state === 'now' && board.dates) || week.dates,
       reveal: week.reveal,
-      written: ended ? ended.title : String(content?.holidays?.weeks?.[i]?.title || '').trim()
+      written: ended ? ended.title : prior ? prior.title : String(content?.holidays?.weeks?.[i]?.title || '').trim()
     });
     if (ended && i === board.index && board.title) {
       rows.push({ key: 'ahora', tag: '', state: 'now', dates: board.until ? `Hasta el ${board.until}` : '', reveal: '', written: '' });

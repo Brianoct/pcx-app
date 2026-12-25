@@ -3,7 +3,7 @@
 // antes y después de que termina la oferta de Navidad (20 al 23).
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { getCampaign, getEndedOffer } from './cyberMonday';
+import { getCampaign, getEndedOffer, getEndedOffers } from './cyberMonday';
 import { getHolidays, giftPromoTitle } from './holidays';
 import { boardCalendar, promoBoard } from './siteShop';
 import { PromoSheet } from './SiteShop';
@@ -22,12 +22,13 @@ const stateAt = (iso, withGift) => {
   const holiday = getHolidays(now, { override: '' });
   const offer = campaign.live && campaign.title ? campaign : null;
   const endedOffer = offer ? null : getEndedOffer(now, '');
+  const pastOffers = getEndedOffers(now, '');
   const gift = offer?.replacesGift || !withGift ? null : GIFT;
   const title = offer ? offer.title : giftPromoTitle(gift);
   return {
     holiday, gift,
-    board: promoBoard({ holiday, offer, endedOffer, title, detail: gift ? 'Hasta agotar.' : '' }),
-    calendar: boardCalendar(holiday, { offer, endedOffer })
+    board: promoBoard({ holiday, offer, endedOffer, pastOffers, title, detail: gift ? 'Hasta agotar.' : '' }),
+    calendar: boardCalendar(holiday, { offer, endedOffer, pastOffers })
   };
 };
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -46,11 +47,14 @@ const oldTop = (iso, withGift) => {
 };
 
 const DURING = ['2026-12-20T00:00:00-04:00', '2026-12-21T10:00:00-04:00', '2026-12-23T23:59:59-04:00'];
-const AFTER = ['2026-12-24T00:00:00-04:00', '2026-12-25T12:00:00-04:00', '2026-12-27T23:59:59-04:00'];
+// El 26 empieza la oferta de Año Nuevo.
+const AFTER = ['2026-12-24T00:00:00-04:00', '2026-12-25T12:00:00-04:00', '2026-12-25T23:59:59-04:00'];
 const ANIO = ['next', 'Año Nuevo 28 de diciembre al 3 de enero Se anuncia el lunes 28'];
 const REYES = ['next', 'Reyes 4 al 10 de enero Se anuncia el lunes 4'];
 const SEMANA1 = ['past', 'Semana 1 14 al 20 de diciembre Regalo de la semana 1 · Terminó'];
 const NAVIDAD_ENDED = ['past', `Navidad ${NAVIDAD} ${OFFER} · Terminó`];
+const ANIO_ENDED = ['past', 'Año Nuevo 26 al 30 de diciembre 20% off en todos los productos · Terminó'];
+const OFFER20 = ['2026-12-26T00:00:00-04:00', '2026-12-28T10:00:00-04:00', '2026-12-30T23:59:59-04:00'];
 
 describe('modal de promos (compra nueva)', () => {
   it('del 20 al 23: el 15% es la casilla vigente de Navidad, con sus fechas, con o sin regalo cargado', () => {
@@ -62,7 +66,7 @@ describe('modal de promos (compra nueva)', () => {
       ]);
     }
   });
-  it('del 24 al 27 con regalo: Navidad terminada con sus fechas reales y el regalo aparte', () => {
+  it('del 24 al 25 con regalo: Navidad terminada con sus fechas reales y el regalo aparte', () => {
     for (const iso of AFTER) {
       expect(modal(iso, true)).toEqual([
         SEMANA1, NAVIDAD_ENDED,
@@ -71,7 +75,7 @@ describe('modal de promos (compra nueva)', () => {
       ]);
     }
   });
-  it('del 24 al 27 sin regalo: Navidad terminada y ninguna promo vigente', () => {
+  it('del 24 al 25 sin regalo: Navidad terminada y ninguna promo vigente', () => {
     for (const iso of AFTER) expect(modal(iso, false)).toEqual([SEMANA1, NAVIDAD_ENDED, ANIO, REYES]);
   });
   it('después de terminar, nada dice que el 15% sigue ni vuelve la casilla del 21 al 27', () => {
@@ -82,13 +86,26 @@ describe('modal de promos (compra nueva)', () => {
       expect(rows.filter(([state]) => state === 'now')).toHaveLength(withGift ? 1 : 0);
     }
   });
-  it('desde el 28, Año Nuevo es la vigente y Navidad sigue terminada', () => {
-    expect(modal('2026-12-28T00:00:00-04:00', true)).toEqual([
-      SEMANA1, NAVIDAD_ENDED,
-      ['now', 'Ahora · Año Nuevo 28 de diciembre al 3 de enero Regalo con tu compra desde 500 Bs Hasta agotar.'],
+  it('del 26 al 30: el 20% de Año Nuevo es la casilla vigente y Navidad sigue terminada', () => {
+    for (const iso of OFFER20) for (const withGift of [true, false]) {
+      expect(modal(iso, withGift)).toEqual([
+        SEMANA1, NAVIDAD_ENDED,
+        ['now', 'Ahora · Año Nuevo 26 al 30 de diciembre 20% off en todos los productos Del 26 al 30 de diciembre. Con o sin asesor, sin compra mínima.'],
+        REYES
+      ]);
+    }
+  });
+  it('desde el 31, las dos ofertas figuran terminadas y el regalo va aparte', () => {
+    expect(modal('2026-12-31T00:00:00-04:00', true)).toEqual([
+      SEMANA1, NAVIDAD_ENDED, ANIO_ENDED,
+      ['now', 'Ahora Hasta el domingo 3 de enero Regalo con tu compra desde 500 Bs Hasta agotar.'],
       REYES
     ]);
-    expect(modal('2026-12-28T00:00:00-04:00', false)).toBe(null);
+    expect(modal('2026-12-31T00:00:00-04:00', false)).toEqual([SEMANA1, NAVIDAD_ENDED, ANIO_ENDED, REYES]);
+    expect(modal('2027-01-05T10:00:00-04:00', true)).toEqual([
+      SEMANA1, NAVIDAD_ENDED, ANIO_ENDED,
+      ['now', 'Ahora · Reyes 4 al 10 de enero Regalo con tu compra desde 500 Bs Hasta agotar.']
+    ]);
   });
 });
 
@@ -104,7 +121,7 @@ describe('cartel y calendario de fiestas (compra anterior)', () => {
       expect(top.all.includes(WEEK)).toBe(false);
     }
   });
-  it('del 24 al 27 con regalo: el regalo es lo vigente y Navidad figura terminada', () => {
+  it('del 24 al 25 con regalo: el regalo es lo vigente y Navidad figura terminada', () => {
     for (const iso of AFTER) {
       const top = oldTop(iso, true);
       expect(top.panel).toBe('Ahora · hasta el domingo 27 Regalo con tu compra desde 500 Bs Hasta agotar.');
@@ -112,7 +129,7 @@ describe('cartel y calendario de fiestas (compra anterior)', () => {
       expect(top.all.includes(WEEK)).toBe(false);
     }
   });
-  it('del 24 al 27 sin regalo: el cartel dice que el 15% terminó, sin «promo de la semana» genérica', () => {
+  it('del 24 al 25 sin regalo: el cartel dice que el 15% terminó, sin «promo de la semana» genérica', () => {
     for (const iso of AFTER) {
       const top = oldTop(iso, false);
       expect(top.panel).toBe(`Navidad · ${NAVIDAD} ${OFFER} Terminó.`);
@@ -127,8 +144,21 @@ describe('cartel y calendario de fiestas (compra anterior)', () => {
     const before = oldTop('2026-12-19T23:59:59-04:00', true);
     expect(before.panel).toBe('Semana 1 de 4 · 14 al 20 de diciembre Regalo de la semana 1');
     expect(before.cards.slice(0, 2)).toEqual([['now', 'Esta semana 14 al 20 de diciembre Regalo de la semana 1'], ['next', `Navidad ${WEEK} Se revela el lunes 21`]]);
-    const after = oldTop('2026-12-28T00:00:00-04:00', true);
-    expect(after.panel).toBe('Semana 3 de 4 · 28 de diciembre al 3 de enero Regalo con tu compra desde 500 Bs Hasta agotar.');
-    expect(after.cards).toEqual([SEMANA1, NAVIDAD_ENDED, ['now', 'Esta semana 28 de diciembre al 3 de enero Regalo con tu compra desde 500 Bs'], OLD_REYES]);
+    const after = oldTop('2027-01-05T10:00:00-04:00', true);
+    expect(after.panel).toBe('Semana 4 de 4 · 4 al 10 de enero Regalo con tu compra desde 500 Bs Hasta agotar.');
+    expect(after.cards).toEqual([SEMANA1, NAVIDAD_ENDED, ANIO_ENDED, ['now', 'Esta semana 4 al 10 de enero Regalo con tu compra desde 500 Bs']]);
+  });
+  it('del 26 al 30: el cartel anuncia el 20% de Año Nuevo hasta el miércoles 30', () => {
+    for (const iso of OFFER20) {
+      const top = oldTop(iso, true);
+      expect(top.panel).toBe('Año Nuevo · 26 al 30 de diciembre 20% off en todos los productos Del 26 al 30 de diciembre. Con o sin asesor, sin compra mínima.');
+      expect(top.until).toBe('Vale hasta el miércoles 30.');
+      expect(top.cards).toEqual([SEMANA1, NAVIDAD_ENDED, ['now', 'Ahora · Año Nuevo 26 al 30 de diciembre 20% off en todos los productos'], OLD_REYES]);
+    }
+  });
+  it('el 31 sin regalo: el cartel dice que el 20% terminó', () => {
+    const top = oldTop('2026-12-31T00:00:00-04:00', false);
+    expect(top.panel).toBe('Año Nuevo · 26 al 30 de diciembre 20% off en todos los productos Terminó.');
+    expect(top.cards).toEqual([SEMANA1, NAVIDAD_ENDED, ANIO_ENDED, OLD_REYES]);
   });
 });

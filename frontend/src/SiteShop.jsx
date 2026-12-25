@@ -126,12 +126,12 @@ function CalendarStrip({ board, onOpen }) {
 
 // Oferta de campaña (Navidad: 15 % en todo): la franja crece a banner, con
 // el porcentaje en grande. Mismos textos que las piezas de Marketing.
-function OfferBanner({ board, percent, onOpen }) {
+function OfferBanner({ board, percent, name, onOpen }) {
   return (
     <button type="button" className="shop-bb shop-offer" onClick={onOpen}>
       <span className="shop-offer-big" aria-hidden="true"><b>{percent}%</b><i>off</i></span>
       <span className="shop-bb-text">
-        <span className="shop-bb-eyebrow">Navidad PCX</span>
+        <span className="shop-bb-eyebrow">{name || 'Promo'} PCX</span>
         <strong>{board.title}</strong>
         <span className="shop-offer-dates">{board.detail}</span>
       </span>
@@ -779,7 +779,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
         {board && (board.idle
           ? <CalendarStrip board={board} onOpen={() => setPromoOpen(true)} />
           : board.offer && percent > 0
-            ? <OfferBanner board={board} percent={percent} onOpen={() => setPromoOpen(true)} />
+            ? <OfferBanner board={board} percent={percent} name={campaign?.name} onOpen={() => setPromoOpen(true)} />
             : <BillboardStrip board={board} onOpen={() => setPromoOpen(true)} />)}
         <div className="shop-home-inner">
           <div className="shop-home-copy">

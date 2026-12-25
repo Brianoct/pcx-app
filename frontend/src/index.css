@@ -13605,6 +13605,12 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
    oferta (.lp.is-navidad, ver cyberMonday.js); después vuelve el azul de
    fiestas. */
 .lp.is-navidad { --nav-red: #8f0f1b; --nav-red-deep: #6d0a13; --nav-red-soft: #a81a28; --nav-line: #c4525c; --nav-gold: #f6cf6b; --nav-cream: #fff6e2; --nav-ink: #4a0509; }
+/* Año Nuevo 2026: 20 % en todos los productos (26 al 30 de diciembre). Las
+   mismas reglas de la oferta de Navidad, con medianoche y dorado champaña. */
+.lp.is-navidad.is-anio { --nav-red: #14112a; --nav-red-deep: #0a0818; --nav-red-soft: #221d44; --nav-line: #4b4380; --nav-gold: #f4d27a; --nav-cream: #fff8e6; --nav-ink: #1a1436; }
+.lp.is-navidad.is-anio .lp-fx { --fx-muted: #d9d3ee; }
+.lp.is-navidad.is-anio .shop-bb-detail, .lp.is-navidad.is-anio .shop-bb-line small, .lp.is-navidad.is-anio .shop-offer-dates { color: #d9d3ee; }
+.lp.is-navidad.is-anio .shop-bb-dots i.is-past { background: #8f88b8; }
 .lp.is-navidad .lp-fx { --fx-bg: var(--nav-red); --fx-panel: var(--nav-red-soft); --fx-line: var(--nav-line); --fx-text: var(--nav-cream); --fx-muted: #f6dccf; --fx-gold: var(--nav-gold); }
 .lp.is-navidad .landing-top.public-nav.is-dark { background: var(--nav-red-deep); border-bottom: 1px solid rgba(246, 207, 107, 0.35); }
 .lp.is-navidad .public-nav.is-dark .public-nav-wa.is-pill, .lp.is-navidad .public-nav.is-dark .public-nav-wa.is-pill:hover { background: var(--nav-gold); color: var(--nav-ink); }

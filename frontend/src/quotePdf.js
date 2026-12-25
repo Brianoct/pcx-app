@@ -62,6 +62,20 @@ const PDF_THEMES = {
     until: 'AÑO NUEVO',
     saving: 'con la promo de Año Nuevo',
     art: 'fireworks'
+  },
+  // Oferta de Año Nuevo (26 al 30 de diciembre): el mismo diseño, anunciando
+  // el 20 %.
+  anio20: {
+    dark: [11, 18, 38],
+    accent: [242, 207, 115],
+    onAccent: [11, 18, 38],
+    soft: [251, 243, 214],
+    softText: [113, 78, 12],
+    words: ['FELIZ', '2027'],
+    tagline: '20% de descuento en todos los productos',
+    until: 'HASTA EL MIÉRCOLES 30',
+    saving: 'con la promo de Año Nuevo',
+    art: 'fireworks'
   }
 };
 

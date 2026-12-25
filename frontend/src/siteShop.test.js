@@ -280,13 +280,13 @@ describe('calendario del modal de promos', () => {
   // La misma cartelera que arma el inicio (LandingPage) para una fecha.
   // `title`: la promo vigente fuera de la oferta (regalo o texto de Marketing).
   const boardAt = async (iso, title = 'Regalo con tu compra desde 500 Bs') => {
-    const { getCampaign, getEndedOffer } = await import('./cyberMonday');
+    const { getCampaign, getEndedOffer, getEndedOffers } = await import('./cyberMonday');
     const { getHolidays } = await import('./holidays');
     const now = Date.parse(iso);
     const campaign = getCampaign(now, '');
     const holiday = getHolidays(now, { override: '' });
     const offer = campaign.live && campaign.title ? campaign : null;
-    return promoBoard({ holiday, offer, endedOffer: offer ? null : getEndedOffer(now, ''), title: offer ? offer.title : title, detail: '' });
+    return promoBoard({ holiday, offer, endedOffer: offer ? null : getEndedOffer(now, ''), pastOffers: getEndedOffers(now, ''), title: offer ? offer.title : title, detail: '' });
   };
   const content = { holidays: { weeks: [{ title: 'Regalo de la semana 1' }, { title: 'Promo de Navidad escrita' }] } };
   const cal = async (iso) => promoCalendar(await boardAt(iso), content).map((w) => [w.tag, w.state, w.dates]);
@@ -308,8 +308,8 @@ describe('calendario del modal de promos', () => {
       expect(rows.filter((row) => row[1] === 'now')).toHaveLength(1);
     }
   });
-  it('del 24 al 27, Navidad figura terminada con sus fechas reales y la promo vigente va aparte', async () => {
-    for (const iso of ['2026-12-24T00:00:00-04:00', '2026-12-25T12:00:00-04:00', '2026-12-27T23:59:59-04:00']) {
+  it('del 24 al 25, Navidad figura terminada con sus fechas reales y la promo vigente va aparte', async () => {
+    for (const iso of ['2026-12-24T00:00:00-04:00', '2026-12-25T12:00:00-04:00', '2026-12-25T23:59:59-04:00']) {
       const board = await boardAt(iso);
       const rows = promoCalendar(board, content);
       expect(rows.map((w) => [w.tag, w.state, w.dates])).toEqual([SEMANA1, endedNavidad, ['', 'now', 'Hasta el domingo 27'], ANIO, REYES]);
@@ -320,19 +320,25 @@ describe('calendario del modal de promos', () => {
       expect(board.weeks.map((_, i) => weekState(board, i))).toEqual(['past', 'past', 'next', 'next']);
     }
   });
-  it('del 24 al 27 sin regalo ni texto: solo el calendario, sin casilla vigente ni promo inventada', async () => {
-    for (const iso of ['2026-12-24T00:00:00-04:00', '2026-12-27T23:59:59-04:00']) {
+  it('del 24 al 25 sin regalo ni texto: solo el calendario, sin casilla vigente ni promo inventada', async () => {
+    for (const iso of ['2026-12-24T00:00:00-04:00', '2026-12-25T23:59:59-04:00']) {
       const board = await boardAt(iso, '');
       expect([board.idle, board.title, board.teaser]).toEqual([true, '', 'La promo de Año Nuevo se anuncia el lunes 28']);
       expect(promoCalendar(board, content).map((w) => [w.tag, w.state, w.dates])).toEqual([SEMANA1, endedNavidad, ANIO, REYES]);
     }
     // Fuera de esa semana, sin promo no hay cartelera (como antes).
     expect(await boardAt('2026-12-19T12:00:00-04:00', '')).toBe(null);
-    expect(await boardAt('2026-12-28T00:00:00-04:00', '')).toBe(null);
+    expect(await boardAt('2027-01-05T00:00:00-04:00', '')).toBe(null);
   });
-  it('desde el 28, Año Nuevo es la vigente y Navidad sigue terminada con sus fechas', async () => {
-    expect(await cal('2026-12-28T00:00:00-04:00')).toEqual([SEMANA1, endedNavidad, ['Año Nuevo', 'now', '28 de diciembre al 3 de enero'], REYES]);
-    expect(await cal('2027-01-10T23:59:59-04:00')).toEqual([SEMANA1, endedNavidad, ['Año Nuevo', 'past', '28 de diciembre al 3 de enero'], ['Reyes', 'now', '4 al 10 de enero']]);
+  it('del 26 al 30, el 20% ocupa la casilla de Año Nuevo con sus fechas y Navidad sigue terminada', async () => {
+    for (const iso of ['2026-12-26T00:00:00-04:00', '2026-12-30T23:59:59-04:00']) {
+      expect(await cal(iso)).toEqual([SEMANA1, endedNavidad, ['Año Nuevo', 'now', '26 al 30 de diciembre'], REYES]);
+    }
+  });
+  it('desde el 31, las dos ofertas quedan terminadas con sus fechas reales', async () => {
+    const endedAnio = ['Año Nuevo', 'past', '26 al 30 de diciembre'];
+    expect(await cal('2026-12-31T00:00:00-04:00')).toEqual([SEMANA1, endedNavidad, endedAnio, ['', 'now', 'Hasta el domingo 3 de enero'], REYES]);
+    expect(await cal('2027-01-10T23:59:59-04:00')).toEqual([SEMANA1, endedNavidad, endedAnio, ['Reyes', 'now', '4 al 10 de enero']]);
   });
   it('la oferta terminada se informa desde el 24 a las 00:00, hora de Bolivia', async () => {
     const { getEndedOffer } = await import('./cyberMonday');
