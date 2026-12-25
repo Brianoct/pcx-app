@@ -14,6 +14,17 @@ const SITE_CAMPAIGNS = [
     endsAt: Date.parse('2026-12-24T04:00:00Z'),
     datesLabel: 'del 20 al 23 de diciembre',
     replacesGift: true
+  },
+  // Año Nuevo 2026: 20 % en todos los productos, del sábado 26 al miércoles
+  // 30 de diciembre inclusive. Mismas reglas que Navidad.
+  {
+    key: 'anio',
+    name: 'Año Nuevo',
+    percent: 20,
+    startsAt: Date.parse('2026-12-26T04:00:00Z'),
+    endsAt: Date.parse('2026-12-31T04:00:00Z'),
+    datesLabel: 'del 26 al 30 de diciembre',
+    replacesGift: true
   }
 ];
 

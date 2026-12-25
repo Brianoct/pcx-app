@@ -11,7 +11,7 @@ import { apiRequest } from './apiClient';
 import { DEFAULT_HOME } from './siteDefaults';
 import { imageSrc, videoEmbedUrl } from './siteMedia';
 import PublicQuote from './PublicQuote';
-import { getCampaign, getEndedOffer } from './cyberMonday';
+import { getCampaign, getEndedOffer, getEndedOffers } from './cyberMonday';
 import { getHolidays, giftPromoTitle, holidayPromo } from './holidays';
 import { GiftPromo, HolidayGreeting, HolidayTop } from './HolidayHome';
 import { track } from './siteTrack';
@@ -430,6 +430,7 @@ export function LandingContent({ content, preview = false }) {
   // dura reemplaza al regalo y a la promo escrita de la semana: no se suman.
   const offer = campaign.live && campaign.title ? campaign : null;
   const endedOffer = useMemo(() => (offer ? null : getEndedOffer()), [offer]);
+  const pastOffers = useMemo(() => getEndedOffers(), []);
   const gift = offer?.replacesGift ? null : activeGift;
   const promoTitle = offer ? offer.title : ((holiday ? holidayPromo(content, holiday.index).title : '') || giftPromoTitle(gift));
   // Compra nueva (tableros y precios en la primera pantalla). Es la de todos;
@@ -447,10 +448,10 @@ export function LandingContent({ content, preview = false }) {
     const detail = written.title ? written.detail
       : gift ? (gift.mode === 'eleccion' && gift.gifts.length > 1 ? `Elige 1 de ${gift.gifts.length} regalos. Hasta agotar.` : 'Hasta agotar.') : '';
     // Si la oferta de Navidad ya terminó, su casilla del calendario lo dice.
-    return promoBoard({ holiday, offer, endedOffer, title: promoTitle, detail });
-  }, [promoTitle, holiday, content, gift, offer, endedOffer]);
+    return promoBoard({ holiday, offer, endedOffer, pastOffers, title: promoTitle, detail });
+  }, [promoTitle, holiday, content, gift, offer, endedOffer, pastOffers]);
   // Calendario de la compra anterior: las mismas casillas, haya o no cartelera.
-  const calendar = useMemo(() => boardCalendar(holiday, { offer, endedOffer }), [holiday, offer, endedOffer]);
+  const calendar = useMemo(() => boardCalendar(holiday, { offer, endedOffer, pastOffers }), [holiday, offer, endedOffer, pastOffers]);
   const holidayMessage = promoTitle
     ? `Hola PCX, quiero que un asesor me ayude con mi pedido. Vi la promo de la semana: ${promoTitle}.`
     : 'Hola PCX, quiero que un asesor me ayude a armar mi pedido y conocer la promo de la semana.';
@@ -481,7 +482,7 @@ export function LandingContent({ content, preview = false }) {
   // al pedido sin haber elegido ve la pregunta ahí: nadie se la salta.
   const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle, gift };
   return (
-    <div className={`lp ${holiday ? 'is-fiestas' : ''} ${campaign.live && campaign.key === 'nav' ? 'is-navidad' : ''} ${newShop ? 'is-shop' : ''}`}>
+    <div className={`lp ${holiday ? 'is-fiestas' : ''} ${campaign.live && campaign.key === 'nav' ? 'is-navidad' : ''} ${campaign.live && campaign.key === 'anio' ? 'is-navidad is-anio' : ''} ${newShop ? 'is-shop' : ''}`}>
       {/* La oferta con título propio ya va en la cartelera: sin franja repetida. */}
       {!board?.offer && <CampaignStrip campaign={campaign} />}
       <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel={newShop && cartUnits > 0 ? `Ver mi cotización (${cartUnits})` : 'Cotizar por WhatsApp'} showLogin={false} onCtaClick={onNavCta} />

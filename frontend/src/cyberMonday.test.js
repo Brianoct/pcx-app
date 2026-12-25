@@ -85,7 +85,10 @@ describe('Navidad y Año Nuevo', () => {
     expect(getPdfCampaign(Date.parse('2026-12-13T23:59:00-04:00'))).toBe(null);
     expect(getPdfCampaign(Date.parse('2026-12-14T00:00:00-04:00'))).toBe('fiestas');
     expect(getPdfCampaign(Date.parse('2026-12-25T23:59:00-04:00'))).toBe('fiestas');
-    expect(getPdfCampaign(Date.parse('2026-12-26T00:00:00-04:00'))).toBe('anio');
+    // Del 26 al 30 la franja anuncia el 20 % de Año Nuevo.
+    expect(getPdfCampaign(Date.parse('2026-12-26T00:00:00-04:00'))).toBe('anio20');
+    expect(getPdfCampaign(Date.parse('2026-12-30T23:59:00-04:00'))).toBe('anio20');
+    expect(getPdfCampaign(Date.parse('2026-12-31T00:00:00-04:00'))).toBe('anio');
     expect(getPdfCampaign(Date.parse('2027-01-10T23:59:00-04:00'))).toBe('anio');
     expect(getPdfCampaign(Date.parse('2027-01-11T00:00:00-04:00'))).toBe(null);
   });
@@ -113,5 +116,35 @@ describe('Navidad: 15% en todos los productos', () => {
     const { SITE_CAMPAIGNS } = await import('../../backend/lib/siteCampaign.js');
     const server = SITE_CAMPAIGNS.find((c) => c.key === 'nav');
     expect([server.startsAt, server.endsAt, server.percent]).toEqual([NAVIDAD.startsAt, NAVIDAD.endsAt, NAVIDAD.percent]);
+  });
+});
+
+describe('Año Nuevo: 20 % en todo del 26 al 30 de diciembre', () => {
+  const at = (iso) => getCampaign(Date.parse(iso), '');
+  it('empieza el 26 a medianoche y termina al acabar el 30 (hora de Bolivia)', () => {
+    expect(at('2026-12-25T23:59:59-04:00').live).toBe(false);
+    expect(at('2026-12-26T00:00:00-04:00').key).toBe('anio');
+    expect(at('2026-12-30T23:59:59-04:00').key).toBe('anio');
+    expect(at('2026-12-31T00:00:00-04:00').live).toBe(false);
+  });
+  it('20 % con o sin asesor, aplicado por el servidor y sin regalo', () => {
+    const c = at('2026-12-28T10:00:00-04:00');
+    expect([c.live, c.selfPercent, c.assistedPercent, c.applied, c.replacesGift]).toEqual([true, 20, 20, true, true]);
+    expect([c.title, c.datesLabel, c.until, c.weekTag]).toEqual(['20% off en todos los productos', 'del 26 al 30 de diciembre', 'miércoles 30', 'Año Nuevo']);
+  });
+  it('se puede revisar fuera de fecha (?cyber=anio)', () => {
+    expect(getCampaign(Date.parse('2026-11-01T12:00:00-04:00'), 'anio').key).toBe('anio');
+  });
+  it('las mismas fechas que aplica el servidor', async () => {
+    const { ANIO_NUEVO } = await import('./cyberMonday');
+    const { SITE_CAMPAIGNS } = await import('../../backend/lib/siteCampaign.js');
+    const server = SITE_CAMPAIGNS.find((c) => c.key === 'anio');
+    expect([server.startsAt, server.endsAt, server.percent]).toEqual([ANIO_NUEVO.startsAt, ANIO_NUEVO.endsAt, 20]);
+  });
+  it('al terminar, las dos ofertas quedan en el calendario', async () => {
+    const { getEndedOffers, getEndedOffer } = await import('./cyberMonday');
+    expect(getEndedOffers(Date.parse('2026-12-27T10:00:00-04:00'), '').map((o) => o.weekTag)).toEqual(['Navidad']);
+    expect(getEndedOffers(Date.parse('2026-12-31T00:00:00-04:00'), '').map((o) => o.weekTag)).toEqual(['Navidad', 'Año Nuevo']);
+    expect(getEndedOffer(Date.parse('2026-12-31T00:00:00-04:00'), '').dates).toBe('26 al 30 de diciembre');
   });
 });

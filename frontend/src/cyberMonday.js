@@ -47,18 +47,35 @@ export const NAVIDAD = {
   calendarDates: '20 al 23 de diciembre'
 };
 
+// Año Nuevo 2026: 20 % en todos los productos, con o sin asesor, del sábado 26
+// al miércoles 30 de diciembre inclusive (hora de Bolivia). Mismas reglas que
+// Navidad: reemplaza al regalo y a la promo escrita, el servidor guarda la
+// cotización con el 20 % aplicado y ocupa la casilla «Año Nuevo» del
+// calendario con sus fechas reales. El inicio usa la paleta de medianoche y
+// dorado (.lp.is-anio).
+export const ANIO_NUEVO = {
+  startsAt: Date.parse('2026-12-26T04:00:00Z'),
+  endsAt: Date.parse('2026-12-31T04:00:00Z'),
+  percent: 20,
+  title: '20% off en todos los productos',
+  datesLabel: 'del 26 al 30 de diciembre',
+  until: 'miércoles 30',
+  weekTag: 'Año Nuevo',
+  calendarDates: '26 al 30 de diciembre'
+};
+
 // Para revisar la página fuera de fecha: ?cyber=live, ?cyber=before,
-// ?cyber=after, ?cyber=bf (Black Friday), ?cyber=nav (Navidad) u ?cyber=off
+// ?cyber=after, ?cyber=bf (Black Friday), ?cyber=nav (Navidad), ?cyber=anio (Año Nuevo) u ?cyber=off
 // (sin campaña) en la dirección.
 const readOverride = () => {
   if (typeof window === 'undefined') return '';
   const text = `${window.location.search || ''}&${String(window.location.hash || '').split('?')[1] || ''}`;
-  const match = text.match(/(?:^|[?&])cyber=(live|before|after|bf|nav|off)\b/);
+  const match = text.match(/(?:^|[?&])cyber=(live|before|after|bf|nav|anio|off)\b/);
   return match ? match[1] : '';
 };
 
 export const cyberPhase = (now = Date.now(), override = readOverride()) => {
-  if (override === 'nav' || override === 'off') return 'after';
+  if (override === 'nav' || override === 'anio' || override === 'off') return 'after';
   if (override) return override;
   if (now < CYBER_MONDAY.startsAt) return 'before';
   if (now < CYBER_MONDAY.endsAt) return 'live';
@@ -84,19 +101,38 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
       applied: true, replacesGift: true
     };
   }
+  if (override === 'anio' || (!override && now >= ANIO_NUEVO.startsAt && now < ANIO_NUEVO.endsAt)) {
+    return {
+      key: 'anio', name: 'Año Nuevo', phase: 'live', live: true, teaser: false,
+      selfPercent: ANIO_NUEVO.percent, assistedPercent: ANIO_NUEVO.percent,
+      title: ANIO_NUEVO.title, until: ANIO_NUEVO.until,
+      weekTag: ANIO_NUEVO.weekTag, calendarDates: ANIO_NUEVO.calendarDates,
+      datesLabel: ANIO_NUEVO.datesLabel, endsLabel: 'hasta el miércoles 30 de diciembre',
+      applied: true, replacesGift: true
+    };
+  }
   const phase = cyberPhase(now, override);
   // Antes del domingo no se anuncia nada (salvo al revisar con ?cyber=before).
   const teaser = phase === 'before' && (override === 'before' || now >= CYBER_MONDAY.teaserAt);
   return { ...CYBER_MONDAY, key: 'cm', name: 'Cyber Monday', endsLabel: 'hasta el jueves 3 de diciembre', phase, live: phase === 'live', teaser };
 };
 
-// Oferta de campaña que ya terminó y dejó su casilla en el calendario de
-// promos: desde el jueves 24 la casilla «Navidad» sigue diciendo qué fue (15 %
-// del 20 al 23) y que terminó, en vez de volver a la semana del 21 al 27 como
-// si hubiera otra promo de Navidad vigente. Solo es lo que se muestra.
+// Ofertas de campaña que ya terminaron y dejaron su casilla en el calendario
+// de promos, de la más antigua a la más reciente: la casilla sigue diciendo
+// qué fue (15 % del 20 al 23) en vez de volver a su semana de lunes a domingo
+// como si hubiera otra promo vigente. Solo es lo que se muestra.
+const OFFERS = [NAVIDAD, ANIO_NUEVO];
+export const getEndedOffers = (now = Date.now(), override = readOverride()) => {
+  // Al revisar una oferta fuera de fecha, las anteriores figuran terminadas.
+  if (override === 'anio') return [{ weekTag: NAVIDAD.weekTag, dates: NAVIDAD.calendarDates, title: NAVIDAD.title }];
+  if (override) return [];
+  return OFFERS.filter((o) => now >= o.endsAt).map((o) => ({ weekTag: o.weekTag, dates: o.calendarDates, title: o.title }));
+};
+// La última que terminó, o null.
 export const getEndedOffer = (now = Date.now(), override = readOverride()) => {
-  if (override || now < NAVIDAD.endsAt) return null;
-  return { weekTag: NAVIDAD.weekTag, dates: NAVIDAD.calendarDates, title: NAVIDAD.title };
+  if (override) return null;
+  const list = getEndedOffers(now, override);
+  return list.length ? list[list.length - 1] : null;
 };
 
 // Tema de los PDF de cotización: Black Friday hasta el domingo 29 a medianoche
@@ -107,6 +143,8 @@ export const getPdfCampaign = (now = Date.now()) => {
   if (now >= CYBER_MONDAY.startsAt && now < CYBER_MONDAY.endsAt) return 'cm';
   // Navidad hasta el 25; después, Año Nuevo hasta el fin de la campaña.
   if (now >= HOLIDAY_WEEKS[0].startsAt && now < CHRISTMAS_END) return 'fiestas';
+  // Mientras dura la oferta de Año Nuevo, la franja anuncia el 20 %.
+  if (now >= ANIO_NUEVO.startsAt && now < ANIO_NUEVO.endsAt) return 'anio20';
   if (now >= CHRISTMAS_END && now < HOLIDAYS_END) return 'anio';
   return null;
 };
