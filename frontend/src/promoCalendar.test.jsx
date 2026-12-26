@@ -53,7 +53,7 @@ const ANIO = ['next', 'Año Nuevo 28 de diciembre al 3 de enero Se anuncia el lu
 const REYES = ['next', 'Reyes 4 al 10 de enero Se anuncia el lunes 4'];
 const SEMANA1 = ['past', 'Semana 1 14 al 20 de diciembre Regalo de la semana 1 · Terminó'];
 const NAVIDAD_ENDED = ['past', `Navidad ${NAVIDAD} ${OFFER} · Terminó`];
-const ANIO_ENDED = ['past', 'Año Nuevo 26 al 30 de diciembre 20% off en todos los productos · Terminó'];
+const ANIO_ENDED = ['past', 'Año Nuevo 26 al 30 de diciembre 20% off armando tu pedido aquí · Terminó'];
 const OFFER20 = ['2026-12-26T00:00:00-04:00', '2026-12-28T10:00:00-04:00', '2026-12-30T23:59:59-04:00'];
 
 describe('modal de promos (compra nueva)', () => {
@@ -90,7 +90,7 @@ describe('modal de promos (compra nueva)', () => {
     for (const iso of OFFER20) for (const withGift of [true, false]) {
       expect(modal(iso, withGift)).toEqual([
         SEMANA1, NAVIDAD_ENDED,
-        ['now', 'Ahora · Año Nuevo 26 al 30 de diciembre 20% off en todos los productos Del 26 al 30 de diciembre. Con o sin asesor, sin compra mínima.'],
+        ['now', 'Ahora · Año Nuevo 26 al 30 de diciembre 20% off armando tu pedido aquí Del 26 al 30 de diciembre. Arma tu pedido aquí y envíalo. Sin compra mínima.'],
         REYES
       ]);
     }
@@ -151,14 +151,14 @@ describe('cartel y calendario de fiestas (compra anterior)', () => {
   it('del 26 al 30: el cartel anuncia el 20% de Año Nuevo hasta el miércoles 30', () => {
     for (const iso of OFFER20) {
       const top = oldTop(iso, true);
-      expect(top.panel).toBe('Año Nuevo · 26 al 30 de diciembre 20% off en todos los productos Del 26 al 30 de diciembre. Con o sin asesor, sin compra mínima.');
+      expect(top.panel).toBe('Año Nuevo · 26 al 30 de diciembre 20% off armando tu pedido aquí Del 26 al 30 de diciembre. Arma tu pedido aquí y envíalo. Sin compra mínima.');
       expect(top.until).toBe('Vale hasta el miércoles 30.');
-      expect(top.cards).toEqual([SEMANA1, NAVIDAD_ENDED, ['now', 'Ahora · Año Nuevo 26 al 30 de diciembre 20% off en todos los productos'], OLD_REYES]);
+      expect(top.cards).toEqual([SEMANA1, NAVIDAD_ENDED, ['now', 'Ahora · Año Nuevo 26 al 30 de diciembre 20% off armando tu pedido aquí'], OLD_REYES]);
     }
   });
   it('el 31 sin regalo: el cartel dice que el 20% terminó', () => {
     const top = oldTop('2026-12-31T00:00:00-04:00', false);
-    expect(top.panel).toBe('Año Nuevo · 26 al 30 de diciembre 20% off en todos los productos Terminó.');
+    expect(top.panel).toBe('Año Nuevo · 26 al 30 de diciembre 20% off armando tu pedido aquí Terminó.');
     expect(top.cards).toEqual([SEMANA1, NAVIDAD_ENDED, ANIO_ENDED, OLD_REYES]);
   });
 });

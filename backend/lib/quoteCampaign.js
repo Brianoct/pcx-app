@@ -4,6 +4,7 @@
 // sitio: hay una sola lista de campañas.
 //
 // Reglas:
+//  - Las campañas solo para pedidos en línea (selfServeOnly) no actúan aquí.
 //  - Mientras dura, toda cotización NUEVA lleva al menos el descuento de la
 //    campaña. La pantalla lo pone sola; aquí se comprueba con la hora del
 //    servidor y se deja estampado en quotes.promos para la proforma.
@@ -14,6 +15,15 @@
 //    la campaña; fuera de fecha nada de esto actúa.
 const { SITE_CAMPAIGNS, activeSiteCampaign, discountedTotal } = require('./siteCampaign');
 const { createHttpError } = require('./util');
+
+// Campañas que también valen para las cotizaciones del equipo. Las que son
+// solo para el pedido armado en línea (`selfServeOnly`) quedan fuera: en
+// Cotizar no se aplican solas ni se exigen.
+const TEAM_CAMPAIGNS = SITE_CAMPAIGNS.filter((campaign) => !campaign.selfServeOnly);
+const activeTeamCampaign = (now = Date.now()) => {
+  const campaign = activeSiteCampaign(now);
+  return campaign && !campaign.selfServeOnly ? campaign : null;
+};
 
 const CAMPAIGN_TOOL = 'campana';
 // Promos del toolchest que la campaña reemplaza en la misma venta.
@@ -30,7 +40,7 @@ const money = (value) => {
 // para que el corte de medianoche no dependa del reloj del teléfono.
 const quoteCampaignsPayload = (now = Date.now()) => ({
   server_now: now,
-  quote_campaigns: SITE_CAMPAIGNS.map((campaign) => ({
+  quote_campaigns: TEAM_CAMPAIGNS.map((campaign) => ({
     key: campaign.key,
     name: campaign.name,
     percent: campaign.percent,
@@ -75,7 +85,7 @@ const actualDiscountPercent = ({ subtotal, total, deliveryFee = 0 }) => {
 // guarda (el de la campaña si manda ella; si no, el real del descuento mayor).
 // `declaredKey` es la campaña que la pantalla dice haber aplicado.
 const resolveQuoteCampaign = ({ now = Date.now(), subtotal, total, deliveryFee = 0, declaredKey = null }) => {
-  const campaign = activeSiteCampaign(now);
+  const campaign = activeTeamCampaign(now);
   const declared = String(declaredKey || '').trim();
   if (!campaign) {
     // La pantalla aplicó una oferta que para el servidor no está vigente

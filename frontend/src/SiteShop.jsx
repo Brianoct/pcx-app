@@ -700,7 +700,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
   const chosenGift = progress ? (progress.options.find((option) => option.sku === giftSku) || progress.options[0]) : null;
   const giftNote = !progress?.earned ? ''
     : gift.mode === 'eleccion' ? `Regalo elegido: ${chosenGift.name}` : `Regalo: ${progress.options.map((option) => option.name).join(' + ')}`;
-  const message = buildMessage({ intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, place: cart.place, delivery: cart.delivery, reference: savedQuoteFor(cart)?.id || 0, name: cart.name, promoNote: board?.offer ? '' : (board?.title || ''), giftNote, percent, promoName: campaign?.name, allProducts: promoApplied });
+  const message = buildMessage({ intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, place: cart.place, delivery: cart.delivery, reference: savedQuoteFor(cart)?.id || 0, name: cart.name, promoNote: board?.offer ? '' : (board?.title || ''), giftNote, percent, promoName: campaign?.name, allProducts: promoApplied && !campaign?.selfServeOnly });
   const waUrl = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
   const sheetItem = sheetSku ? all.find((item) => item.sku === sheetSku) : null;
   const helpUrl = `https://wa.me/${number}?text=${encodeURIComponent(helpMessage({ product: sheetItem, lines, promoTitle: board?.title || '' }))}`;

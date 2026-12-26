@@ -16,7 +16,9 @@ const SITE_CAMPAIGNS = [
     replacesGift: true
   },
   // Año Nuevo 2026: 20 % en todos los productos, del sábado 26 al miércoles
-  // 30 de diciembre inclusive. Mismas reglas que Navidad.
+  // 30 de diciembre inclusive, SOLO para el pedido que el cliente arma y
+  // envía en línea (sitio y enlace de compra). `selfServeOnly`: no se aplica
+  // a las cotizaciones que hace el equipo en Cotizar.
   {
     key: 'anio',
     name: 'Año Nuevo',
@@ -24,7 +26,8 @@ const SITE_CAMPAIGNS = [
     startsAt: Date.parse('2026-12-26T04:00:00Z'),
     endsAt: Date.parse('2026-12-31T04:00:00Z'),
     datesLabel: 'del 26 al 30 de diciembre',
-    replacesGift: true
+    replacesGift: true,
+    selfServeOnly: true
   }
 ];
 

@@ -370,7 +370,7 @@ export const promoBoard = ({ holiday = null, offer = null, endedOffer = null, pa
   const calendar = boardCalendar(holiday, { offer, endedOffer, pastOffers });
   if (offer) {
     const first = offer.datesLabel.charAt(0).toUpperCase() + offer.datesLabel.slice(1);
-    return { title: offer.title, detail: `${first}. Con o sin asesor, sin compra mínima.`, until: offer.until, ...calendar, offer: true };
+    return { title: offer.title, detail: offer.detail || `${first}. Con o sin asesor, sin compra mínima.`, until: offer.until, ...calendar, offer: true };
   }
   if (title) return { title, detail, until: holiday?.week.until || '', ...calendar };
   if (holiday && calendar.ended && calendar.ended.index === holiday.index) {

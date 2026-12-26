@@ -127,10 +127,11 @@ describe('Año Nuevo: 20 % en todo del 26 al 30 de diciembre', () => {
     expect(at('2026-12-30T23:59:59-04:00').key).toBe('anio');
     expect(at('2026-12-31T00:00:00-04:00').live).toBe(false);
   });
-  it('20 % con o sin asesor, aplicado por el servidor y sin regalo', () => {
+  it('20 % solo armando el pedido en línea (con asesor, nada), aplicado por el servidor y sin regalo', () => {
     const c = at('2026-12-28T10:00:00-04:00');
-    expect([c.live, c.selfPercent, c.assistedPercent, c.applied, c.replacesGift]).toEqual([true, 20, 20, true, true]);
-    expect([c.title, c.datesLabel, c.until, c.weekTag]).toEqual(['20% off en todos los productos', 'del 26 al 30 de diciembre', 'miércoles 30', 'Año Nuevo']);
+    expect([c.live, c.selfPercent, c.assistedPercent, c.selfServeOnly, c.applied, c.replacesGift]).toEqual([true, 20, 0, true, true, true]);
+    expect(c.detail).toBe('Del 26 al 30 de diciembre. Arma tu pedido aquí y envíalo. Sin compra mínima.');
+    expect([c.title, c.datesLabel, c.until, c.weekTag]).toEqual(['20% off armando tu pedido aquí', 'del 26 al 30 de diciembre', 'miércoles 30', 'Año Nuevo']);
   });
   it('se puede revisar fuera de fecha (?cyber=anio)', () => {
     expect(getCampaign(Date.parse('2026-11-01T12:00:00-04:00'), 'anio').key).toBe('anio');
@@ -140,6 +141,11 @@ describe('Año Nuevo: 20 % en todo del 26 al 30 de diciembre', () => {
     const { SITE_CAMPAIGNS } = await import('../../backend/lib/siteCampaign.js');
     const server = SITE_CAMPAIGNS.find((c) => c.key === 'anio');
     expect([server.startsAt, server.endsAt, server.percent]).toEqual([ANIO_NUEVO.startsAt, ANIO_NUEVO.endsAt, 20]);
+    expect(server.selfServeOnly).toBe(true);
+  });
+  it('Cotizar no la aplica: no está entre las campañas del equipo', async () => {
+    const { LOCAL_QUOTE_CAMPAIGNS, activeQuoteCampaign } = await import('./quoteCampaign');
+    expect(activeQuoteCampaign(Date.parse('2026-12-28T10:00:00-04:00'), LOCAL_QUOTE_CAMPAIGNS)).toBe(null);
   });
   it('al terminar, las dos ofertas quedan en el calendario', async () => {
     const { getEndedOffers, getEndedOffer } = await import('./cyberMonday');
