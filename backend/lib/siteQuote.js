@@ -161,7 +161,7 @@ const createSiteQuote = async (client, body, now = Date.now()) => {
     const notes = [
       'Cotización hecha por el cliente en el sitio web. Sin vendedor asignado.',
       `Entrega: ${deliverySummary(input)}.`,
-      campaign ? `${campaign.name}: ${discountPercent}% de descuento en todos los productos (${campaign.datesLabel}), ya aplicado al total.` : null,
+      campaign ? `${campaign.name}: ${discountPercent}% de descuento en todos los productos (${campaign.datesLabel})${campaign.selfServeOnly ? ' por pedido armado en línea' : ''}, ya aplicado al total.` : null,
       ships ? 'El envío no está cotizado ni incluido en el total.' : null,
       input.replaces ? `El cliente la cambió: reemplaza a la cotización N.º ${input.replaces}.` : null,
       input.clientNote ? `Nota del sitio (sin verificar): ${input.clientNote}` : null

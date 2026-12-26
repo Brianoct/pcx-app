@@ -72,7 +72,9 @@ const PDF_THEMES = {
     soft: [251, 243, 214],
     softText: [113, 78, 12],
     words: ['FELIZ', '2027'],
-    tagline: '20% de descuento en todos los productos',
+    // Solo para el pedido armado en línea: la proforma de una venta con
+    // asesor no debe prometer el 20 %.
+    tagline: '20% de descuento armando tu pedido en pcxind.com',
     until: 'HASTA EL MIÉRCOLES 30',
     saving: 'con la promo de Año Nuevo',
     art: 'fireworks'

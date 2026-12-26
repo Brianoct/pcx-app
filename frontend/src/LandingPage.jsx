@@ -29,7 +29,7 @@ const waLink = (whatsapp, message) => {
   return `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
 };
 
-const assistedMessage = (campaign) => (campaign.live
+const assistedMessage = (campaign) => (campaign.live && campaign.assistedPercent > 0
   ? `Hola PCX, quiero que un asesor me ayude con mi pedido de ${campaign.name} (${campaign.assistedPercent}% de descuento${campaign.selfPercent === campaign.assistedPercent ? '' : ' con asesor'}).`
   : 'Hola PCX, quiero que un asesor me ayude a armar mi pedido.');
 
@@ -45,7 +45,9 @@ function CampaignStrip({ campaign }) {
         ? <><strong>{campaign.name}</strong> · {campaign.datesLabel} · hasta {campaign.selfPercent}% de descuento</>
         : samePercent
           ? <><strong>{campaign.name}</strong> · {campaign.selfPercent}% de descuento en todos los productos · {campaign.endsLabel}</>
-          : <><strong>{campaign.name}</strong> · {campaign.selfPercent}% armando tu pedido aquí · {campaign.assistedPercent}% con un asesor · {campaign.endsLabel}</>}
+          : campaign.assistedPercent > 0
+            ? <><strong>{campaign.name}</strong> · {campaign.selfPercent}% armando tu pedido aquí · {campaign.assistedPercent}% con un asesor · {campaign.endsLabel}</>
+            : <><strong>{campaign.name}</strong> · {campaign.selfPercent}% de descuento armando tu pedido aquí · {campaign.endsLabel}</>}
     </div>
   );
 }
@@ -97,14 +99,16 @@ function Doors({ campaign, content, preview }) {
           {campaign.live
             ? (campaign.selfPercent === campaign.assistedPercent
               ? `${campaign.selfPercent}% de descuento en todos los productos, armes tu pedido aquí o con ayuda de un asesor.`
-              : `Arma tu pedido aquí y llévate ${campaign.selfPercent}% de descuento, o pídele ayuda a un asesor y llévate ${campaign.assistedPercent}%.`)
+              : campaign.assistedPercent > 0
+                ? `Arma tu pedido aquí y llévate ${campaign.selfPercent}% de descuento, o pídele ayuda a un asesor y llévate ${campaign.assistedPercent}%.`
+                : `Arma tu pedido aquí y llévate ${campaign.selfPercent}% de descuento. Con un asesor el precio es el normal.`)
             : 'Te ayuda un asesor por WhatsApp, o armas tu pedido tú mismo y lo envías a ventas.'}
           {' '}En los dos casos confirmamos envío y forma de pago antes de cobrar.
         </p>
       </div>
       <div className="lp-cm-doors">
         <article className="lp-cm-door">
-          {campaign.live && <span className="lp-cm-badge is-soft">{campaign.assistedPercent}% de descuento</span>}
+          {campaign.live && campaign.assistedPercent > 0 && <span className="lp-cm-badge is-soft">{campaign.assistedPercent}% de descuento</span>}
           <h3>Que un asesor me ayude</h3>
           <p>Cuéntanos qué quieres ordenar y te armamos el pedido.</p>
           <ul>

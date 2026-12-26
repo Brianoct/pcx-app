@@ -47,9 +47,10 @@ export const NAVIDAD = {
   calendarDates: '20 al 23 de diciembre'
 };
 
-// Año Nuevo 2026: 20 % en todos los productos, con o sin asesor, del sábado 26
-// al miércoles 30 de diciembre inclusive (hora de Bolivia). Mismas reglas que
-// Navidad: reemplaza al regalo y a la promo escrita, el servidor guarda la
+// Año Nuevo 2026: 20 % en todos los productos del sábado 26 al miércoles 30 de
+// diciembre inclusive (hora de Bolivia), SOLO para el pedido que el cliente
+// arma y envía en línea. Con asesor no hay descuento (`assistedPercent` 0) y
+// el equipo no lo aplica en Cotizar. Por lo demás, como Navidad: reemplaza al regalo y a la promo escrita, el servidor guarda la
 // cotización con el 20 % aplicado y ocupa la casilla «Año Nuevo» del
 // calendario con sus fechas reales. El inicio usa la paleta de medianoche y
 // dorado (.lp.is-anio).
@@ -57,7 +58,7 @@ export const ANIO_NUEVO = {
   startsAt: Date.parse('2026-12-26T04:00:00Z'),
   endsAt: Date.parse('2026-12-31T04:00:00Z'),
   percent: 20,
-  title: '20% off en todos los productos',
+  title: '20% off armando tu pedido aquí',
   datesLabel: 'del 26 al 30 de diciembre',
   until: 'miércoles 30',
   weekTag: 'Año Nuevo',
@@ -104,7 +105,8 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
   if (override === 'anio' || (!override && now >= ANIO_NUEVO.startsAt && now < ANIO_NUEVO.endsAt)) {
     return {
       key: 'anio', name: 'Año Nuevo', phase: 'live', live: true, teaser: false,
-      selfPercent: ANIO_NUEVO.percent, assistedPercent: ANIO_NUEVO.percent,
+      selfPercent: ANIO_NUEVO.percent, assistedPercent: 0, selfServeOnly: true,
+      detail: `${ANIO_NUEVO.datesLabel.charAt(0).toUpperCase()}${ANIO_NUEVO.datesLabel.slice(1)}. Arma tu pedido aquí y envíalo. Sin compra mínima.`,
       title: ANIO_NUEVO.title, until: ANIO_NUEVO.until,
       weekTag: ANIO_NUEVO.weekTag, calendarDates: ANIO_NUEVO.calendarDates,
       datesLabel: ANIO_NUEVO.datesLabel, endsLabel: 'hasta el miércoles 30 de diciembre',

@@ -266,6 +266,11 @@ describe('Navidad: 15% en todos los productos', () => {
     expect(text).toContain('Subtotal referencial: Bs 765');
     expect(text).not.toContain('armado por mí');
   });
+  it('Año Nuevo: el mensaje dice que el 20% es por el pedido armado en la web', () => {
+    const text = buildMessage({ lines, invoice: 'sf', percent: 20, promoName: 'Año Nuevo', allProducts: false, reference: 78 });
+    expect(text).toContain('Año Nuevo, pedido armado por mí en la web: 20% de descuento');
+    expect(text).toContain('Subtotal referencial: Bs 720');
+  });
   it('otras campañas conservan su texto', () => {
     expect(buildMessage({ lines, invoice: 'sf', percent: 20, promoName: 'Cyber Monday' })).toContain('Cyber Monday, pedido armado por mí en la web: 20% de descuento');
   });

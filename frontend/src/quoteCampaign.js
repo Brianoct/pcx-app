@@ -1,4 +1,4 @@
-import { ANIO_NUEVO, NAVIDAD } from './cyberMonday';
+import { NAVIDAD } from './cyberMonday';
 
 // La campaña de descuento del sitio aplicada a las cotizaciones que hace el
 // equipo en la app (Cotizar y el asistente de WhatsApp). El servidor manda
@@ -27,16 +27,9 @@ export const LOCAL_QUOTE_CAMPAIGNS = [
     endsAt: NAVIDAD.endsAt,
     datesLabel: NAVIDAD.datesLabel,
     replacedTools: REPLACED_TOOLS
-  },
-  {
-    key: 'anio',
-    name: 'Año Nuevo',
-    percent: ANIO_NUEVO.percent,
-    startsAt: ANIO_NUEVO.startsAt,
-    endsAt: ANIO_NUEVO.endsAt,
-    datesLabel: ANIO_NUEVO.datesLabel,
-    replacedTools: REPLACED_TOOLS
   }
+  // Año Nuevo (20 %) no va aquí: es solo para el pedido que el cliente arma
+  // en línea, no para las cotizaciones del equipo.
 ];
 
 const cents = (value) => Math.round(Number(value || 0) * 100) / 100;

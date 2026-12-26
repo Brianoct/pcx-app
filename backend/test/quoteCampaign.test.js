@@ -18,14 +18,14 @@ const code = (fn) => { try { fn(); } catch (err) { return { status: err.statusCo
 test('usa la misma campaña del sitio: mismas fechas y porcentaje', () => {
   const payload = quoteCampaignsPayload(EN_FECHA);
   assert.equal(payload.server_now, EN_FECHA);
-  assert.deepEqual(payload.quote_campaigns, SITE_CAMPAIGNS.map((c) => ({
+  assert.deepEqual(payload.quote_campaigns, SITE_CAMPAIGNS.filter((c) => !c.selfServeOnly).map((c) => ({
     key: c.key, name: c.name, percent: c.percent, starts_at: c.startsAt, ends_at: c.endsAt, dates_label: c.datesLabel, replaced_tools: REPLACED_PROMO_TOOLS
   })));
   assert.equal(payload.quote_campaigns[0].percent, 15);
 });
 
 test('fuera de fecha no actúa: cualquier total pasa igual que siempre', () => {
-  for (const now of [ANTES, FIN, bo('2026-12-10T12:00:00'), bo('2027-01-05T12:00:00')]) {
+  for (const now of [ANTES, FIN, bo('2026-12-10T12:00:00'), bo('2026-12-25T12:00:00'), bo('2027-01-05T12:00:00')]) {
     assert.equal(activeSiteCampaign(now), null);
     assert.equal(resolveQuoteCampaign({ now, subtotal: 1000, total: 1000 }), null);
     assert.equal(resolveQuoteCampaign({ now, subtotal: 1000, total: 700 }), null);
@@ -253,4 +253,16 @@ test('promos: fuera de campaña todo sigue igual', async () => {
   assert.deepEqual(picked.map((p) => p.tool), ['regalo', 'descuento_accesorios']);
   // Y `replacedBy: null` (lo que manda la ruta fuera de fecha) es lo mismo que no mandarlo.
   assert.deepEqual(await applyPromosToNewQuote(promoClient(TOOLS), { ...base, replacedBy: null }), all);
+});
+
+test('Año Nuevo es solo para pedidos en línea: en Cotizar no se aplica ni se exige', () => {
+  const now = bo('2026-12-28T12:00:00');
+  assert.equal(activeSiteCampaign(now).key, 'anio');
+  assert.equal(quoteCampaignsPayload(now).quote_campaigns.some((c) => c.key === 'anio'), false);
+  // Una cotización del equipo sin descuento se guarda sin problema.
+  assert.equal(resolveQuoteCampaign({ now, subtotal: 1000, total: 1000 }), null);
+  // Con descuento negociado tampoco lleva sello de campaña.
+  assert.equal(resolveQuoteCampaign({ now, subtotal: 1000, total: 900 }), null);
+  // Una pantalla vieja que todavía declara la oferta recibe el aviso para recalcular.
+  assert.equal(code(() => resolveQuoteCampaign({ now, subtotal: 1000, total: 800, declaredKey: 'anio' })).code, 'campaign_ended');
 });
