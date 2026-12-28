@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   avatarColor, bubbleText, dayLabel, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
-  senderLabel, tickFor, timeLabel, unreadTotal, withDayDividers
+  fillTemplate, senderLabel, templatePreview, templateReady, tickFor, timeLabel, unreadTotal, withDayDividers
 } from './whatsappInboxView';
 
 // Lunes 4 de enero de 2027, 15:00 en Bolivia (19:00 UTC).
@@ -77,5 +77,20 @@ describe('bandeja de WhatsApp: burbujas y lista', () => {
     expect(filterConversations(list, 'unassigned').map((c) => c.id)).toEqual([2, 3]);
     expect(filterConversations(list, 'all')).toHaveLength(3);
     expect(unreadTotal(list)).toBe(2);
+  });
+});
+
+describe('bandeja de WhatsApp: plantillas', () => {
+  const template = { supported: true, header: 'Cotización {{1}}', body: 'Hola {{1}}, vence el {{2}}.', footer: 'PCX', variables: { header: ['1'], body: ['1', '2'] } };
+  it('vista previa con los datos escritos y huecos en lo que falta', () => {
+    expect(fillTemplate('Hola {{ nombre }}', { nombre: 'Ana' })).toBe('Hola Ana');
+    expect(templatePreview(template, { header: { 1: '1745' }, body: { 1: 'Marco' } })).toBe('Cotización 1745\n\nHola Marco, vence el ___.\n\nPCX');
+  });
+  it('lista para enviar solo con todos los datos y si la bandeja la admite', () => {
+    expect(templateReady(template, { header: { 1: '1745' }, body: { 1: 'Marco', 2: ' ' } })).toBe(false);
+    expect(templateReady(template, { header: { 1: '1745' }, body: { 1: 'Marco', 2: '5 de enero' } })).toBe(true);
+    expect(templateReady({ ...template, supported: false }, { header: { 1: 'x' }, body: { 1: 'x', 2: 'x' } })).toBe(false);
+    expect(templateReady({ supported: true, variables: { header: [], body: [] } }, {})).toBe(true);
+    expect(templateReady(null, {})).toBe(false);
   });
 });

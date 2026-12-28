@@ -1138,6 +1138,9 @@ const processInboundWhatsAppMessage = async (message = {}, contactsByWaId = new 
       notifyWhatsAppInboxRealtime('kpi_updated', {
         reason: 'inbound_message'
       });
+      // Aviso al teléfono de quien atiende (o a Admin si nadie atiende). No
+      // se espera: un aviso lento o caído no frena la entrada del mensaje.
+      require('./push').notifyInboundWhatsApp({ conversationId, contactName: profileName, preview: textBody }).catch(() => {});
     }
   } catch (err) {
     try {
@@ -1210,6 +1213,7 @@ module.exports = {
   authenticateWhatsAppWsClient,
   buildOutboundWhatsAppPayload,
   extractWhatsAppTextBody,
+  ensureConversationForPhone,
   fetchWhatsAppMediaBinary,
   fetchWhatsAppMediaMeta,
   getWhatsAppMessagePreviewFromPayload,

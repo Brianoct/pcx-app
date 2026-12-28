@@ -52,7 +52,8 @@ const routers = [
   require('./routes/overview'),
   require('./routes/geo'),
   require('./routes/delivery'),
-  require('./routes/sandbox')
+  require('./routes/sandbox'),
+  require('./routes/push')
 ];
 
 for (const router of routers) {

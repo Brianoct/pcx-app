@@ -122,3 +122,16 @@ export const filterConversations = (conversations = [], filter = 'all') => {
   return conversations;
 };
 export const unreadTotal = (conversations = []) => conversations.reduce((sum, c) => sum + (Number(c.unread_count) > 0 ? 1 : 0), 0);
+
+// ── Plantillas aprobadas ────────────────────────────────────────────────────
+// Texto de la plantilla con los datos escritos; lo que falta se ve como «___».
+const TEMPLATE_VARIABLE = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
+export const fillTemplate = (text = '', values = {}) => String(text || '')
+  .replace(TEMPLATE_VARIABLE, (_all, key) => String(values?.[key] ?? '').trim() || '___');
+export const templatePreview = (template = {}, values = {}) => [
+  fillTemplate(template.header, values.header), fillTemplate(template.body, values.body), template.footer
+].filter(Boolean).join('\n\n');
+// ¿Están escritos todos los datos que pide la plantilla?
+export const templateReady = (template = null, values = {}) => Boolean(template && template.supported)
+  && ['header', 'body'].every((group) => (template.variables?.[group] || []).every((key) => String(values?.[group]?.[key] ?? '').trim()));
+export const TEMPLATE_CATEGORY_LABELS = { UTILITY: 'Servicio', MARKETING: 'Promoción', AUTHENTICATION: 'Código' };
