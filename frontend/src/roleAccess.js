@@ -347,12 +347,6 @@ export const ACCESS_GROUPS = [
     ]
   },
   {
-    label: 'Mejoras',
-    keys: [
-      { key: 'proyectos_panel', label: 'Mejoras (registro de mejoras del equipo)' }
-    ]
-  },
-  {
     label: 'Marketing',
     keys: [
       { key: 'campanas_live', label: 'Campañas y Live (ver y marcar su área)' },

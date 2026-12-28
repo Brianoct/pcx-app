@@ -1,5 +1,5 @@
 const { pool } = require('../db');
-const { areaForRole, AREA_LABELS } = require('./areas');
+const { areaForRole } = require('./areas');
 
 // Registro de mejoras: la única puerta de entrada es el Plan del día. Un
 // bloque de tipo "mejora" que se marca hecho queda registrado; si se reabre
@@ -10,13 +10,6 @@ const { areaForRole, AREA_LABELS } = require('./areas');
 // (dueña + participantes) recibe su propio registro, todos con el mismo
 // group_key (= id del bloque), así la pestaña los muestra como UNA mejora
 // hecha entre varios y cada quien suma la suya.
-
-const MEJORA_AREAS = ['ventas', 'almacen', 'produccion', 'marketing', 'admin', 'general'];
-
-const normalizeMejoraArea = (value = '') => {
-  const key = String(value || '').trim().toLowerCase();
-  return MEJORA_AREAS.includes(key) ? key : null;
-};
 
 const areaForUserRole = (role) => areaForRole(role) || 'general';
 
@@ -56,55 +49,8 @@ const syncMejoraForTask = async (taskRow, client = pool) => {
   return { registered: false, removed: del.rowCount > 0 };
 };
 
-const userName = (row) => String(row.display_name || '').trim() || String(row.email || '').split('@')[0] || 'Usuario';
-
-const mapMejoraRow = (row) => ({
-  id: Number(row.id),
-  group_key: Number(row.group_key),
-  day_plan_task_id: row.day_plan_task_id ? Number(row.day_plan_task_id) : null,
-  user_id: Number(row.user_id),
-  user_name: userName(row),
-  user_role: row.role || null,
-  area: row.area || 'general',
-  area_label: AREA_LABELS[row.area] || AREA_LABELS.general,
-  title: row.title,
-  detail: row.detail || null,
-  task_date: row.task_date instanceof Date ? row.task_date.toISOString().slice(0, 10) : String(row.task_date).slice(0, 10),
-  completed_at: row.completed_at || null
-});
-
-// Una entrada por mejora: los registros de un grupo se funden en un ítem con
-// la lista de participantes (el área es la del primer registro, corregible).
-const groupMejoraRows = (rows) => {
-  const groups = new Map();
-  for (const row of rows) {
-    const mapped = mapMejoraRow(row);
-    if (!groups.has(mapped.group_key)) {
-      groups.set(mapped.group_key, {
-        ...mapped,
-        participants: [],
-        participant_ids: [],
-        is_group: false
-      });
-    }
-    const group = groups.get(mapped.group_key);
-    group.participants.push({ user_id: mapped.user_id, name: mapped.user_name, area: mapped.area });
-    group.participant_ids.push(mapped.user_id);
-    if (!group.detail && mapped.detail) group.detail = mapped.detail;
-  }
-  return Array.from(groups.values()).map((group) => ({
-    ...group,
-    is_group: group.participants.length > 1,
-    user_name: group.participants.map((p) => p.name).join(', ')
-  }));
-};
-
 module.exports = {
-  MEJORA_AREAS,
   areaForUserRole,
-  groupMejoraRows,
   loadParticipantIds,
-  mapMejoraRow,
-  normalizeMejoraArea,
   syncMejoraForTask
 };

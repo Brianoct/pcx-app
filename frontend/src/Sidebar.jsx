@@ -14,8 +14,6 @@ const NAV_ICONS = {
   '/recepcion': '⬇',
   '/produccion-planificacion': '◫',
   '/produccion-kanban': '⚙',
-  '/mejoras': '✦',
-  '/bono': '★',
   '/marketing-calendario': '▦',
   '/campanas': '◈',
   '/live': '●',

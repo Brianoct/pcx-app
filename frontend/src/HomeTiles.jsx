@@ -32,7 +32,6 @@ const TILES = [
   { path: '/produccion-planificacion', label: 'Planificación', icon: iconKanban, access: ['produccion_kanban'] },
   { path: '/sitio-web', label: 'Sitio web', icon: iconFacturacion, access: ['sitio_web'] },
   { path: '/campanas', label: 'Campañas', icon: iconClientes, access: ['campanas_live'] },
-  { path: '/mejoras', label: 'Mejoras', icon: iconCosteo, access: ['proyectos_panel'] },
   { path: '/gastos', label: 'Gastos', icon: iconFacturacion, access: ['gastos_panel'] }
 ];
 
@@ -50,8 +49,6 @@ const RULES = [
   { test: /gasto/, path: '/gastos', label: 'Gastos' },
   { test: /compra|proveedor/, path: '/comprar', label: 'Compras' },
   { test: /costeo|estructura|material|equipo/, path: '/admin?tab=estructura', label: 'Admin costeo' },
-  { test: /mejora|kaizen/, path: '/mejoras', label: 'Mejoras' },
-  { test: /bono/, path: '/bono', label: 'Bono' },
   { test: /plan del d[ií]a|tarea|calendario|hoy/, path: '/calendario', label: 'Plan del día' },
   { test: /campa|live/, path: '/campanas', label: 'Campañas' },
   { test: /promo|cup[oó]n|sorteo/, path: '/promos', label: 'Promos' },
