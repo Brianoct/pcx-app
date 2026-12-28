@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from './apiClient';
 import { STAGE_LABEL, formatShortDate } from './productionShared';
-import { buildLine, formatLoad, formatWhen, moveItem } from './productionLine';
+import { buildLine, formatLoad, formatWhen, lotWork, moveItem } from './productionLine';
 
 // Línea de producción: la fábrica de izquierda a derecha.
 //  - A la izquierda, la cola (el programa): lo que espera para entrar, en el
@@ -247,6 +247,7 @@ function ProductionLine({ token, role }) {
                         <div className="pline-lot-row" onClick={() => setOpenKey(open ? null : entry.lot.key)}>
                           <div>
                             <b>{index === 0 ? '▶ ' : ''}{entry.lot.display_name}</b>
+                            {lotWork(entry.lot)?.running_since && <span className="pline-pill is-ok">⏱ en curso</span>}
                             <span>{entry.lot.total_qty} pzs · {here && here.known ? `${index === 0 ? 'quedan ' : ''}${formatLoad(here.minutes)}` : 'sin tiempo estándar'}</span>
                             {entry.due.key === 'late' && <span className="pline-pill is-bad">tarde {entry.due.days} d</span>}
                           </div>

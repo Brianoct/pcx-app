@@ -9,6 +9,9 @@ const { loadMeasuredMinutesBySku, loadStandardMinutesBySku } = require('../lib/p
 const { countPendingTasksByCard, getVarianceReport, listCardTasks, maybeCreateSamplingTasks, resolveTask } = require('../lib/productionSampling');
 const { ensureQcProductSettingsSeeded } = require('../lib/qc');
 const { loadSchedule, normalizeOrder, saveSchedule } = require('../lib/productionSchedule');
+const { loadLotCosts } = require('../lib/lotCost');
+const { STATION_STAGES, loadWorkByCard, startWork, stopWork } = require('../lib/productionWork');
+const { parseVariantSku } = require('../lib/kanban');
 const { sanitizePanelAccess } = require('../lib/rbac');
 const { loadUserContext } = require('../lib/users');
 
@@ -66,6 +69,10 @@ router.get('/api/production/kanban', authenticateToken, requireRole(['Produccion
       card.measured_minutes = measuredBySku[card.sku] || {};
     }
     await attachStageDistributions(cards);
+    // Cronómetro: minutos ya trabajados en la estación actual y si corre ahora.
+    const schedule = await loadSchedule();
+    const workByCard = await loadWorkByCard(cards, schedule);
+    for (const card of cards) card.work = workByCard.get(Number(card.id)) || null;
     const totalRequired = cards.reduce((sum, card) => sum + Number(card.required_qty || 0), 0);
     const byStage = Object.fromEntries(PRODUCTION_KANBAN_STAGES.map((stage) => [stage, 0]));
     for (const card of cards) {
@@ -74,7 +81,7 @@ router.get('/api/production/kanban', authenticateToken, requireRole(['Produccion
 
     res.json({
       stages: PRODUCTION_KANBAN_STAGES,
-      schedule: await loadSchedule(),
+      schedule,
       cards,
       summary: {
         cards_count: cards.length,
@@ -109,7 +116,7 @@ const loadActiveCards = async (cardIds) => {
     .filter((id) => Number.isInteger(id) && id > 0))];
   if (ids.length === 0) return [];
   const result = await pool.query(
-    `SELECT id, sku, product_name, store_location, required_qty, processed_count, qty_frozen, stage, start_process
+    `SELECT id, sku, product_name, store_location, required_qty, processed_count, qty_frozen, stage, start_process, last_moved_at
      FROM production_kanban_cards
      WHERE id = ANY($1::bigint[])
        AND is_active = TRUE
@@ -184,6 +191,8 @@ const moveCardsToStage = async ({ cards, nextStage, userId }) => {
         );
       }
     }
+    // Cambiar de estación detiene el cronómetro del lote.
+    await stopWork(cards.filter((card) => card.stage !== nextStage).map((card) => card.id), 'moved', client);
     for (const card of cards) {
       const leavingPlanning = card.stage === 'planificacion' && nextStage !== 'planificacion';
       const updatedRes = await client.query(
@@ -311,6 +320,34 @@ router.patch('/api/production/kanban/order', authenticateToken, requireRole(['Pr
     res.status(500).json({ error: 'No se pudo guardar el orden' });
   }
 });
+
+// Cronómetro de estación: el operario empieza o pausa el trabajo de un lote.
+// «Terminar» es mover el lote a la siguiente etapa (batch-stage), que también
+// detiene el cronómetro.
+const workAction = (action) => async (req, res) => {
+  try {
+    if (!(await ensureKanbanAccess(req, res))) return;
+    const cards = await loadActiveCards(req.body?.card_ids);
+    if (cards.length === 0) return res.status(404).json({ error: 'Lote no encontrado o ya no está activo' });
+    if (!cardsShareVariantGroup(cards)) return res.status(400).json({ error: 'El cronómetro va por lote de un solo producto' });
+    if (new Set(cards.map((card) => card.stage)).size > 1 || !STATION_STAGES.has(cards[0].stage)) {
+      return res.status(400).json({ error: 'El lote no está en una estación de trabajo' });
+    }
+    if (action === 'start') {
+      const sku = String(cards[0].sku || '').toUpperCase();
+      await startWork({ cards, groupId: parseVariantSku(sku)?.base || sku, userId: req.user.id });
+    } else {
+      await stopWork(cards.map((card) => card.id), 'pause');
+    }
+    const work = await loadWorkByCard(cards.map((card) => ({ ...card, last_moved_at: card.last_moved_at })), await loadSchedule());
+    res.json({ message: action === 'start' ? 'Trabajo iniciado' : 'Trabajo en pausa', work: Object.fromEntries(work) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'No se pudo registrar el tiempo' });
+  }
+};
+router.post('/api/production/work/start', authenticateToken, requireRole(['Produccion', 'Almacen Lider', 'Almacen', 'Admin']), workAction('start'));
+router.post('/api/production/work/pause', authenticateToken, requireRole(['Produccion', 'Almacen Lider', 'Almacen', 'Admin']), workAction('pause'));
 
 // Horario de planta: lo define Admin. Con él se calculan las horas de término.
 router.patch('/api/production/schedule', authenticateToken, requireRole(['admin']), async (req, res) => {
@@ -640,6 +677,16 @@ router.post('/api/production/tasks/:id/skip', authenticateToken, requireRole(PRO
     if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'No se pudo omitir la tarea' });
+  }
+});
+
+// Análisis de costo por lote: materiales + tiempo real por estación.
+router.get('/api/production/lot-costs', authenticateToken, requireRole(['admin']), async (req, res) => {
+  try {
+    res.json(await loadLotCosts({ days: req.query.days }));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'No se pudo calcular el costo de los lotes' });
   }
 });
 

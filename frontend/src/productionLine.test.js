@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addWorkMinutes, buildLine, formatLoad, formatWhen, moveItem, workMinutesBetween } from './productionLine';
+import { addWorkMinutes, buildLine, formatLoad, formatTimer, formatWhen, lotWorkedMinutes, moveItem, workMinutesBetween } from './productionLine';
 
 const SCHEDULE = { work_start_minute: 480, work_minutes_per_day: 480, work_days: [1, 2, 3, 4, 5] };
 const at = (text) => new Date(text);
@@ -54,6 +54,19 @@ describe('línea de producción', () => {
   it('descuenta las piezas ya hechas en la estación actual', () => {
     const line = buildLine([card(1, 'A1N', 'pintado', 60, { processed_count: 30 })], SCHEDULE, NOW);
     expect(line.stations.find((s) => s.key === 'pintado').loadMinutes).toBe(60);
+  });
+  it('con cronómetro, lo que falta es el estándar menos lo trabajado', () => {
+    // Estándar en pintado: 60 pzs × 2 = 120 min. Trabajó 50 y corre hace 10.
+    const work = { worked_minutes: 50, running_since: '2026-12-29T09:50:00' };
+    const line = buildLine([card(1, 'A1N', 'pintado', 60, { work })], SCHEDULE, NOW);
+    const entry = line.stations.find((s) => s.key === 'pintado').lots[0];
+    expect(lotWorkedMinutes(entry.lot, SCHEDULE, NOW)).toBe(60);
+    expect(entry.here.minutes).toBe(60);
+    expect(entry.here.standard).toBe(120);
+    // Pasado del estándar: no queda tiempo negativo.
+    const late = buildLine([card(1, 'A1N', 'pintado', 60, { work: { worked_minutes: 200, running_since: null } })], SCHEDULE, NOW);
+    expect(late.stations.find((s) => s.key === 'pintado').lots[0].here.minutes).toBe(0);
+    expect(formatTimer(75.5)).toBe('01:15:30');
   });
   it('la cola entra en su orden, respeta la fecha de inicio y avisa si llega tarde', () => {
     const line = buildLine([

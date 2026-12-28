@@ -105,6 +105,22 @@ const dueState = (finishAt, dueDate) => {
   return { key: 'ok', days };
 };
 
+// Cronómetro del lote en su estación actual (lo adjunta el servidor a cada
+// tarjeta; todas las del lote comparten el mismo).
+export const lotWork = (lot) => lot.members.map((card) => card.work).find(Boolean) || null;
+export const lotWorkedMinutes = (lot, schedule, now = new Date()) => {
+  const work = lotWork(lot);
+  if (!work) return 0;
+  const running = work.running_since ? workMinutesBetween(new Date(work.running_since), now, schedule) : 0;
+  return Number(work.worked_minutes || 0) + running;
+};
+
+// 75.5 → "01:15:30"
+export const formatTimer = (minutes) => {
+  const secs = Math.max(0, Math.round((Number(minutes) || 0) * 60));
+  return `${pad(Math.floor(secs / 3600))}:${pad(Math.floor((secs % 3600) / 60))}:${pad(secs % 60)}`;
+};
+
 // Arma la línea completa a partir de las tarjetas del tablero.
 export const buildLine = (cards, schedule, now = new Date()) => {
   const batches = [...groupIntoBatches(Array.isArray(cards) ? cards : []).values()];
@@ -124,13 +140,16 @@ export const buildLine = (cards, schedule, now = new Date()) => {
       let minutes = minutesBy[stage];
       if (minutes === undefined) { unknown += 1; minutes = 0; }
       if (stage === lot.stage && lot.total_qty > 0) {
-        minutes *= Math.max(0, 1 - Math.min(1, lot.processed / lot.total_qty));
+        const byCounter = minutes * Math.max(0, 1 - Math.min(1, lot.processed / lot.total_qty));
+        // Con cronómetro: lo que falta del estándar tras lo ya trabajado.
+        const worked = lotWorkedMinutes(lot, schedule, now);
+        minutes = worked > 0 ? Math.min(byCounter, Math.max(0, minutes - worked)) : byCounter;
       }
       const start = Math.max(cursor, freeAt[stage]);
       const end = start + minutes;
       freeAt[stage] = end;
       cursor = end;
-      steps.push({ stage, minutes, start, end, known: minutesBy[stage] !== undefined });
+      steps.push({ stage, minutes, start, end, known: minutesBy[stage] !== undefined, standard: minutesBy[stage] ?? null });
     });
     const finishAt = addWorkMinutes(now, cursor, schedule);
     plan.set(lot.key, {
