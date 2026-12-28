@@ -720,14 +720,16 @@ const loadInboxFlags = async () => {
 };
 
 // Devuelve { scope: 'all' | 'assigned', can_assign } o null si el rol no
-// tiene acceso en la fase actual.
+// tiene acceso en la fase actual. Solo Admin ve todo, reparte y reasigna: el
+// líder de ventas ya no tiene controles propios y entra como un vendedor más
+// (solo sus chats asignados).
 const resolveWhatsAppInboxAccess = async (user) => {
   const role = normalizeRole(user?.role || '');
   if (role === ROLE_KEYS.admin) return { scope: 'all', can_assign: true, role };
   const flags = await loadInboxFlags();
   if (role === ROLE_KEYS.ventasLider) {
     if (flags[WHATSAPP_INBOX_FLAG_LIDER] || flags[WHATSAPP_INBOX_FLAG_VENTAS]) {
-      return { scope: 'all', can_assign: true, role };
+      return { scope: 'assigned', can_assign: false, role };
     }
     return null;
   }

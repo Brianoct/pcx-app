@@ -5,6 +5,9 @@ const { resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, parseJsonInput, parseOptionalBoolean } = require('../lib/util');
 const { WHATSAPP_CALLBACK_NO_ID, WHATSAPP_CALLBACK_YES_ID, WHATSAPP_MEDIA_UPLOAD_MAX_BYTES, WHATSAPP_PIPELINE_STAGES, WHATSAPP_VERIFY_TOKEN, assignConversationRoundRobin, buildOutboundWhatsAppPayload, fetchWhatsAppMediaBinary, fetchWhatsAppMediaMeta, guessWhatsAppMessageTypeFromMime, loadEligibleWhatsAppSalesUsers, normalizeWhatsAppFollowupStatus, normalizeWhatsAppPhone, normalizeWhatsAppPipelineStage, notifyWhatsAppInboxRealtime, processInboundWhatsAppMessage, processWhatsAppAppStateSync, processWhatsAppHistorySync, processWhatsAppMessageEchoes, processWhatsAppStatusUpdates, requireWhatsAppInboxAccess, sendWhatsAppMessage, uploadMediaToWhatsApp, verifyWhatsAppWebhookSignature, whatsappMediaUpload } = require('../lib/whatsapp');
 
+const { ROLE_KEYS } = require('../lib/rbac');
+const { assertCanSend, loadWindowState, retryWebhookEvents, runWebhookEvent, storeWebhookEvent } = require('../lib/whatsappSafeguards');
+
 const router = express.Router();
 
 // ─── WHATSAPP WEBHOOK (META DIRECT) ─────────────────────────────────────────
@@ -18,57 +21,67 @@ router.get('/api/whatsapp/webhook', (req, res) => {
   return res.status(403).json({ error: 'Webhook verify token inválido' });
 });
 
-router.post('/api/whatsapp/webhook', async (req, res) => {
-  try {
-    if (!verifyWhatsAppWebhookSignature(req)) {
-      return res.status(403).json({ error: 'Firma de webhook inválida' });
-    }
-    const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
-    for (const entry of entries) {
-      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
-      for (const change of changes) {
-        const field = String(change?.field || '').trim();
-        const value = change?.value || {};
-        // Coexistencia (número compartido con la app del teléfono): estos
-        // campos traen lo que el equipo escribe desde el celular, el
-        // historial inicial y los contactos guardados en la app.
-        if (field === 'smb_message_echoes') {
-          await processWhatsAppMessageEchoes(value?.message_echoes || value?.messages || []);
-          continue;
-        }
-        if (field === 'history') {
-          await processWhatsAppHistorySync(value?.history || [], value?.metadata?.display_phone_number || '');
-          continue;
-        }
-        if (field === 'smb_app_state_sync') {
-          await processWhatsAppAppStateSync(value?.state_sync || []);
-          continue;
-        }
-        if (field !== 'messages') {
-          // Campo no manejado: queda en el log para la prueba en vivo.
-          console.log(`WhatsApp webhook: campo «${field}» ignorado (claves: ${Object.keys(value || {}).join(', ')})`);
-          continue;
-        }
-        const contactsByWaId = new Map();
-        for (const contact of (Array.isArray(value?.contacts) ? value.contacts : [])) {
-          const waId = normalizeWhatsAppPhone(contact?.wa_id || '');
-          if (!waId) continue;
-          contactsByWaId.set(waId, String(contact?.profile?.name || '').trim());
-        }
-
-        const inboundMessages = Array.isArray(value?.messages) ? value.messages : [];
-        for (const message of inboundMessages) {
-          await processInboundWhatsAppMessage(message, contactsByWaId);
-        }
-        const statusUpdates = Array.isArray(value?.statuses) ? value.statuses : [];
-        await processWhatsAppStatusUpdates(statusUpdates);
+// Procesa el contenido de un evento del webhook. Puede correr más de una vez
+// para el mismo evento (reintentos): cada mensaje se guarda una sola vez.
+const processWhatsAppWebhookPayload = async (body) => {
+  const entries = Array.isArray(body?.entry) ? body.entry : [];
+  for (const entry of entries) {
+    const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+    for (const change of changes) {
+      const field = String(change?.field || '').trim();
+      const value = change?.value || {};
+      // Coexistencia (número compartido con la app del teléfono): estos
+      // campos traen lo que el equipo escribe desde el celular, el
+      // historial inicial y los contactos guardados en la app.
+      if (field === 'smb_message_echoes') {
+        await processWhatsAppMessageEchoes(value?.message_echoes || value?.messages || []);
+        continue;
       }
+      if (field === 'history') {
+        await processWhatsAppHistorySync(value?.history || [], value?.metadata?.display_phone_number || '');
+        continue;
+      }
+      if (field === 'smb_app_state_sync') {
+        await processWhatsAppAppStateSync(value?.state_sync || []);
+        continue;
+      }
+      if (field !== 'messages') {
+        // Campo no manejado: queda en el log para la prueba en vivo.
+        console.log(`WhatsApp webhook: campo «${field}» ignorado (claves: ${Object.keys(value || {}).join(', ')})`);
+        continue;
+      }
+      const contactsByWaId = new Map();
+      for (const contact of (Array.isArray(value?.contacts) ? value.contacts : [])) {
+        const waId = normalizeWhatsAppPhone(contact?.wa_id || '');
+        if (!waId) continue;
+        contactsByWaId.set(waId, String(contact?.profile?.name || '').trim());
+      }
+
+      const inboundMessages = Array.isArray(value?.messages) ? value.messages : [];
+      for (const message of inboundMessages) {
+        await processInboundWhatsAppMessage(message, contactsByWaId);
+      }
+      const statusUpdates = Array.isArray(value?.statuses) ? value.statuses : [];
+      await processWhatsAppStatusUpdates(statusUpdates);
     }
-    return res.status(200).send('EVENT_RECEIVED');
-  } catch (err) {
-    console.error('WhatsApp webhook error:', err);
-    return res.status(500).json({ error: 'No se pudo procesar webhook de WhatsApp' });
   }
+};
+
+// El evento se guarda y se responde a Meta de inmediato; el proceso corre
+// después. Si no se pudo guardar, se responde error para que Meta reintente.
+router.post('/api/whatsapp/webhook', async (req, res) => {
+  if (!verifyWhatsAppWebhookSignature(req)) {
+    return res.status(403).json({ error: 'Firma de webhook inválida' });
+  }
+  let eventId;
+  try {
+    eventId = await storeWebhookEvent(req.body || {});
+  } catch (err) {
+    console.error('WhatsApp webhook: no se pudo guardar el evento:', err);
+    return res.status(500).json({ error: 'No se pudo recibir el webhook de WhatsApp' });
+  }
+  res.status(200).send('EVENT_RECEIVED');
+  setImmediate(() => { runWebhookEvent(eventId, req.body || {}, processWhatsAppWebhookPayload); });
 });
 
 // ─── SOLICITAR LLAMADA ───────────────────────────────────────────────────────
@@ -110,6 +123,7 @@ router.post('/api/whatsapp/inbox/conversations/:id/callback-request', authentica
         }
       }
     });
+    await assertCanSend({ conversationId, userId: Number(req.user.id), messageType: 'interactive' });
     const sendResult = await sendWhatsAppMessage({ payload: outbound.payload });
     await pool.query(
       `INSERT INTO whatsapp_messages (
@@ -929,7 +943,7 @@ router.get('/api/whatsapp/inbox/conversations/:id/customer-360', authenticateTok
 router.get('/api/whatsapp/inbox/kpis', authenticateToken, requireWhatsAppInboxAccess, async (req, res) => {
   // Los KPIs son del equipo completo: solo para quien ve todas las conversaciones.
   if (req.inboxAccess?.scope !== 'all') {
-    return res.status(403).json({ error: 'Los indicadores de la bandeja son solo para líder y Admin.' });
+    return res.status(403).json({ error: 'Los indicadores de la bandeja son solo para Admin.' });
   }
   try {
     const daysRaw = Number.parseInt(req.query.days, 10);
@@ -1200,8 +1214,11 @@ router.get('/api/whatsapp/inbox/conversations/:id/messages', authenticateToken, 
       },
       access: {
         scope: req.inboxAccess?.scope || 'all',
-        can_assign: Boolean(req.inboxAccess?.can_assign)
+        can_assign: Boolean(req.inboxAccess?.can_assign),
+        can_delete_data: req.inboxAccess?.role === ROLE_KEYS.admin
       },
+      // Ventana de 24 horas de WhatsApp: fuera de ella no se puede escribir.
+      reply_window: await loadWindowState(conversationId),
       messages: (messagesRes.rows || []).map((row) => ({
         id: Number(row.id),
         wa_message_id: String(row.wa_message_id || '').trim() || null,
@@ -1318,9 +1335,9 @@ router.patch('/api/whatsapp/inbox/conversations/:id/assign', authenticateToken, 
     if (!Number.isInteger(conversationId) || conversationId <= 0) {
       return res.status(400).json({ error: 'ID de conversación inválido' });
     }
-    // Asignar/reasignar es del líder y Admin; un vendedor no se reparte solo.
+    // Asignar/reasignar es solo de Admin; el equipo de ventas no se reparte solo.
     if (!req.inboxAccess?.can_assign) {
-      return res.status(403).json({ error: 'Solo el líder de ventas o Admin pueden asignar conversaciones.' });
+      return res.status(403).json({ error: 'Solo Admin puede asignar o reasignar conversaciones.' });
     }
     const assignMode = String(req.body?.mode || '').trim().toLowerCase();
     const requestedUserIdRaw = req.body?.assigned_user_id;
@@ -1446,6 +1463,7 @@ router.post('/api/whatsapp/inbox/conversations/:id/messages', authenticateToken,
       toPhone: contactPhone,
       body: req.body || {}
     });
+    await assertCanSend({ conversationId, userId: Number(req.user.id), messageType: outboundPayloadData.messageType });
     const sendResult = await sendWhatsAppMessage({
       payload: outboundPayloadData.payload
     });
@@ -1530,4 +1548,54 @@ router.post('/api/whatsapp/inbox/conversations/:id/messages', authenticateToken,
   }
 });
 
+// ─── ELIMINAR DATOS DE UN CONTACTO (solo Admin) ─────────────────────────────
+// Para cumplir un pedido de eliminación de datos: borra el contacto de
+// WhatsApp con su conversación, mensajes, tareas y registros de asignación.
+// No toca cotizaciones ni ventas: esos son registros comerciales.
+router.delete('/api/whatsapp/inbox/conversations/:id/data', authenticateToken, requireWhatsAppInboxAccess, async (req, res) => {
+  try {
+    if (req.inboxAccess?.role !== ROLE_KEYS.admin) {
+      return res.status(403).json({ error: 'Solo Admin puede eliminar los datos de un contacto.' });
+    }
+    const conversationId = Number.parseInt(req.params.id, 10);
+    if (!Number.isInteger(conversationId) || conversationId <= 0) {
+      return res.status(400).json({ error: 'ID de conversación inválido' });
+    }
+    const found = await pool.query(
+      `SELECT ct.id AS contact_id, ct.wa_phone FROM whatsapp_conversations c JOIN whatsapp_contacts ct ON ct.id = c.contact_id WHERE c.id = $1`,
+      [conversationId]
+    );
+    if (found.rowCount === 0) return res.status(404).json({ error: 'Conversación no encontrada' });
+    const phone = normalizeWhatsAppPhone(found.rows[0].wa_phone || '');
+    const client = await pool.connect();
+    let messages = 0;
+    try {
+      await client.query('BEGIN');
+      const count = await client.query(
+        `SELECT COUNT(*)::int AS n FROM whatsapp_messages m JOIN whatsapp_conversations c ON c.id = m.conversation_id WHERE c.contact_id = $1`,
+        [found.rows[0].contact_id]
+      );
+      messages = count.rows[0].n;
+      // El contacto arrastra conversación, mensajes, tareas y registros.
+      await client.query('DELETE FROM whatsapp_contacts WHERE id = $1', [found.rows[0].contact_id]);
+      if (phone.length >= 7) {
+        await client.query(`DELETE FROM whatsapp_webhook_events WHERE payload::text LIKE '%' || $1 || '%'`, [phone]);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    console.log(`WhatsApp: Admin ${req.user.id} eliminó los datos de un contacto (${messages} mensajes).`);
+    notifyWhatsAppInboxRealtime('conversation_updated', { conversation_id: conversationId, reason: 'data_deleted' });
+    return res.json({ message: 'Datos del contacto eliminados', messages_deleted: messages });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'No se pudieron eliminar los datos del contacto' });
+  }
+});
+
+router.processWhatsAppWebhookPayload = processWhatsAppWebhookPayload;
 module.exports = router;

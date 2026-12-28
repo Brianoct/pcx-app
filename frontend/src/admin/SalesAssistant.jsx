@@ -182,7 +182,7 @@ const money = (n) => `Bs ${Number(n || 0).toFixed(2)}`;
 function SalesAssistant({ token, user }) {
   const [conversations, setConversations] = useState([]);
   const [salesUsers, setSalesUsers] = useState([]);
-  // Alcance de quien mira: 'all' (Admin/líder) o 'assigned' (vendedor). El
+  // Alcance de quien mira: 'all' (Admin) o 'assigned' (equipo de ventas). El
   // servidor manda; esto solo decide qué controles se muestran.
   const [inboxAccess, setInboxAccess] = useState({ scope: 'all', can_assign: false });
   const [callbackBusy, setCallbackBusy] = useState(false);
@@ -264,12 +264,19 @@ function SalesAssistant({ token, user }) {
   // compare against this so a slow earlier response can't overwrite the thread
   // after the user has switched to a different conversation.
   const activeConvRef = useRef(null);
+  // Ventana de 24 horas de WhatsApp: fuera de ella no se puede escribir desde
+  // aquí. El servidor también lo bloquea; esto solo lo explica antes.
+  const [replyWindow, setReplyWindow] = useState(null);
+  const [canDeleteData, setCanDeleteData] = useState(false);
+  const windowClosed = Boolean(replyWindow) && !replyWindow.open;
 
   const reloadMessages = useCallback(async (id) => {
     const res = await apiRequest(`/api/whatsapp/inbox/conversations/${id}/messages`, { token });
     if (activeConvRef.current !== id) return res; // a newer conversation was opened
     setConversation(res?.conversation || null);
     setMessages(Array.isArray(res?.messages) ? res.messages : []);
+    setReplyWindow(res?.reply_window || null);
+    setCanDeleteData(Boolean(res?.access?.can_delete_data));
     return res;
   }, [token]);
 
@@ -399,6 +406,23 @@ function SalesAssistant({ token, user }) {
       if (activeConvRef.current === convId) setError(err?.message || 'No se pudo generar la sugerencia.');
     } finally {
       setSuggesting(false);
+    }
+  };
+
+  // Pedido de eliminación de datos de un cliente (solo Admin).
+  const deleteContactData = async () => {
+    if (!selectedId) return;
+    if (!window.confirm('Esto borra para siempre la conversación de WhatsApp de este contacto: mensajes, tareas y registros. Las cotizaciones y ventas no se tocan. ¿Eliminar?')) return;
+    setError('');
+    try {
+      await apiRequest(`/api/whatsapp/inbox/conversations/${selectedId}/data`, { method: 'DELETE', token, retries: 0 });
+      activeConvRef.current = null;
+      setSelectedId(null);
+      setConversation(null);
+      setMessages([]);
+      await loadConversations();
+    } catch (err) {
+      setError(err?.message || 'No se pudieron eliminar los datos.');
     }
   };
 
@@ -709,7 +733,7 @@ function SalesAssistant({ token, user }) {
                       </button>
                     </span>
                   ) : (
-                    <button type="button" className="admin-ai-pill" onClick={requestCallback} disabled={callbackBusy}>
+                    <button type="button" className="admin-ai-pill" onClick={requestCallback} disabled={callbackBusy || windowClosed}>
                       {callbackBusy ? 'Enviando…' : '¿Prefiere que lo llamemos?'}
                     </button>
                   )}
@@ -731,6 +755,11 @@ function SalesAssistant({ token, user }) {
                   )}
                   {!inboxAccess.can_assign && conversation?.assigned_user_name && (
                     <small className="sales-ia-muted">Atiende: {conversation.assigned_user_name}</small>
+                  )}
+                  {canDeleteData && (
+                    <button type="button" className="admin-ai-pill sia-delete-data" onClick={deleteContactData} title="Para cumplir un pedido de eliminación de datos">
+                      Eliminar datos
+                    </button>
                   )}
                 </div>
                 <small className="sales-ia-muted">Marca mensajes para enfocar la IA (opcional)</small>
@@ -765,12 +794,21 @@ function SalesAssistant({ token, user }) {
                   <button type="button" className="admin-ai-pill" onClick={clearMsgSelection}>Limpiar</button>
                 </div>
               )}
+              {windowClosed && (
+                <div className="sia-window-closed" role="status">
+                  <strong>No se puede escribir por aquí.</strong>{' '}
+                  {replyWindow.last_inbound_at
+                    ? 'Pasaron más de 24 horas desde el último mensaje del cliente y WhatsApp lo bloquea hasta que vuelva a escribir.'
+                    : 'Este cliente todavía no escribió por WhatsApp.'}
+                  {' '}Puedes contactarlo desde el WhatsApp del teléfono.
+                </div>
+              )}
               <div className="sales-ia-composer">
                 <textarea
                   value={reply}
                   onChange={(e) => setReply(e.target.value)}
-                  placeholder="Escribe o usa el borrador de IA…"
-                  disabled={sending}
+                  placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : 'Escribe o usa el borrador de IA…'}
+                  disabled={sending || windowClosed}
                 />
                 <div className="sales-ia-composer-actions">
                   <button type="button" className="sia-btn-ia" onClick={generateSuggestion} disabled={suggesting || loadingThread}>
@@ -778,7 +816,7 @@ function SalesAssistant({ token, user }) {
                       ? '✦ Generando…'
                       : (selectedMsgIds.size > 0 ? `✦ Generar IA (${selectedMsgIds.size} sel.)` : '✦ Generar sugerencias IA')}
                   </button>
-                  <button type="button" className="btn" onClick={sendReply} disabled={sending || !reply.trim()}>
+                  <button type="button" className="btn" onClick={sendReply} disabled={sending || windowClosed || !reply.trim()}>
                     {sending ? 'Enviando…' : 'Enviar respuesta'}
                   </button>
                 </div>

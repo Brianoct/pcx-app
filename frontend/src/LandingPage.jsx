@@ -524,6 +524,7 @@ export function LandingContent({ content, preview = false }) {
         <nav className="lp-footer-links">
           <Link to="/contacto">Contacto</Link>
           <Link to="/carreras">Trabaja con nosotros</Link>
+          <a href="/privacidad/">Privacidad</a>
           <Link to="/login" className="lp-footer-login">Ingresar</Link>
         </nav>
       </footer>
