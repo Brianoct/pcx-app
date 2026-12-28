@@ -198,3 +198,11 @@
 
 .wa-push-row { display: flex; align-items: center; gap: 8px; padding: 2px 12px 6px; border-bottom: 1px solid var(--wa-line); min-width: 0; }
 .wa-push-row small { color: var(--wa-soft); font-size: 0.74rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Nota de voz ── */
+.wa-rec { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.wa-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #dc2626; animation: wa-rec-pulse 1.1s ease-in-out infinite; flex: 0 0 auto; }
+.wa-rec-time { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--wa-ink); }
+.wa-rec-hint { flex: 1 1 auto; min-width: 0; color: var(--wa-soft); font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes wa-rec-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .wa-rec-dot { animation: none; } }

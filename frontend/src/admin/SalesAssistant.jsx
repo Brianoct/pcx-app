@@ -5,12 +5,15 @@ import {
   FILTERS, TEMPLATE_CATEGORY_LABELS, avatarColor, bubbleText, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
   senderLabel, templatePreview, templateReady, tickFor, timeLabel, unreadTotal, withDayDividers
 } from './whatsappInboxView';
+import { MAX_VOICE_SECONDS, clockLabel, pickRecorderType, prepareVoiceNote, voiceSupported } from '../voiceNote';
 import { disablePush, enablePush, needsHomeScreen, pushState, pushSupported } from '../pushClient';
 import './whatsappInbox.css';
 
 const ICONS = {
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
   back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20v-2z',
+  mic: 'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z',
+  trash: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   bell: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
   plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
   more: 'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
@@ -476,7 +479,82 @@ function SalesAssistant({ token }) {
     }
   };
 
+  // ── Notas de voz ─────────────────────────────────────────────────────────
+  const [voice, setVoice] = useState('idle'); // idle | recording | sending
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const voiceRef = useRef(null);
+  const [canVoice] = useState(voiceSupported);
+  // Termina la grabación en curso. `cancel` la descarta; si no, se envía.
+  const stopVoice = (cancel) => {
+    const state = voiceRef.current;
+    if (!state || state.recorder.state === 'inactive') return;
+    state.cancelled = Boolean(cancel);
+    state.recorder.stop();
+  };
+  const finishVoice = async (state) => {
+    clearInterval(state.timer);
+    state.stream.getTracks().forEach((track) => track.stop());
+    if (voiceRef.current === state) voiceRef.current = null;
+    if (state.cancelled) { setVoice('idle'); return; }
+    if ((Date.now() - state.startedAt) / 1000 < 1) { setVoice('idle'); setError('La nota de voz es muy corta. Mantén la grabación al menos un segundo.'); return; }
+    setVoice('sending');
+    try {
+      const recorded = new Blob(state.chunks, { type: state.type });
+      const note = prepareVoiceNote(new Uint8Array(await recorded.arrayBuffer()), state.recorder.mimeType || state.type);
+      const formData = new FormData();
+      formData.append('file', new File([note.bytes], note.filename, { type: note.type }));
+      const upload = await apiRequest('/api/whatsapp/inbox/media/upload', { method: 'POST', token, body: formData, timeoutMs: 60000, retries: 0 });
+      if (!upload?.media_id) throw new Error('WhatsApp no recibió la nota de voz.');
+      await apiRequest(`/api/whatsapp/inbox/conversations/${state.convId}/messages`, {
+        method: 'POST', token, retries: 0, body: { type: 'audio', media_id: upload.media_id }
+      });
+      stickRef.current = true;
+      await reloadMessages(state.convId);
+      loadConversations({ silent: true });
+    } catch (err) {
+      setError(err?.message || 'No se pudo enviar la nota de voz.');
+    } finally {
+      setVoice('idle');
+    }
+  };
+  const startVoice = async () => {
+    if (voice !== 'idle' || !selectedId) return;
+    setError('');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setError('No se pudo usar el micrófono. Permítelo en los ajustes del navegador para este sitio.');
+      return;
+    }
+    try {
+      const type = pickRecorderType();
+      const recorder = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 32000 });
+      const state = { recorder, stream, type, chunks: [], cancelled: false, convId: selectedId, startedAt: Date.now(), timer: null };
+      recorder.ondataavailable = (event) => { if (event.data?.size) state.chunks.push(event.data); };
+      recorder.onstop = () => { finishVoice(state); };
+      voiceRef.current = state;
+      recorder.start();
+      setVoiceSeconds(0);
+      setVoice('recording');
+      state.timer = setInterval(() => {
+        const seconds = (Date.now() - state.startedAt) / 1000;
+        setVoiceSeconds(seconds);
+        if (seconds >= MAX_VOICE_SECONDS) stopVoice(false);
+      }, 250);
+    } catch {
+      stream.getTracks().forEach((track) => track.stop());
+      setError('Este navegador no pudo iniciar la grabación.');
+    }
+  };
+  // Al salir de la pantalla, una grabación en curso se descarta y se suelta el micrófono.
+  useEffect(() => () => {
+    const state = voiceRef.current;
+    if (state && state.recorder.state !== 'inactive') { state.cancelled = true; state.recorder.stop(); }
+  }, []);
+
   const closeChat = () => {
+    stopVoice(true);
     setTplOpen(false);
     activeConvRef.current = null;
     setSelectedId(null);
@@ -556,6 +634,7 @@ function SalesAssistant({ token }) {
     setSelectedMsgIds(new Set());
     setMenuOpen(false);
     setTplOpen(false);
+    stopVoice(true);
     stickRef.current = true;
     setLoadingThread(true);
     setError('');
@@ -990,25 +1069,43 @@ function SalesAssistant({ token }) {
 
             <footer className="wa-composer">
               <input ref={fileRef} type="file" hidden accept="image/jpeg,image/png,application/pdf,video/mp4,audio/*,.doc,.docx,.xls,.xlsx" onChange={sendFile} />
-              <button type="button" className="wa-icon-btn" onClick={() => fileRef.current?.click()} disabled={attaching || windowClosed} title="Adjuntar foto o archivo" aria-label="Adjuntar foto o archivo">
-                <Icon name="clip" />
-              </button>
-              <textarea
-                ref={inputRef}
-                rows={1}
-                value={reply}
-                onChange={(e) => setReply(e.target.value)}
-                onKeyDown={onComposerKey}
-                placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : attaching ? 'Enviando archivo…' : 'Escribe un mensaje'}
-                disabled={sending || windowClosed}
-                aria-label="Mensaje"
-              />
-              {aiEnabled && <button type="button" className={`wa-icon-btn wa-ai-btn ${aiOpen ? 'is-on' : ''}`} onClick={() => setAiOpen((v) => !v)} title="Sugerencias de IA" aria-label="Sugerencias de IA" aria-pressed={aiOpen}>
-                ✦
-              </button>}
-              <button type="button" className="wa-send" onClick={sendReply} disabled={sending || windowClosed || !reply.trim()} aria-label="Enviar">
-                <Icon name="send" />
-              </button>
+              {voice === 'recording' ? (
+                <div className="wa-rec" role="status">
+                  <button type="button" className="wa-icon-btn" onClick={() => stopVoice(true)} title="Descartar" aria-label="Descartar la nota de voz"><Icon name="trash" /></button>
+                  <span className="wa-rec-dot" aria-hidden="true" />
+                  <span className="wa-rec-time">{clockLabel(voiceSeconds)}</span>
+                  <span className="wa-rec-hint">Grabando nota de voz</span>
+                  <button type="button" className="wa-send" onClick={() => stopVoice(false)} title="Enviar nota de voz" aria-label="Enviar nota de voz"><Icon name="send" /></button>
+                </div>
+              ) : (
+                <>
+                <button type="button" className="wa-icon-btn" onClick={() => fileRef.current?.click()} disabled={attaching || windowClosed} title="Adjuntar foto o archivo" aria-label="Adjuntar foto o archivo">
+                  <Icon name="clip" />
+                </button>
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  onKeyDown={onComposerKey}
+                  placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : voice === 'sending' ? 'Enviando nota de voz…' : attaching ? 'Enviando archivo…' : 'Escribe un mensaje'}
+                  disabled={sending || windowClosed}
+                  aria-label="Mensaje"
+                />
+                {aiEnabled && <button type="button" className={`wa-icon-btn wa-ai-btn ${aiOpen ? 'is-on' : ''}`} onClick={() => setAiOpen((v) => !v)} title="Sugerencias de IA" aria-label="Sugerencias de IA" aria-pressed={aiOpen}>
+                  ✦
+                </button>}
+                {canVoice && !reply.trim() ? (
+                  <button type="button" className="wa-send" onClick={startVoice} disabled={windowClosed || voice !== 'idle' || attaching} title="Grabar nota de voz" aria-label="Grabar nota de voz">
+                    <Icon name="mic" />
+                  </button>
+                ) : (
+                  <button type="button" className="wa-send" onClick={sendReply} disabled={sending || windowClosed || !reply.trim()} aria-label="Enviar">
+                    <Icon name="send" />
+                  </button>
+                )}
+                </>
+              )}
             </footer>
           </>
         )}
