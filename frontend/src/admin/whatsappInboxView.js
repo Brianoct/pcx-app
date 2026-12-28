@@ -1,0 +1,124 @@
+// Presentación de la bandeja de WhatsApp: horas, separadores de día, palomitas
+// y etiquetas. Funciones puras, sin React, para poder probarlas.
+const TZ = 'America/La_Paz';
+const dayKey = (value) => {
+  if (value === null || value === undefined || value === '') return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+};
+const daysBetween = (fromKey, toKey) => Math.round((Date.parse(`${toKey}T00:00:00Z`) - Date.parse(`${fromKey}T00:00:00Z`)) / 86400000);
+
+export const timeLabel = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('es-BO', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+};
+
+// Separador de día dentro del chat: Hoy, Ayer, el día de la semana o la fecha.
+export const dayLabel = (value, now = Date.now()) => {
+  const key = dayKey(value);
+  if (!key) return '';
+  const diff = daysBetween(key, dayKey(now));
+  if (diff === 0) return 'Hoy';
+  if (diff === 1) return 'Ayer';
+  const date = new Date(value);
+  if (diff > 1 && diff < 7) {
+    const name = new Intl.DateTimeFormat('es-BO', { timeZone: TZ, weekday: 'long' }).format(date);
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+  return new Intl.DateTimeFormat('es-BO', { timeZone: TZ, day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+};
+
+// Hora corta de la lista de chats: hora si es hoy, «Ayer», o la fecha.
+export const listTimeLabel = (value, now = Date.now()) => {
+  const key = dayKey(value);
+  if (!key) return '';
+  const diff = daysBetween(key, dayKey(now));
+  if (diff === 0) return timeLabel(value);
+  if (diff === 1) return 'Ayer';
+  return new Intl.DateTimeFormat('es-BO', { timeZone: TZ, day: '2-digit', month: '2-digit', year: '2-digit' }).format(new Date(value));
+};
+
+// Mensajes con un separador antes del primero de cada día.
+export const withDayDividers = (messages = [], now = Date.now()) => {
+  const out = [];
+  let last = '';
+  messages.forEach((message) => {
+    const key = dayKey(message.created_at);
+    if (key && key !== last) { out.push({ divider: true, key: `d-${key}`, label: dayLabel(message.created_at, now) }); last = key; }
+    out.push({ divider: false, key: `m-${message.id}`, message });
+  });
+  return out;
+};
+
+export const initialsOf = (name = '', phone = '') => {
+  const words = String(name || '').replace(/[^\p{L}\p{N}\s]/gu, ' ').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return String(phone || '').replace(/\D/g, '').slice(-2) || '?';
+  return (words[0][0] + (words[1] ? words[1][0] : '')).toUpperCase();
+};
+
+// Color estable del avatar según el teléfono o el nombre.
+const AVATAR_COLORS = ['#0e7490', '#b45309', '#6d28d9', '#be123c', '#15803d', '#1d4ed8', '#a21caf', '#475569'];
+export const avatarColor = (seed = '') => {
+  const text = String(seed || '');
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) % 9973;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+};
+
+// Palomitas de un mensaje enviado, según el estado que informa WhatsApp.
+export const tickFor = (message = {}) => {
+  if (message.direction === 'inbound') return null;
+  const status = String(message.status || '').trim().toLowerCase();
+  if (status === 'read') return { kind: 'read', label: 'Leído' };
+  if (status === 'delivered') return { kind: 'delivered', label: 'Entregado' };
+  if (status === 'failed') return { kind: 'failed', label: 'No se envió' };
+  return { kind: 'sent', label: 'Enviado' };
+};
+
+// De dónde salió un mensaje nuestro: quién lo envió desde el panel, o el teléfono.
+export const senderLabel = (message = {}) => {
+  if (message.direction === 'inbound') return '';
+  const source = String(message.source || '').trim();
+  if (source === 'phone') return 'Desde el teléfono';
+  if (source === 'history') return '';
+  return message.sent_by_name ? String(message.sent_by_name) : '';
+};
+
+const TYPE_LABELS = {
+  image: 'Foto', video: 'Video', audio: 'Audio', document: 'Documento', sticker: 'Sticker', location: 'Ubicación',
+  contacts: 'Contacto', reaction: 'Reacción', interactive: 'Respuesta con botón', button: 'Respuesta con botón',
+  template: 'Mensaje de plantilla', unsupported: 'Mensaje no compatible con esta bandeja'
+};
+const MEDIA = ['image', 'video', 'audio', 'document'];
+// Texto de la burbuja. Un adjunto que ya se muestra no repite «[Imagen]».
+export const bubbleText = (message = {}) => {
+  const type = String(message.message_type || 'text').trim().toLowerCase();
+  const text = String(message.text_body || '').trim();
+  const placeholder = /^\[[^\]]*\]$/.test(text);
+  if (MEDIA.includes(type) || type === 'location') return placeholder ? '' : text;
+  if (text && !placeholder) return text;
+  return TYPE_LABELS[type] || 'Mensaje';
+};
+
+// Tipo de mensaje de WhatsApp para un archivo que se adjunta.
+export const mediaTypeForFile = (file = {}) => {
+  const mime = String(file.type || '').toLowerCase();
+  if (/^image\/(jpeg|png)$/.test(mime)) return 'image';
+  if (/^video\/(mp4|3gpp)$/.test(mime)) return 'video';
+  if (/^audio\//.test(mime)) return 'audio';
+  return 'document';
+};
+
+export const FILTERS = [
+  { key: 'all', label: 'Todos' },
+  { key: 'unread', label: 'No leídos' },
+  { key: 'unassigned', label: 'Sin asignar', adminOnly: true }
+];
+export const filterConversations = (conversations = [], filter = 'all') => {
+  if (filter === 'unread') return conversations.filter((c) => Number(c.unread_count) > 0);
+  if (filter === 'unassigned') return conversations.filter((c) => !c.assigned_user_id);
+  return conversations;
+};
+export const unreadTotal = (conversations = []) => conversations.reduce((sum, c) => sum + (Number(c.unread_count) > 0 ? 1 : 0), 0);

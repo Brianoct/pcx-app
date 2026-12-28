@@ -4,6 +4,27 @@ import { generateModernQuotePdf } from '../quotePdf';
 import CustomerHub from '../crm/CustomerHub';
 import { campaignPricing, stampFor } from '../quoteCampaign';
 import useQuoteCampaign from '../useQuoteCampaign';
+import {
+  FILTERS, avatarColor, bubbleText, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
+  senderLabel, tickFor, timeLabel, unreadTotal, withDayDividers
+} from './whatsappInboxView';
+import './whatsappInbox.css';
+
+const ICONS = {
+  search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+  back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20v-2z',
+  more: 'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  phone: 'M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8z',
+  clip: 'M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z',
+  send: 'M2 21l21-9L2 3v7l15 2-15 2v7z',
+  check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z',
+  checks: 'M18 7l-1.4-1.4-6.3 6.3 1.4 1.4L18 7zm4.2-1.4L11.7 16.2 7.5 12l-1.4 1.4L11.7 19l12-12-1.5-1.4zM.4 13.4 6 19l1.4-1.4L1.8 12 .4 13.4z',
+  alert: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z',
+  chat: 'M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm0 14H6l-2 2V4h16v12z'
+};
+function Icon({ name }) {
+  return <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false"><path d={ICONS[name]} /></svg>;
+}
 
 const MEDIA_TYPES = ['image', 'video', 'audio', 'document'];
 
@@ -159,18 +180,6 @@ function MediaAttachment({ message, token }) {
   );
 }
 
-// Quién escribió cada burbuja. En coexistencia el equipo también responde
-// desde la app del teléfono: eso llega como eco (source 'phone') y se
-// distingue de lo enviado desde el panel (con nombre del vendedor).
-const actorLabelFor = (message = {}) => {
-  if (message.direction === 'inbound') return 'Cliente';
-  const source = String(message.source || '').trim();
-  if (source === 'phone') return 'Ventas · teléfono';
-  if (source === 'history') return 'Ventas · historial';
-  if (message.sent_by_name) return `${message.sent_by_name} · panel`;
-  return 'Ventas';
-};
-
 const STORE_OPTIONS = ['Cochabamba', 'Santa Cruz'];
 const VENTA_TYPE_OPTIONS = [
   { value: 'SF', label: 'SF (sin factura)' },
@@ -241,18 +250,18 @@ function SalesAssistant({ token, user }) {
   const [sendingPdf, setSendingPdf] = useState(false);
   const [pdfSent, setPdfSent] = useState(false);
 
-  const loadConversations = useCallback(async () => {
-    setLoadingList(true);
-    setError('');
+  // `silent`: refresco en segundo plano (aviso en vivo), sin tocar avisos ni «Cargando».
+  const loadConversations = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) { setLoadingList(true); setError(''); }
     try {
       const res = await apiRequest(`/api/whatsapp/inbox/conversations?limit=80&search=${encodeURIComponent(search)}`, { token });
       setConversations(Array.isArray(res?.conversations) ? res.conversations : []);
       setSalesUsers(Array.isArray(res?.sales_users) ? res.sales_users : []);
       if (res?.access) setInboxAccess({ scope: res.access.scope || 'all', can_assign: Boolean(res.access.can_assign) });
     } catch (err) {
-      setError(err?.message || 'No se pudieron cargar las conversaciones.');
+      if (!silent) setError(err?.message || 'No se pudieron cargar las conversaciones.');
     } finally {
-      setLoadingList(false);
+      if (!silent) setLoadingList(false);
     }
   }, [token, search]);
 
@@ -277,8 +286,120 @@ function SalesAssistant({ token, user }) {
     setMessages(Array.isArray(res?.messages) ? res.messages : []);
     setReplyWindow(res?.reply_window || null);
     setCanDeleteData(Boolean(res?.access?.can_delete_data));
+    // Chat abierto y a la vista: queda leído, como en WhatsApp.
+    if (Number(res?.conversation?.unread_count) > 0 && document.visibilityState === 'visible') {
+      setConversations((prev) => prev.map((c) => (c.id === id ? { ...c, unread_count: 0 } : c)));
+      apiRequest(`/api/whatsapp/inbox/conversations/${id}/read`, { method: 'PATCH', token }).catch(() => {});
+    }
     return res;
   }, [token]);
+
+  // ── Pantalla tipo WhatsApp ───────────────────────────────────────────────
+  const [filter, setFilter] = useState('all');
+  const [aiOpen, setAiOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [live, setLive] = useState(false);
+  const [attaching, setAttaching] = useState(false);
+  const [rootTop, setRootTop] = useState(70);
+  const rootRef = useRef(null);
+  const msgsRef = useRef(null);
+  const inputRef = useRef(null);
+  const fileRef = useRef(null);
+  const stickRef = useRef(true);
+  const unread = unreadTotal(conversations);
+
+  // La bandeja ocupa el alto que queda bajo la barra superior.
+  useEffect(() => {
+    const measure = () => { if (rootRef.current) setRootTop(Math.max(0, Math.round(rootRef.current.getBoundingClientRect().top + window.scrollY))); };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
+  // Chats sin leer en el título de la pestaña.
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\)\s*/, '');
+    document.title = unread > 0 ? `(${unread}) ${base}` : base;
+    return () => { document.title = base; };
+  }, [unread]);
+
+  // Al llegar mensajes, baja al final solo si ya se estaba al final.
+  const onMsgsScroll = () => {
+    const el = msgsRef.current;
+    if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+  useEffect(() => {
+    const el = msgsRef.current;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+  }, [messages, loadingThread, selectedId]);
+
+  // El cuadro de texto crece con el mensaje, hasta unas cinco líneas.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 124)}px`;
+  }, [reply, selectedId]);
+
+  // En vivo: el servidor avisa cuando algo cambia y la pantalla vuelve a
+  // pedir la lista y el chat abierto. Sin conexión, se pregunta cada 25 s.
+  const refreshRef = useRef(() => {});
+  useEffect(() => {
+    refreshRef.current = () => {
+      loadConversations({ silent: true });
+      const id = activeConvRef.current;
+      if (id && document.visibilityState === 'visible') reloadMessages(id).catch(() => {});
+    };
+  }, [loadConversations, reloadMessages]);
+  useEffect(() => {
+    if (!token || typeof WebSocket === 'undefined') return undefined;
+    let socket = null; let closed = false; let attempt = 0; let retryTimer = null; let throttle = null;
+    const trigger = () => {
+      if (throttle || closed) return;
+      throttle = setTimeout(() => { throttle = null; refreshRef.current(); }, 400);
+    };
+    const retry = () => {
+      if (closed) return;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(connect, Math.min(30000, 2000 * 2 ** attempt));
+      attempt += 1;
+    };
+    function connect() {
+      if (closed) return;
+      try {
+        socket = new WebSocket(`${String(API_BASE || '').replace(/^http/i, 'ws').replace(/\/+$/, '')}/ws/whatsapp/inbox?token=${encodeURIComponent(token)}`);
+      } catch { retry(); return; }
+      socket.onopen = () => { attempt = 0; setLive(true); trigger(); };
+      socket.onmessage = (event) => {
+        try { const data = JSON.parse(event.data); if (data?.event === 'connected' || data?.event === 'pong') return; } catch { /* aviso sin formato: igual se refresca */ }
+        trigger();
+      };
+      socket.onclose = () => { setLive(false); retry(); };
+      socket.onerror = () => { try { socket.close(); } catch { /* ya cerrado */ } };
+    }
+    connect();
+    const beat = setInterval(() => {
+      if (socket && socket.readyState === 1) { try { socket.send('ping'); } catch { /* se reconecta solo */ } }
+      else if (document.visibilityState === 'visible') trigger();
+    }, 25000);
+    const onVisible = () => { if (document.visibilityState === 'visible') trigger(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      closed = true;
+      clearInterval(beat); clearTimeout(retryTimer); clearTimeout(throttle);
+      document.removeEventListener('visibilitychange', onVisible);
+      if (socket) { socket.onclose = null; try { socket.close(); } catch { /* ya cerrado */ } }
+    };
+  }, [token]);
+
+  const closeChat = () => {
+    activeConvRef.current = null;
+    setSelectedId(null);
+    setConversation(null);
+    setMessages([]);
+    setAiOpen(false);
+    setMenuOpen(false);
+  };
 
   useEffect(() => {
     let active = true;
@@ -361,6 +482,8 @@ function SalesAssistant({ token, user }) {
     setDestinationInput('');
     setSelectedMsgIds(new Set());
     setProductQuery('');
+    setMenuOpen(false);
+    stickRef.current = true;
     setLoadingThread(true);
     setError('');
     try {
@@ -428,8 +551,8 @@ function SalesAssistant({ token, user }) {
 
   const sendReply = async () => {
     const text = reply.trim();
-    if (!selectedId || !text) return;
-    if (!window.confirm('¿Enviar esta respuesta al cliente por WhatsApp?')) return;
+    if (!selectedId || !text || sending) return;
+    stickRef.current = true;
     setSending(true);
     setError('');
     try {
@@ -440,10 +563,51 @@ function SalesAssistant({ token, user }) {
       });
       setReply('');
       await reloadMessages(selectedId);
+      loadConversations({ silent: true });
     } catch (err) {
       setError(err?.message || 'No se pudo enviar el mensaje.');
     } finally {
       setSending(false);
+    }
+  };
+
+  // Enter envía en computadora; en el teléfono Enter es salto de línea.
+  const onComposerKey = (event) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent?.isComposing) return;
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) return;
+    event.preventDefault();
+    sendReply();
+  };
+
+  // Adjuntar una foto o un archivo desde el equipo.
+  const sendFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !selectedId || attaching) return;
+    if (file.size > 16 * 1024 * 1024) { setError('El archivo pesa más de 16 MB y WhatsApp no lo acepta.'); return; }
+    if (!window.confirm(`¿Enviar «${file.name}» al cliente por WhatsApp?`)) return;
+    const convId = selectedId;
+    setAttaching(true);
+    setError('');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const upload = await apiRequest('/api/whatsapp/inbox/media/upload', { method: 'POST', token, body: formData, timeoutMs: 60000, retries: 0 });
+      if (!upload?.media_id) throw new Error('WhatsApp no recibió el archivo.');
+      const type = mediaTypeForFile(file);
+      await apiRequest(`/api/whatsapp/inbox/conversations/${convId}/messages`, {
+        method: 'POST',
+        token,
+        retries: 0,
+        body: { type, media_id: upload.media_id, ...(type === 'document' ? { filename: file.name } : {}) }
+      });
+      stickRef.current = true;
+      await reloadMessages(convId);
+      loadConversations({ silent: true });
+    } catch (err) {
+      setError(err?.message || 'No se pudo enviar el archivo.');
+    } finally {
+      setAttaching(false);
     }
   };
 
@@ -626,395 +790,429 @@ function SalesAssistant({ token, user }) {
     }
   };
 
+  const scopeAll = inboxAccess.scope === 'all';
+  const shownConversations = filterConversations(conversations, filter);
+  const contactTitle = (c) => c?.contact_name || (c?.contact_phone ? `+${String(c.contact_phone).replace(/\D/g, '')}` : '') || 'Sin nombre';
+  const rows = withDayDividers(messages);
+  const openCustomerCard = () => { setMenuOpen(false); setCrmCustomerId(cartera ? cartera.id : null); setCrmOpen(true); };
+
   return (
-    <div className="sales-ia">
-      <div className="sales-ia-head">
-        <div className="sales-ia-head-top">
-          <h3>Ventas IA <span className="sia-beta">beta privada</span></h3>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ minHeight: 34, padding: '6px 12px' }}
-            onClick={() => { setCrmCustomerId(null); setCrmOpen(true); }}
-          >
-            Clientes
-          </button>
-          <div className="sia-legend" aria-hidden="true">
-            <span className="sia-legend-item"><span className="sia-dot sia-dot-cliente" />Cliente</span>
-            <span className="sia-legend-item"><span className="sia-dot sia-dot-ventas" />Ventas</span>
-            <span className="sia-legend-item"><span className="sia-dot sia-dot-ia" />IA</span>
-          </div>
+    <div
+      className={`sales-ia wa ${selectedId ? 'is-chat' : ''} ${aiOpen ? 'is-ai' : ''}`}
+      ref={rootRef}
+      style={{ height: `calc(100dvh - ${rootTop}px - 10px)` }}
+    >
+      {error && (
+        <div className="wa-error" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError('')} aria-label="Cerrar aviso">✕</button>
         </div>
-      </div>
+      )}
 
-      {error && <div className="admin-ai-error">{error}</div>}
-
-      <div className="sales-ia-grid">
-        {/* Column 1: conversations */}
-        <div className="sales-ia-col sales-ia-list">
-          <div className="sia-col-head">
-            <span className="sia-dot sia-dot-cliente" />
-            Bandeja de clientes
-          </div>
-          <div className="sales-ia-search">
-            <input
-              type="text"
-              value={search}
-              placeholder="Buscar conversación…"
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <button type="button" className="admin-ai-pill" onClick={loadConversations} disabled={loadingList}>
-              {loadingList ? '…' : 'Actualizar'}
+      {/* Lista de chats */}
+      <aside className="wa-side">
+        <div className="wa-side-head">
+          <label className="wa-search">
+            <Icon name="search" />
+            <input type="search" value={search} placeholder="Buscar chat" onChange={(e) => setSearch(e.target.value)} aria-label="Buscar chat" />
+          </label>
+          <button type="button" className="wa-pill" onClick={() => { setCrmCustomerId(null); setCrmOpen(true); }}>Clientes</button>
+        </div>
+        <div className="wa-filters">
+          {FILTERS.filter((f) => !f.adminOnly || scopeAll).map((f) => (
+            <button key={f.key} type="button" className={`wa-chip ${filter === f.key ? 'is-on' : ''}`} onClick={() => setFilter(f.key)}>
+              {f.label}{f.key === 'unread' && unread > 0 ? ` ${unread}` : ''}
             </button>
-          </div>
-          <div className="sales-ia-conv-scroll">
-            {conversations.length === 0 && !loadingList && (
-              <p className="sales-ia-muted">Sin conversaciones.</p>
-            )}
-            {conversations.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className={`sales-ia-conv ${selectedId === c.id ? 'active' : ''}`}
-                onClick={() => openConversation(c.id)}
-              >
-                <strong>{c.contact_name || c.contact_phone || `Conv ${c.id}`}</strong>
-                <small>{c.last_message_preview || '—'}</small>
-                <span className="sales-ia-conv-meta">
-                  {c.pipeline_stage || 'new'}
-                  {c.unread_count > 0 ? ` · ${c.unread_count} sin leer` : ''}
-                </span>
-              </button>
-            ))}
-          </div>
+          ))}
+          <span className={`wa-live ${live ? 'is-on' : ''}`} title={live ? 'Los mensajes nuevos aparecen solos' : 'Sin conexión en vivo: se actualiza cada 25 segundos'}>
+            <i />{live ? '' : 'Reconectando'}
+          </span>
         </div>
-
-        {/* Column 2: thread + composer (shared space Cliente ↔ Ventas) */}
-        <div className="sales-ia-col sales-ia-thread">
-          <div className="sia-col-head">
-            <span className="sia-dot-pair">
-              <span className="sia-dot sia-dot-cliente" />
-              <span className="sia-dot sia-dot-ventas" />
-            </span>
-            Conversación
-          </div>
-          {!selectedId && <p className="sales-ia-muted">Selecciona una conversación para empezar.</p>}
-          {selectedId && (
-            <>
-              <div className="sales-ia-thread-head">
-                <strong>{conversation?.contact_name || conversation?.contact_phone || `Conversación ${selectedId}`}</strong>
-                {cartera && (
-                  <button
-                    type="button"
-                    className="sia-cartera-chip"
-                    onClick={() => { setCrmCustomerId(cartera.id); setCrmOpen(true); }}
-                    title="Abrir ficha del cliente"
-                  >
-                    Cliente: {cartera.name}{cartera.owner_name ? ` · Atiende: ${cartera.owner_name}` : ''}
-                  </button>
+        <div className="wa-list">
+          {shownConversations.length === 0 && (
+            <p className="wa-empty-list">
+              {loadingList ? 'Cargando…'
+                : conversations.length === 0
+                  ? (scopeAll ? 'Todavía no hay conversaciones.' : 'Todavía no tienes conversaciones asignadas.')
+                  : 'Nada con este filtro.'}
+            </p>
+          )}
+          {shownConversations.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`wa-item ${selectedId === c.id ? 'is-active' : ''} ${c.unread_count > 0 ? 'is-unread' : ''}`}
+              onClick={() => openConversation(c.id)}
+            >
+              <span className="wa-avatar" style={{ background: avatarColor(c.contact_phone || c.contact_name) }} aria-hidden="true">
+                {initialsOf(c.contact_name, c.contact_phone)}
+              </span>
+              <span className="wa-item-main">
+                <span className="wa-item-top">
+                  <strong>{contactTitle(c)}</strong>
+                  <time>{listTimeLabel(c.last_message_at || c.updated_at)}</time>
+                </span>
+                <span className="wa-item-bottom">
+                  <span className="wa-item-preview">{c.last_message_preview || '—'}</span>
+                  {c.has_overdue_followup && <span className="wa-item-flag" title="Tiene un seguimiento vencido">⏰</span>}
+                  {c.unread_count > 0 && <span className="wa-badge" aria-label={`${c.unread_count} sin leer`}>{c.unread_count > 99 ? '99+' : c.unread_count}</span>}
+                </span>
+                {scopeAll && (
+                  <span className={`wa-item-owner ${c.assigned_user_id ? '' : 'is-none'}`}>
+                    {c.assigned_user_id ? `Atiende ${c.assigned_user_name}` : 'Sin asignar'}
+                  </span>
                 )}
-                <div className="sia-thread-tools">
-                  {conversation?.contact_phone && (
-                    <a
-                      className="admin-ai-pill"
-                      href={`https://wa.me/${String(conversation.contact_phone).replace(/\D/g, '')}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="Abre el chat en el WhatsApp de PCX de tu teléfono; desde ahí tocas el ícono de llamar"
-                    >
-                      📞 Llamar por WhatsApp
-                    </a>
-                  )}
-                  {conversation?.pending_callback ? (
-                    <span className="sia-callback-badge">
-                      Llamada pendiente: el cliente pidió que lo llamen
-                      <button type="button" className="admin-ai-pill" onClick={completeCallback} disabled={callbackBusy}>
-                        {callbackBusy ? '…' : '✓ Llamada hecha'}
-                      </button>
-                    </span>
-                  ) : (
-                    <button type="button" className="admin-ai-pill" onClick={requestCallback} disabled={callbackBusy || windowClosed}>
-                      {callbackBusy ? 'Enviando…' : '¿Prefiere que lo llamemos?'}
-                    </button>
-                  )}
-                  {inboxAccess.can_assign && (
-                    <label className="sia-assign">
-                      Atiende:
-                      <select
-                        value={conversation?.assigned_user_id ? String(conversation.assigned_user_id) : ''}
-                        onChange={(e) => { if (e.target.value) assignConversation(e.target.value); }}
-                        disabled={assigning}
-                      >
-                        <option value="" disabled>Sin asignar — elegir…</option>
-                        <option value="auto">Automático (por turno)</option>
-                        {salesUsers.map((u) => (
-                          <option key={u.id} value={u.id}>{u.name}</option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {!inboxAccess.can_assign && conversation?.assigned_user_name && (
-                    <small className="sales-ia-muted">Atiende: {conversation.assigned_user_name}</small>
-                  )}
-                  {canDeleteData && (
-                    <button type="button" className="admin-ai-pill sia-delete-data" onClick={deleteContactData} title="Para cumplir un pedido de eliminación de datos">
-                      Eliminar datos
-                    </button>
-                  )}
-                </div>
-                <small className="sales-ia-muted">Marca mensajes para enfocar la IA (opcional)</small>
-              </div>
-              <div className="sales-ia-messages">
-                {loadingThread && <p className="sales-ia-muted">Cargando…</p>}
-                {!loadingThread && messages.length === 0 && <p className="sales-ia-muted">Sin mensajes.</p>}
-                {messages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`sales-ia-bubble ${m.direction === 'inbound' ? 'in' : 'out'} ${selectedMsgIds.has(m.id) ? 'selected' : ''}`}
-                  >
-                    <label className="sales-ia-bubble-select" title="Enfocar la IA en este mensaje">
-                      <input
-                        type="checkbox"
-                        checked={selectedMsgIds.has(m.id)}
-                        onChange={() => toggleMsgSelect(m.id)}
-                      />
-                    </label>
-                    <span className={`sia-actor ${m.direction === 'inbound' ? 'sia-actor-cliente' : 'sia-actor-ventas'}`}>
-                      {actorLabelFor(m)}
-                    </span>
-                    <div>{m.text_body || `[${m.message_type || 'mensaje'}]`}</div>
-                    <MediaAttachment message={m} token={token} />
-                    <LocationDeliveryQuote message={m} token={token} conversation={conversation} />
-                  </div>
-                ))}
-              </div>
-              {selectedMsgIds.size > 0 && (
-                <div className="sales-ia-selection-bar">
-                  <span>{selectedMsgIds.size} mensaje(s) seleccionado(s) — la IA usará solo estos.</span>
-                  <button type="button" className="admin-ai-pill" onClick={clearMsgSelection}>Limpiar</button>
-                </div>
+              </span>
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      {/* Conversación */}
+      <section className="wa-chat">
+        {!selectedId && (
+          <div className="wa-chat-empty">
+            <span className="wa-chat-empty-mark" aria-hidden="true"><Icon name="chat" /></span>
+            <strong>WhatsApp de PCX</strong>
+            <p>Elige un chat de la lista para leerlo y responder.</p>
+          </div>
+        )}
+        {selectedId && (
+          <>
+            <header className="wa-chat-head">
+              <button type="button" className="wa-icon-btn wa-back" onClick={closeChat} aria-label="Volver a los chats"><Icon name="back" /></button>
+              <span className="wa-avatar" style={{ background: avatarColor(conversation?.contact_phone || conversation?.contact_name) }} aria-hidden="true">
+                {initialsOf(conversation?.contact_name, conversation?.contact_phone)}
+              </span>
+              <button type="button" className="wa-chat-title" onClick={openCustomerCard} title="Abrir la ficha del cliente">
+                <strong>{conversation ? contactTitle(conversation) : 'Cargando…'}</strong>
+                <small>
+                  {cartera
+                    ? `Cliente: ${cartera.name}${cartera.owner_name ? ` · Atiende ${cartera.owner_name}` : ''}`
+                    : [conversation?.contact_name && conversation?.contact_phone ? `+${String(conversation.contact_phone).replace(/\D/g, '')}` : '',
+                      conversation?.assigned_user_name ? `Atiende ${conversation.assigned_user_name}` : (scopeAll && conversation ? 'Sin asignar' : '')].filter(Boolean).join(' · ')}
+                </small>
+              </button>
+              {conversation?.contact_phone && (
+                <a
+                  className="wa-icon-btn"
+                  href={`https://wa.me/${String(conversation.contact_phone).replace(/\D/g, '')}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Abrir este chat en el WhatsApp del teléfono para llamar"
+                  aria-label="Llamar por WhatsApp"
+                >
+                  <Icon name="phone" />
+                </a>
               )}
-              {windowClosed && (
-                <div className="sia-window-closed" role="status">
+              <div className="wa-menu-wrap">
+                <button type="button" className="wa-icon-btn" onClick={() => setMenuOpen((v) => !v)} aria-label="Más opciones" aria-expanded={menuOpen}><Icon name="more" /></button>
+                {menuOpen && (
+                  <>
+                    <div className="wa-menu-backdrop" onClick={() => setMenuOpen(false)} />
+                    <div className="wa-menu" role="menu">
+                      <button type="button" role="menuitem" onClick={openCustomerCard}>Ficha del cliente</button>
+                      {!conversation?.pending_callback && (
+                        <button type="button" role="menuitem" disabled={callbackBusy || windowClosed} onClick={() => { setMenuOpen(false); requestCallback(); }}>
+                          Preguntar si prefiere una llamada
+                        </button>
+                      )}
+                      {inboxAccess.can_assign && (
+                        <label className="wa-menu-assign">
+                          Atiende
+                          <select
+                            value={conversation?.assigned_user_id ? String(conversation.assigned_user_id) : ''}
+                            onChange={(e) => { if (e.target.value) { setMenuOpen(false); assignConversation(e.target.value); } }}
+                            disabled={assigning}
+                          >
+                            <option value="" disabled>Sin asignar, elegir…</option>
+                            <option value="auto">Automático (por turno)</option>
+                            {salesUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                          </select>
+                        </label>
+                      )}
+                      {canDeleteData && (
+                        <button type="button" role="menuitem" className="is-danger" onClick={() => { setMenuOpen(false); deleteContactData(); }}>
+                          Eliminar datos del contacto
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </header>
+
+            {conversation?.pending_callback && (
+              <div className="wa-banner">
+                <span>El cliente pidió que lo llamen.</span>
+                <button type="button" className="wa-pill" onClick={completeCallback} disabled={callbackBusy}>{callbackBusy ? '…' : 'Llamada hecha'}</button>
+              </div>
+            )}
+
+            <div className="wa-msgs" ref={msgsRef} onScroll={onMsgsScroll}>
+              {loadingThread && <p className="wa-day"><span>Cargando…</span></p>}
+              {!loadingThread && messages.length === 0 && <p className="wa-day"><span>Sin mensajes</span></p>}
+              {!loadingThread && rows.map((row) => {
+                if (row.divider) return <p key={row.key} className="wa-day"><span>{row.label}</span></p>;
+                const m = row.message;
+                const inbound = m.direction === 'inbound';
+                const tick = tickFor(m);
+                const sender = senderLabel(m);
+                const text = bubbleText(m);
+                return (
+                  <div key={row.key} className={`wa-row ${inbound ? 'is-in' : 'is-out'} ${selectedMsgIds.has(m.id) ? 'is-picked' : ''}`}>
+                    {aiOpen && (
+                      <input type="checkbox" className="wa-pick" checked={selectedMsgIds.has(m.id)} onChange={() => toggleMsgSelect(m.id)} aria-label="Enfocar la IA en este mensaje" />
+                    )}
+                    <div className={`wa-bubble ${tick?.kind === 'failed' ? 'is-failed' : ''}`}>
+                      {sender && <span className="wa-sender">{sender}</span>}
+                      <MediaAttachment message={m} token={token} />
+                      {text && <div className="wa-text">{text}</div>}
+                      <LocationDeliveryQuote message={m} token={token} conversation={conversation} />
+                      <span className="wa-meta">
+                        {timeLabel(m.created_at)}
+                        {tick && <span className={`wa-tick is-${tick.kind}`} title={tick.label} aria-label={tick.label}><Icon name={tick.kind === 'sent' ? 'check' : tick.kind === 'failed' ? 'alert' : 'checks'} /></span>}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {selectedMsgIds.size > 0 && (
+              <div className="wa-banner is-ai">
+                <span>{selectedMsgIds.size} mensaje(s) marcados: la IA usará solo esos.</span>
+                <button type="button" className="wa-pill" onClick={clearMsgSelection}>Limpiar</button>
+              </div>
+            )}
+            {windowClosed && (
+              <div className="wa-banner is-warn" role="status">
+                <span>
                   <strong>No se puede escribir por aquí.</strong>{' '}
                   {replyWindow.last_inbound_at
                     ? 'Pasaron más de 24 horas desde el último mensaje del cliente y WhatsApp lo bloquea hasta que vuelva a escribir.'
                     : 'Este cliente todavía no escribió por WhatsApp.'}
                   {' '}Puedes contactarlo desde el WhatsApp del teléfono.
-                </div>
-              )}
-              <div className="sales-ia-composer">
-                <textarea
-                  value={reply}
-                  onChange={(e) => setReply(e.target.value)}
-                  placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : 'Escribe o usa el borrador de IA…'}
-                  disabled={sending || windowClosed}
-                />
-                <div className="sales-ia-composer-actions">
-                  <button type="button" className="sia-btn-ia" onClick={generateSuggestion} disabled={suggesting || loadingThread}>
-                    {suggesting
-                      ? '✦ Generando…'
-                      : (selectedMsgIds.size > 0 ? `✦ Generar IA (${selectedMsgIds.size} sel.)` : '✦ Generar sugerencias IA')}
-                  </button>
-                  <button type="button" className="btn" onClick={sendReply} disabled={sending || windowClosed || !reply.trim()}>
-                    {sending ? 'Enviando…' : 'Enviar respuesta'}
-                  </button>
-                </div>
+                </span>
               </div>
-            </>
-          )}
-        </div>
+            )}
 
-        {/* Column 3: AI panel */}
-        <div className="sales-ia-col sales-ia-panel">
-          <div className="sia-col-head">
-            <span className="sia-dot sia-dot-ia" />
-            Copiloto IA
+            <footer className="wa-composer">
+              <input ref={fileRef} type="file" hidden accept="image/jpeg,image/png,application/pdf,video/mp4,audio/*,.doc,.docx,.xls,.xlsx" onChange={sendFile} />
+              <button type="button" className="wa-icon-btn" onClick={() => fileRef.current?.click()} disabled={attaching || windowClosed} title="Adjuntar foto o archivo" aria-label="Adjuntar foto o archivo">
+                <Icon name="clip" />
+              </button>
+              <textarea
+                ref={inputRef}
+                rows={1}
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+                onKeyDown={onComposerKey}
+                placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : attaching ? 'Enviando archivo…' : 'Escribe un mensaje'}
+                disabled={sending || windowClosed}
+                aria-label="Mensaje"
+              />
+              <button type="button" className={`wa-icon-btn wa-ai-btn ${aiOpen ? 'is-on' : ''}`} onClick={() => setAiOpen((v) => !v)} title="Sugerencias de IA y cotización" aria-label="Sugerencias de IA y cotización" aria-pressed={aiOpen}>
+                ✦
+              </button>
+              <button type="button" className="wa-send" onClick={sendReply} disabled={sending || windowClosed || !reply.trim()} aria-label="Enviar">
+                <Icon name="send" />
+              </button>
+            </footer>
+          </>
+        )}
+      </section>
+
+      {/* Copiloto: sugerencias de IA y cotización, solo cuando se pide */}
+      {aiOpen && selectedId && (
+        <aside className="wa-ai sales-ia-panel">
+          <div className="wa-ai-head">
+            <strong>✦ Copiloto</strong>
+            <button type="button" className="wa-icon-btn" onClick={() => setAiOpen(false)} aria-label="Cerrar copiloto">✕</button>
           </div>
-          {!suggestion && (
-            <div className="sia-empty">
-              <span className="sia-empty-mark" aria-hidden="true">✦</span>
-              <p className="sia-empty-flow">
-                <span className="sia-flow-cliente">El cliente pregunta</span>
-                <span className="sia-flow-arrow">→</span>
-                <span className="sia-flow-ia">la IA propone</span>
-                <span className="sia-flow-arrow">→</span>
-                <span className="sia-flow-ventas">Ventas decide</span>
+          <div className="wa-ai-body">
+            <button type="button" className="sia-btn-ia wa-ai-run" onClick={generateSuggestion} disabled={suggesting || loadingThread}>
+              {suggesting
+                ? '✦ Generando…'
+                : (selectedMsgIds.size > 0 ? `✦ Generar con ${selectedMsgIds.size} mensaje(s) marcados` : '✦ Generar sugerencias')}
+            </button>
+            {!suggestion && (
+              <p className="sales-ia-muted">
+                Propone una respuesta, productos y una cotización a partir del chat. Puedes marcar mensajes en la conversación para que use solo esos. Nada se envía sin que lo revises.
               </p>
-              <p className="sales-ia-muted">Genera sugerencias para ver borrador de respuesta, productos y cotización.</p>
+            )}
+        {suggestion && (
+          <>
+            {suggestion.focused && (
+              <p className="sales-ia-muted" style={{ margin: 0 }}>
+                Enfocado en {suggestion.focused_count} mensaje(s) seleccionado(s).
+              </p>
+            )}
+            {suggestion.provider === 'fallback' && (
+              <div className="admin-ai-error" style={{ color: '#92400e', background: 'rgba(251, 191, 36, 0.14)', borderColor: 'rgba(251, 191, 36, 0.5)' }}>
+                {suggestion.uninterpreted
+                  ? 'No pude interpretar este mensaje automáticamente (puede ser un audio o imagen que no se pudo leer). Escribe la respuesta y arma la cotización manualmente.'
+                  : 'No pude generar una sugerencia completa. Abajo hay posibles coincidencias por palabras clave para revisar — la respuesta y la cotización quedan a tu criterio.'}
+              </div>
+            )}
+
+            <div className="sales-ia-section">
+              <h4><span className="sia-chip sia-chip-ia">✦ IA</span>Borrador de respuesta</h4>
+              <p className="sales-ia-draft">{suggestion.reply_draft || '—'}</p>
+              <button
+                type="button"
+                className="sia-handoff"
+                title="Pasa el borrador al compositor para que Ventas lo revise y envíe"
+                onClick={() => setReply(suggestion.reply_draft || '')}
+              >
+                Usar como respuesta
+              </button>
             </div>
-          )}
-          {suggestion && (
-            <>
-              {suggestion.focused && (
-                <p className="sales-ia-muted" style={{ margin: 0 }}>
-                  Enfocado en {suggestion.focused_count} mensaje(s) seleccionado(s).
-                </p>
+
+            <div className="sales-ia-section">
+              <h4><span className="sia-chip sia-chip-ia">✦ IA</span>Productos sugeridos</h4>
+              {(!suggestion.suggested_products || suggestion.suggested_products.length === 0) && (
+                <p className="sales-ia-muted">Sin sugerencias.</p>
               )}
-              {suggestion.provider === 'fallback' && (
-                <div className="admin-ai-error" style={{ color: '#92400e', background: 'rgba(251, 191, 36, 0.14)', borderColor: 'rgba(251, 191, 36, 0.5)' }}>
-                  {suggestion.uninterpreted
-                    ? 'No pude interpretar este mensaje automáticamente (puede ser un audio o imagen que no se pudo leer). Escribe la respuesta y arma la cotización manualmente.'
-                    : 'No pude generar una sugerencia completa. Abajo hay posibles coincidencias por palabras clave para revisar — la respuesta y la cotización quedan a tu criterio.'}
+              {(suggestion.suggested_products || []).map((p) => (
+                <div key={p.sku} className="sales-ia-product">
+                  <div>
+                    <strong>{p.name}</strong>
+                    <small>{p.sku} · SF {money(p.sf)}{p.cf ? ` · CF ${money(p.cf)}` : ''}</small>
+                    {p.reason && <em>{p.reason}</em>}
+                  </div>
+                  <button type="button" className="admin-ai-pill" onClick={() => addSuggestedToQuote(p)}>Agregar</button>
+                </div>
+              ))}
+            </div>
+
+            <div className="sales-ia-section">
+              <h4><span className="sia-chip sia-chip-mix">IA + Ventas</span>Borrador de cotización</h4>
+
+              <div className="sales-ia-product-search">
+                <input
+                  type="text"
+                  value={productQuery}
+                  placeholder="Buscar producto por nombre o código para agregar…"
+                  onChange={(e) => setProductQuery(e.target.value)}
+                />
+                {normalizedProductQuery && (
+                  <div className="sales-ia-search-results">
+                    {productSearchResults.length === 0 && (
+                      <p className="sales-ia-muted">Sin resultados en el catálogo.</p>
+                    )}
+                    {productSearchResults.map((p) => (
+                      <div key={p.sku} className="sales-ia-product">
+                        <div>
+                          <strong>{p.name}</strong>
+                          <small>{p.sku} · SF {money(p.sf)}{p.cf ? ` · CF ${money(p.cf)}` : ''}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="admin-ai-pill"
+                          onClick={() => { addSuggestedToQuote(p); setProductQuery(''); }}
+                        >
+                          Agregar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {quoteRows.length === 0 && <p className="sales-ia-muted">Agrega productos para cotizar.</p>}
+              {quoteRows.length > 0 && (
+                <div className="admin-ai-table-wrap">
+                  <table className="admin-ai-table">
+                    <thead>
+                      <tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Total</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                      {quoteRows.map((r, i) => (
+                        <tr key={r.sku}>
+                          <td>{r.displayName}<br /><small>{r.sku}</small></td>
+                          <td>
+                            <input type="number" min="1" value={r.qty} style={{ width: '56px' }}
+                              onChange={(e) => updateRow(i, { qty: e.target.value })} />
+                          </td>
+                          <td>
+                            <input type="number" min="0" step="0.01" value={r.unitPrice} style={{ width: '80px' }}
+                              onChange={(e) => updateRow(i, { unitPrice: e.target.value })} />
+                          </td>
+                          <td>{money(r.lineTotal)}</td>
+                          <td><button type="button" className="sales-ia-remove" onClick={() => removeRow(i)}>✕</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
 
-              <div className="sales-ia-section">
-                <h4><span className="sia-chip sia-chip-ia">✦ IA</span>Borrador de respuesta</h4>
-                <p className="sales-ia-draft">{suggestion.reply_draft || '—'}</p>
-                <button
-                  type="button"
-                  className="sia-handoff"
-                  title="Pasa el borrador al compositor para que Ventas lo revise y envíe"
-                  onClick={() => setReply(suggestion.reply_draft || '')}
-                >
-                  Usar como respuesta →
+              <div className="sales-ia-quote-meta">
+                <label className="sales-ia-quote-field">Cliente (cotización)
+                  <input
+                    type="text"
+                    value={customerNameInput}
+                    placeholder="Nombre para la cotización"
+                    onChange={(e) => setCustomerNameInput(e.target.value)}
+                  />
+                </label>
+                <label className="sales-ia-quote-field">Destino
+                  <input
+                    type="text"
+                    value={destinationInput}
+                    placeholder="Ciudad / departamento"
+                    onChange={(e) => setDestinationInput(e.target.value)}
+                  />
+                </label>
+                <label>Almacén
+                  <select value={storeLocation} onChange={(e) => setStoreLocation(e.target.value)}>
+                    {STORE_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </label>
+                <label>Tipo
+                  <select value={ventaType} onChange={(e) => setVentaType(e.target.value)}>
+                    {VENTA_TYPE_OPTIONS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
+                  </select>
+                </label>
+                <label>Vendedor
+                  <select value={sellerUserId} onChange={(e) => setSellerUserId(e.target.value)}>
+                    <option value="">Selecciona…</option>
+                    {salesUsers.map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
+                  </select>
+                </label>
+              </div>
+
+              <div className="sales-ia-quote-foot">
+                {quoteCampaign && quoteRows.length > 0 ? (
+                  <strong>
+                    🎄 {quoteCampaign.name} {quoteCampaign.percent}%: {money(subtotal)} − {money(pricing.discountAmount)} = Total: {money(quoteTotal)}
+                  </strong>
+                ) : (
+                  <strong>Total: {money(subtotal)}</strong>
+                )}
+                <button type="button" className="btn" onClick={createQuote} disabled={creatingQuote || quoteRows.length === 0}>
+                  {creatingQuote ? 'Creando…' : 'Crear cotización'}
                 </button>
               </div>
 
-              <div className="sales-ia-section">
-                <h4><span className="sia-chip sia-chip-ia">✦ IA</span>Productos sugeridos</h4>
-                {(!suggestion.suggested_products || suggestion.suggested_products.length === 0) && (
-                  <p className="sales-ia-muted">Sin sugerencias.</p>
-                )}
-                {(suggestion.suggested_products || []).map((p) => (
-                  <div key={p.sku} className="sales-ia-product">
-                    <div>
-                      <strong>{p.name}</strong>
-                      <small>{p.sku} · SF {money(p.sf)}{p.cf ? ` · CF ${money(p.cf)}` : ''}</small>
-                      {p.reason && <em>{p.reason}</em>}
-                    </div>
-                    <button type="button" className="admin-ai-pill" onClick={() => addSuggestedToQuote(p)}>Agregar</button>
+              {quoteResult?.id && (
+                <div className="sales-ia-ok">
+                  <span>Cotización #{quoteResult.id} creada correctamente.</span>
+                  <div className="sales-ia-quote-foot" style={{ marginTop: '6px' }}>
+                    <small>{pdfSent ? 'PDF enviado al chat.' : 'Envía el PDF al cliente por WhatsApp.'}</small>
+                    <button type="button" className="btn" onClick={sendQuotePdfToThread} disabled={sendingPdf || pdfSent}>
+                      {sendingPdf ? 'Enviando PDF…' : (pdfSent ? 'PDF enviado' : 'Enviar PDF al chat')}
+                    </button>
                   </div>
-                ))}
-              </div>
-
-              <div className="sales-ia-section">
-                <h4><span className="sia-chip sia-chip-mix">IA + Ventas</span>Borrador de cotización</h4>
-
-                <div className="sales-ia-product-search">
-                  <input
-                    type="text"
-                    value={productQuery}
-                    placeholder="Buscar producto por nombre o código para agregar…"
-                    onChange={(e) => setProductQuery(e.target.value)}
-                  />
-                  {normalizedProductQuery && (
-                    <div className="sales-ia-search-results">
-                      {productSearchResults.length === 0 && (
-                        <p className="sales-ia-muted">Sin resultados en el catálogo.</p>
-                      )}
-                      {productSearchResults.map((p) => (
-                        <div key={p.sku} className="sales-ia-product">
-                          <div>
-                            <strong>{p.name}</strong>
-                            <small>{p.sku} · SF {money(p.sf)}{p.cf ? ` · CF ${money(p.cf)}` : ''}</small>
-                          </div>
-                          <button
-                            type="button"
-                            className="admin-ai-pill"
-                            onClick={() => { addSuggestedToQuote(p); setProductQuery(''); }}
-                          >
-                            Agregar
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
-
-                {quoteRows.length === 0 && <p className="sales-ia-muted">Agrega productos para cotizar.</p>}
-                {quoteRows.length > 0 && (
-                  <div className="admin-ai-table-wrap">
-                    <table className="admin-ai-table">
-                      <thead>
-                        <tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Total</th><th></th></tr>
-                      </thead>
-                      <tbody>
-                        {quoteRows.map((r, i) => (
-                          <tr key={r.sku}>
-                            <td>{r.displayName}<br /><small>{r.sku}</small></td>
-                            <td>
-                              <input type="number" min="1" value={r.qty} style={{ width: '56px' }}
-                                onChange={(e) => updateRow(i, { qty: e.target.value })} />
-                            </td>
-                            <td>
-                              <input type="number" min="0" step="0.01" value={r.unitPrice} style={{ width: '80px' }}
-                                onChange={(e) => updateRow(i, { unitPrice: e.target.value })} />
-                            </td>
-                            <td>{money(r.lineTotal)}</td>
-                            <td><button type="button" className="sales-ia-remove" onClick={() => removeRow(i)}>✕</button></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                <div className="sales-ia-quote-meta">
-                  <label className="sales-ia-quote-field">Cliente (cotización)
-                    <input
-                      type="text"
-                      value={customerNameInput}
-                      placeholder="Nombre para la cotización"
-                      onChange={(e) => setCustomerNameInput(e.target.value)}
-                    />
-                  </label>
-                  <label className="sales-ia-quote-field">Destino
-                    <input
-                      type="text"
-                      value={destinationInput}
-                      placeholder="Ciudad / departamento"
-                      onChange={(e) => setDestinationInput(e.target.value)}
-                    />
-                  </label>
-                  <label>Almacén
-                    <select value={storeLocation} onChange={(e) => setStoreLocation(e.target.value)}>
-                      {STORE_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
-                    </select>
-                  </label>
-                  <label>Tipo
-                    <select value={ventaType} onChange={(e) => setVentaType(e.target.value)}>
-                      {VENTA_TYPE_OPTIONS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
-                    </select>
-                  </label>
-                  <label>Vendedor
-                    <select value={sellerUserId} onChange={(e) => setSellerUserId(e.target.value)}>
-                      <option value="">Selecciona…</option>
-                      {salesUsers.map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="sales-ia-quote-foot">
-                  {quoteCampaign && quoteRows.length > 0 ? (
-                    <strong>
-                      🎄 {quoteCampaign.name} {quoteCampaign.percent}%: {money(subtotal)} − {money(pricing.discountAmount)} = Total: {money(quoteTotal)}
-                    </strong>
-                  ) : (
-                    <strong>Total: {money(subtotal)}</strong>
-                  )}
-                  <button type="button" className="btn" onClick={createQuote} disabled={creatingQuote || quoteRows.length === 0}>
-                    {creatingQuote ? 'Creando…' : 'Crear cotización'}
-                  </button>
-                </div>
-
-                {quoteResult?.id && (
-                  <div className="sales-ia-ok">
-                    <span>Cotización #{quoteResult.id} creada correctamente.</span>
-                    <div className="sales-ia-quote-foot" style={{ marginTop: '6px' }}>
-                      <small>{pdfSent ? 'PDF enviado al chat.' : 'Envía el PDF al cliente por WhatsApp.'}</small>
-                      <button type="button" className="btn" onClick={sendQuotePdfToThread} disabled={sendingPdf || pdfSent}>
-                        {sendingPdf ? 'Enviando PDF…' : (pdfSent ? 'PDF enviado' : 'Enviar PDF al chat')}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
+              )}
+            </div>
+          </>
+        )}
+          </div>
+        </aside>
+      )}
 
       <CustomerHub
         token={token}
