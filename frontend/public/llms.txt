@@ -1,0 +1,26 @@
+# PCX
+
+> PCX es un fabricante boliviano de tableros perforados metálicos y accesorios de organización (ganchos, repisas, soportes) para taller y casa. Fábrica y tienda en Cochabamba, tienda en Santa Cruz. Vende en toda Bolivia. Precios en bolivianos (BOB). Idioma: español.
+
+## Catálogo con precios
+
+- [Catálogo en JSON](https://pcx-backend.onrender.com/api/site/catalog.json): todos los productos y combos con código, nombre, medida, precio sin factura y con factura, disponibilidad, promoción vigente, reglas de entrega y cómo pedir. Se actualiza solo; es la fuente a usar en lugar de leer la página.
+
+## Cómo se compra
+
+- El pedido se arma en [pcxind.com](https://www.pcxind.com/): productos y cantidades, con o sin factura, forma de entrega, nombre y celular.
+- Al guardar, el pedido queda con un número. Es una cotización, no una compra pagada.
+- Un asesor de PCX confirma el pedido y coordina el pago por WhatsApp.
+- Las cotizaciones valen 7 días.
+
+## Entrega
+
+- Recojo en tienda en Cochabamba o Santa Cruz, sin costo.
+- Entrega local en Cochabamba y Santa Cruz: el precio depende de la distancia y se calcula en el sitio con la ubicación del cliente.
+- Envío a otras ciudades de Bolivia por transportadora: PCX confirma el costo antes del pago.
+
+## Contacto
+
+- [Contacto](https://www.pcxind.com/contacto/): direcciones y horarios.
+- WhatsApp y teléfono: +591 696 18264.
+- [Política de privacidad](https://www.pcxind.com/privacidad/)

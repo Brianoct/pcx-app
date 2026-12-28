@@ -30,6 +30,26 @@
     <meta name="twitter:title" content="PCX — Tableros metálicos hechos en Bolivia" />
     <meta name="twitter:description" content="Tableros, soportes y repisas para tu taller y tu casa. Cochabamba · Santa Cruz." />
     <meta name="twitter:image" content="https://www.pcxind.com/catalogos/og-card.jpg" />
+    <!-- Para máquinas (buscadores y agentes de compra): quién es PCX y dónde
+         está el catálogo con precios en un formato que no requiere leer la
+         página. Los productos se agregan como datos estructurados al cargar. -->
+    <link rel="alternate" type="application/json" title="Catálogo PCX con precios" href="https://pcx-backend.onrender.com/api/site/catalog.json" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "PCX",
+        "url": "https://www.pcxind.com/",
+        "logo": "https://www.pcxind.com/apple-touch-icon.png",
+        "description": "Fabricante boliviano de tableros perforados metálicos y accesorios de organización para taller y casa.",
+        "telephone": "+59169618264",
+        "contactPoint": { "@type": "ContactPoint", "contactType": "sales", "telephone": "+59169618264", "availableLanguage": "es", "areaServed": "BO" },
+        "address": [
+          { "@type": "PostalAddress", "streetAddress": "Av. Elías Meneses y Llaunquenquiri, El Paso", "addressLocality": "Cochabamba", "addressCountry": "BO" },
+          { "@type": "PostalAddress", "streetAddress": "Av. Prefecto Rivas y Lagunillas, Alto San Pedro", "addressLocality": "Santa Cruz", "addressCountry": "BO" }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

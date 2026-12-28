@@ -389,58 +389,66 @@ router.post('/api/delivery/resolve', authenticateToken, async (req, res) => {
 
 // ─── Cotizar un envío desde un punto GPS ─────────────────────────────────────
 // city es opcional: sin ella se usa el almacén más cercano (el caso WhatsApp,
-// donde el vendedor aún no eligió sede).
-router.post('/api/delivery/quote', authenticateToken, async (req, res) => {
-  try {
-    const lat = Number(req.body?.lat);
-    const lng = Number(req.body?.lng);
-    if (!isValidLat(lat) || !isValidLng(lng)) {
-      return res.status(400).json({ error: 'Ubicación inválida: se necesita lat y lng' });
-    }
-    const requestedCity = String(req.body?.city || '').trim();
-    if (requestedCity && !DELIVERY_CITIES.includes(requestedCity)) {
-      return res.status(400).json({ error: `Ciudad inválida. Usa: ${DELIVERY_CITIES.join(', ')}` });
-    }
+// donde el vendedor aún no eligió sede). Devuelve { status, body }: lo usan el
+// panel (con sesión) y el sitio público (lib/siteDelivery.js).
+const computeLocalDeliveryQuote = async ({ lat, lng, city = '' }, settings = null) => {
+  if (!isValidLat(lat) || !isValidLng(lng)) {
+    return { status: 400, body: { error: 'Ubicación inválida: se necesita lat y lng' } };
+  }
+  const requestedCity = String(city || '').trim();
+  if (requestedCity && !DELIVERY_CITIES.includes(requestedCity)) {
+    return { status: 400, body: { error: `Ciudad inválida. Usa: ${DELIVERY_CITIES.join(', ')}` } };
+  }
 
-    const allSettings = await loadSettings();
-    const candidates = allSettings
-      .filter((s) => s.active && isValidLat(s.origin_lat) && isValidLng(s.origin_lng))
-      .filter((s) => !requestedCity || s.city === requestedCity)
-      .map((s) => ({ ...s, distance_km: haversineKm(lat, lng, s.origin_lat, s.origin_lng) }))
-      .sort((a, b) => a.distance_km - b.distance_km);
+  const allSettings = settings || await loadSettings();
+  const candidates = allSettings
+    .filter((s) => s.active && isValidLat(s.origin_lat) && isValidLng(s.origin_lng))
+    .filter((s) => !requestedCity || s.city === requestedCity)
+    .map((s) => ({ ...s, distance_km: haversineKm(lat, lng, s.origin_lat, s.origin_lng) }))
+    .sort((a, b) => a.distance_km - b.distance_km);
 
-    if (candidates.length === 0) {
-      return res.status(409).json({
+  if (candidates.length === 0) {
+    return {
+      status: 409,
+      body: {
         error: requestedCity
           ? `Envío local sin configurar para ${requestedCity}: Almacén debe fijar el punto y los anillos`
           : 'Envío local sin configurar: Almacén debe fijar el punto y los anillos'
-      });
-    }
-
-    const best = candidates[0];
-    // El punto interpretado viaja SIEMPRE en la respuesta (con link a Maps):
-    // si un link se leyó mal, el vendedor lo ve de inmediato en vez de
-    // confiar en un precio equivocado.
-    const point = {
-      lat,
-      lng,
-      maps_url: `https://www.google.com/maps?q=${lat},${lng}`
+      }
     };
-    if (!requestedCity && best.distance_km > CITY_MATCH_KM) {
-      return res.json({
+  }
+
+  const best = candidates[0];
+  // El punto interpretado viaja SIEMPRE en la respuesta (con link a Maps):
+  // si un link se leyó mal, el vendedor lo ve de inmediato en vez de
+  // confiar en un precio equivocado.
+  const point = {
+    lat,
+    lng,
+    maps_url: `https://www.google.com/maps?q=${lat},${lng}`
+  };
+  if (!requestedCity && best.distance_km > CITY_MATCH_KM) {
+    return {
+      status: 200,
+      body: {
         in_range: false,
         city: null,
         distance_km: Math.round(best.distance_km * 10) / 10,
         price_bs: null,
         ...point,
         message: `El punto queda a ${Math.round(best.distance_km)} km del almacén de ${best.city}: no es un envío local. Verifica el punto en el link`
-      });
-    }
+      }
+    };
+  }
 
-    const distanceKm = Math.round(best.distance_km * 10) / 10;
-    const ring = (best.rings || []).find((r) => distanceKm <= Number(r.max_km)) || null;
-    res.json({
+  const distanceKm = Math.round(best.distance_km * 10) / 10;
+  const ring = (best.rings || []).find((r) => distanceKm <= Number(r.max_km)) || null;
+  return {
+    status: 200,
+    body: {
       in_range: Boolean(ring),
+      // Sin anillos cargados no hay precio que dar: no es «fuera de cobertura».
+      configured: (best.rings || []).length > 0,
       city: best.city,
       distance_km: distanceKm,
       price_bs: ring ? Number(ring.price_bs) : null,
@@ -452,7 +460,14 @@ router.post('/api/delivery/quote', authenticateToken, async (req, res) => {
       message: ring
         ? null
         : `A ${distanceKm} km del almacén de ${best.city}: fuera de cobertura, cotizar manual`
-    });
+    }
+  };
+};
+
+router.post('/api/delivery/quote', authenticateToken, async (req, res) => {
+  try {
+    const result = await computeLocalDeliveryQuote({ lat: Number(req.body?.lat), lng: Number(req.body?.lng), city: req.body?.city });
+    res.status(result.status).json(result.body);
   } catch (err) {
     console.error('Error quoting delivery:', err);
     res.status(500).json({ error: 'No se pudo cotizar el envío' });
@@ -463,3 +478,5 @@ module.exports = router;
 // Expuestos para pruebas (scripts locales): no son parte del API HTTP.
 module.exports.parseCoordsFromMapsUrl = parseCoordsFromMapsUrl;
 module.exports.resolveMapsLink = resolveMapsLink;
+module.exports.computeLocalDeliveryQuote = computeLocalDeliveryQuote;
+module.exports.loadDeliverySettings = loadSettings;

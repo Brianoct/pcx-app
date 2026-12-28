@@ -7,6 +7,13 @@ const { pool } = require('../db');
 const { createSiteQuote } = require('../lib/siteQuote');
 const { REASON_TEXT, assignSiteQuoteOwner } = require('../lib/siteQuoteAssign');
 const { upsertCustomerFromQuote } = require('../lib/customers');
+const { computeLocalDeliveryQuote } = require('./delivery');
+
+// Costo de la entrega local para el sitio: solo dentro de la ciudad elegida.
+const quoteDelivery = async ({ lat, lng, city }) => {
+  const result = await computeLocalDeliveryQuote({ lat, lng, city });
+  return result.status === 200 ? result.body : null;
+};
 
 const assignOwner = async (client, input) => {
   const owner = await assignSiteQuoteOwner(client, input);
@@ -22,6 +29,39 @@ const siteQuoteLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Demasiadas cotizaciones seguidas. Intenta de nuevo en unos minutos.' }
 });
+const deliveryQuoteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas consultas seguidas. Intenta de nuevo en unos minutos.' }
+});
+const SITE_DELIVERY_CITIES = ['Cochabamba', 'Santa Cruz'];
+
+// Costo de la entrega local desde la ubicación del cliente. Público: no
+// devuelve nada interno, solo si llega, a cuántos km y cuánto cuesta.
+router.post('/api/site/delivery-quote', deliveryQuoteLimiter, async (req, res) => {
+  try {
+    const city = String(req.body?.city || '').trim();
+    if (!SITE_DELIVERY_CITIES.includes(city)) return res.status(400).json({ error: 'La entrega local se calcula solo en Cochabamba y Santa Cruz' });
+    const result = await computeLocalDeliveryQuote({ lat: Number(req.body?.lat), lng: Number(req.body?.lng), city });
+    if (result.status === 400) return res.status(400).json({ error: 'No se pudo leer tu ubicación' });
+    if (result.status !== 200) return res.json({ available: false });
+    const quoted = result.body;
+    if (!quoted.configured) return res.json({ available: false });
+    return res.json({
+      available: true,
+      in_range: Boolean(quoted.in_range),
+      city,
+      distance_km: quoted.distance_km,
+      price_bs: quoted.in_range ? quoted.price_bs : null
+    });
+  } catch (err) {
+    console.error('Error cotizando entrega local del sitio:', err.message);
+    return res.status(500).json({ error: 'No se pudo calcular el envío' });
+  }
+});
+
 const BOT_RE = /bot|crawl|spider|slurp|preview|facebookexternalhit|headless|lighthouse|monitor/i;
 
 router.post('/api/site/quotes', siteQuoteLimiter, async (req, res) => {
@@ -29,7 +69,7 @@ router.post('/api/site/quotes', siteQuoteLimiter, async (req, res) => {
   let client = null;
   try {
     client = await pool.connect();
-    const saved = await createSiteQuote(client, req.body || {}, Date.now(), { assignOwner });
+    const saved = await createSiteQuote(client, req.body || {}, Date.now(), { assignOwner, quoteDelivery });
     // El cliente queda en la cartera del vendedor asignado: cuando escriba por
     // WhatsApp, la conversación irá a la misma persona. Nunca bloquea.
     if (saved.owner) {

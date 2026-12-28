@@ -13520,3 +13520,8 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 /* ── Bandeja de WhatsApp: ventana de 24 horas cerrada y eliminar datos ─────── */
 .sia-window-closed { margin: 8px 12px 0; padding: 10px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; font-size: 0.86rem; }
 .admin-ai-pill.sia-delete-data { color: #b91c1c; border-color: #fecaca; }
+
+/* ── Tienda: costo de entrega local con la ubicación del cliente ───────────── */
+.shop-locate { display: grid; gap: 6px; margin-top: 8px; justify-items: start; }
+.shop-locate small { color: #57534e; font-size: 0.82rem; line-height: 1.35; }
+.shop-total-ship b { font-size: 1rem; }

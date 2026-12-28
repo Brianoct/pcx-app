@@ -11,6 +11,8 @@ const { normalizeCatalogImageUrl } = require('../lib/customerMenu');
 const { getActivePromoTools, giftRemaining, loadGiftUsage } = require('../lib/promos');
 const { COMPLETED_STATUSES } = require('../lib/reporting');
 const { activeSiteCampaign } = require('../lib/siteCampaign');
+const { buildCatalogFeed } = require('../lib/siteCatalogFeed');
+const { loadDeliverySettings } = require('./delivery');
 
 const router = express.Router();
 
@@ -193,6 +195,39 @@ router.get('/api/site/products', async (req, res) => {
   } catch (err) {
     console.error('Error loading site products:', err);
     res.status(500).json({ error: 'No se pudieron cargar los productos' });
+  }
+});
+
+// Catálogo para máquinas: buscadores, comparadores y agentes de compra. Es
+// la misma información pública del sitio (productos, precios, entrega y cómo
+// pedir) en un solo JSON estable, sin tener que leer la página.
+router.get('/api/site/catalog.json', async (req, res) => {
+  try {
+    const rows = await loadProductCatalogRows({ includeInactive: false });
+    const [stockRes, combosRes, delivery] = await Promise.all([
+      pool.query('SELECT UPPER(sku) AS sku, (COALESCE(stock_cochabamba, 0) + COALESCE(stock_santacruz, 0)) > 0 AS in_stock FROM products WHERE is_active = TRUE'),
+      pool.query(
+        `SELECT c.id, c.name, c.sf_price, c.cf_price, c.image_url, c.product_line,
+                COALESCE(json_agg(json_build_object('sku', ci.sku, 'quantity', ci.quantity)) FILTER (WHERE ci.sku IS NOT NULL), '[]') AS items
+         FROM combos c LEFT JOIN combo_items ci ON ci.combo_id = c.id
+         GROUP BY c.id ORDER BY c.created_at DESC`
+      ),
+      loadDeliverySettings().catch(() => [])
+    ]);
+    const inStock = new Map(stockRes.rows.map((row) => [row.sku, Boolean(row.in_stock)]));
+    const feed = buildCatalogFeed({
+      products: rows.map((row) => ({ ...row, image_url: normalizeCatalogImageUrl(req, row.image_url || '', row.sku), in_stock: inStock.get(row.sku) })),
+      combos: combosRes.rows,
+      delivery,
+      campaign: activeSiteCampaign(),
+      now: new Date()
+    });
+    res.set('Cache-Control', 'public, max-age=300');
+    res.set('Access-Control-Allow-Origin', '*');
+    res.json(feed);
+  } catch (err) {
+    console.error('Error armando el catálogo para máquinas:', err);
+    res.status(500).json({ error: 'No se pudo cargar el catálogo' });
   }
 });
 
