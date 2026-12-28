@@ -1290,6 +1290,8 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
     // mostrar: sin línea, en vez de «sin registro» en cada fila.
     const parts = [];
     if (quote.created_by_name) parts.push(`Creó: ${quote.created_by_name}`);
+    // Pedido que armó el cliente en el sitio: no hay usuario que la creara.
+    else if (quote.created_on_site) parts.push('Creó: Sitio web');
     if (quote.updated_by_name) parts.push(`Editó: ${quote.updated_by_name}${quote.updated_by_at ? ` · ${formatHistoryDate(quote.updated_by_at)}` : ''}`);
     return parts.length ? parts.join(' · ') : null;
   };
@@ -1562,7 +1564,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                         <td className="history-td center" title={auditText(quote) ? `${quote.vendor || '—'} · ${auditText(quote)}` : (quote.vendor || '—')}>
                           <span className="history-cell-truncate">{quote.vendor || '—'}</span>
                           {auditText(quote) && (
-                            <small className={`history-audit ${quote.created_by_name && quote.created_by_name !== quote.vendor ? 'is-different' : ''}`}>
+                            <small className={`history-audit ${(quote.created_by_name || (quote.created_on_site ? 'Sitio web' : '')) && (quote.created_by_name || 'Sitio web') !== quote.vendor ? 'is-different' : ''}`}>
                               {auditText(quote)}
                             </small>
                           )}
