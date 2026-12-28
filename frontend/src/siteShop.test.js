@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMessage, cartLine, cartLines, cartTotals, colorOf, deliveryMode, deliveryNote, deliveryReady, deliveryText,
-  displayName, emptyCart, giftProgress, groupBoards, loadCart, matchesSearch, newShopEnabled, parseSize, placeName, promoBoard, promoCalendar, weekState,
+  displayName, emptyCart, giftProgress, groupBoards, loadCart, localShip, matchesSearch, productsJsonLd, newShopEnabled, parseSize, placeName, promoBoard, promoCalendar, weekState,
   LINES, guideRowFits, inLine, lineLabel, lineSizeKeys, withoutLine,
   NOTE_MAX, clientNote, quotePayload, quoteSignature, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
@@ -277,7 +277,50 @@ describe('Navidad: 15% en todos los productos', () => {
   it('la cotización guardada recuerda el descuento que aplicó el servidor', () => {
     const store = { data: {}, getItem(k) { return this.data[k] || null; }, setItem(k, v) { this.data[k] = v; } };
     saveCart(store, { ...emptyCart(), qty: { T9495N: 1 }, saved: { id: 9, sig: 'x', total: 382.5, percent: 15 } });
-    expect(loadCart(store).saved).toEqual({ id: 9, sig: 'x', total: 382.5, percent: 15 });
+    expect(loadCart(store).saved).toEqual({ id: 9, sig: 'x', total: 382.5, percent: 15, delivery: null });
+  });
+});
+
+describe('entrega local con la ubicación del cliente', () => {
+  const base = { ...emptyCart(), qty: { T9495N: 1 }, invoice: 'sf', delivery: 'entrega', city: 'Cochabamba', name: 'Ana', phone: '70000000' };
+  const ship = { lat: -17.39, lng: -66.15, city: 'Cochabamba', fee: 25, km: 4.2 };
+
+  it('solo vale para una entrega en la misma ciudad para la que se calculó', () => {
+    expect(localShip({ ...base, ship })).toEqual(ship);
+    expect(localShip({ ...base, ship, city: 'Santa Cruz' })).toBe(null);
+    expect(localShip({ ...base, ship, delivery: 'recojo' })).toBe(null);
+    expect(localShip({ ...base, ship, city: 'La Paz' })).toBe(null);
+    expect(localShip(base)).toBe(null);
+  });
+
+  it('manda solo la ubicación al guardar y cambia la huella del pedido', () => {
+    const request = { key: 'k', sig: 's' };
+    expect(quotePayload({ ...base, ship }, request).gps).toEqual({ lat: -17.39, lng: -66.15 });
+    expect(quotePayload(base, request).gps).toBeUndefined();
+    expect(JSON.stringify(quotePayload({ ...base, ship }, request))).not.toContain('"fee"');
+    expect(quoteSignature({ ...base, ship })).not.toBe(quoteSignature(base));
+    // Sin ubicación la huella no cambia de forma: lo ya guardado sigue valiendo.
+    expect(JSON.parse(quoteSignature(base))).toHaveLength(7);
+  });
+
+  it('la nota y el mensaje muestran el envío y el total con envío', () => {
+    expect(deliveryNote({ ...base, ship })).toMatch(/Bs 25 según tu ubicación \(4.2 km\)\. Ya está sumado al total/);
+    expect(deliveryNote(base)).toMatch(/Bs 30 a 65/);
+    const lines = [{ sku: 'T9495N', qty: 1, sf: 450, cf: 522, item: { name: 'Tablero 94x95 Negro', product_line: 'acero' } }];
+    const withFee = buildMessage({ lines, invoice: 'sf', city: 'Cochabamba', delivery: 'entrega', shipFee: 25 });
+    expect(withFee).toContain('Envío local según mi ubicación: Bs 25');
+    expect(withFee).toContain('Total con envío: Bs 475');
+    expect(withFee).not.toContain('(sin envío)');
+    expect(withFee).not.toContain('costo de envío');
+    expect(buildMessage({ lines, invoice: 'sf', city: 'Cochabamba', delivery: 'entrega' })).toContain('(sin envío)');
+  });
+
+  it('la ubicación sobrevive a recargar la página y se descarta si está dañada', () => {
+    const store = { data: {}, getItem(k) { return this.data[k] || null; }, setItem(k, v) { this.data[k] = v; } };
+    saveCart(store, { ...base, ship });
+    expect(loadCart(store).ship).toEqual(ship);
+    saveCart(store, { ...base, ship: { lat: 'x', lng: 1, fee: 5, km: 1 } });
+    expect(loadCart(store).ship).toBe(null);
   });
 });
 
@@ -355,5 +398,22 @@ describe('calendario del modal de promos', () => {
     expect(promoCalendar(await boardAt('2026-12-21T10:00:00-04:00'), content)[0].written).toBe('Regalo de la semana 1');
     expect(promoCalendar(await boardAt('2026-12-25T10:00:00-04:00'), content)[0].written).toBe('Regalo de la semana 1');
     expect(promoCalendar({ title: 'x' })).toEqual([]);
+  });
+});
+
+describe('datos estructurados de productos', () => {
+  it('lista cada producto con precio en bolivianos y su enlace directo', () => {
+    const data = productsJsonLd([
+      { sku: 'T9495N', name: ' Tablero 94x95 Negro ', price: 450, image_url: '/img/a.jpg' },
+      { sku: 'COMBO_1', name: 'Kit (Combo)', price: 600, is_combo: true },
+      { sku: 'X', name: 'Sin precio', price: 0 }
+    ], (url) => (url ? `https://api${url}` : ''));
+    expect(data['@type']).toBe('ItemList');
+    expect(data.itemListElement).toHaveLength(2);
+    const first = data.itemListElement[0];
+    expect(first.position).toBe(1);
+    expect(first.item).toMatchObject({ '@type': 'Product', name: 'Tablero 94x95 Negro', sku: 'T9495N', image: 'https://api/img/a.jpg' });
+    expect(first.item.offers).toMatchObject({ price: 450, priceCurrency: 'BOB', url: 'https://www.pcxind.com/?p=T9495N' });
+    expect(data.itemListElement[1].item.image).toBeUndefined();
   });
 });

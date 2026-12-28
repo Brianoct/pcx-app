@@ -124,7 +124,14 @@ export const comboContents = (combo, items) => (combo?.items || []).map((part) =
 // Sobrevive a recargar la página o ir a otra página y volver. Vence a los 7 días.
 export const CART_KEY = 'pcx_pedido';
 const CART_DAYS = 7;
-export const emptyCart = () => ({ qty: {}, invoice: '', city: '', place: '', delivery: '', name: '', phone: '', request: null, saved: null });
+export const emptyCart = () => ({ qty: {}, invoice: '', city: '', place: '', delivery: '', name: '', phone: '', request: null, saved: null, ship: null });
+// Ubicación del cliente con el costo de entrega local ya calculado por PCX.
+const parseShip = (ship) => {
+  if (!ship || typeof ship !== 'object') return null;
+  const lat = Number(ship.lat); const lng = Number(ship.lng); const fee = Number(ship.fee); const km = Number(ship.km);
+  if (![lat, lng, fee, km].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || fee < 0) return null;
+  return { lat, lng, fee, km, city: String(ship.city || '').slice(0, 40) };
+};
 export const loadCart = (storage, now = Date.now()) => {
   try {
     const saved = JSON.parse(storage.getItem(CART_KEY) || 'null');
@@ -140,7 +147,8 @@ export const loadCart = (storage, now = Date.now()) => {
       name: String(saved.name || '').slice(0, 120),
       phone: String(saved.phone || '').slice(0, 40),
       request: saved.request && typeof saved.request.key === 'string' && typeof saved.request.sig === 'string' ? { key: saved.request.key, sig: saved.request.sig } : null,
-      saved: saved.saved && Number.isInteger(saved.saved.id) && typeof saved.saved.sig === 'string' ? { id: saved.saved.id, sig: saved.saved.sig, total: Number(saved.saved.total) || 0, percent: Number(saved.saved.percent) || 0 } : null
+      saved: saved.saved && Number.isInteger(saved.saved.id) && typeof saved.saved.sig === 'string' ? { id: saved.saved.id, sig: saved.saved.sig, total: Number(saved.saved.total) || 0, percent: Number(saved.saved.percent) || 0, delivery: Number.isFinite(Number(saved.saved.delivery)) && saved.saved.delivery !== null ? Number(saved.saved.delivery) : null } : null,
+      ship: parseShip(saved.ship)
     };
   } catch { return emptyCart(); }
 };
@@ -200,11 +208,22 @@ export const deliveryText = ({ city, delivery, place = '' }) => {
   const named = placeName(place);
   return named ? `envío a ${named}` : 'envío a otra ciudad';
 };
-// Lo que se sabe del costo de la entrega elegida. Son rangos de referencia:
-// nunca se suman al subtotal y PCX confirma el costo en el chat.
-export const deliveryNote = ({ city = '', delivery = '' } = {}) => {
+// Entrega local con costo calculado: vale solo mientras el pedido siga siendo
+// una entrega en la misma ciudad para la que se calculó.
+export const localShip = (cart = {}) => {
+  const ship = cart.ship;
+  if (!ship || deliveryMode(cart) !== 'entrega' || !STORE_CITIES.includes(cart.city) || ship.city !== cart.city) return null;
+  return ship;
+};
+// Lo que se sabe del costo de la entrega elegida. Sin ubicación son rangos de
+// referencia que no se suman y PCX confirma en el chat; con la ubicación del
+// cliente, la entrega local tiene precio exacto y va en el total.
+export const deliveryNote = (cart = {}) => {
+  const { city = '', delivery = '' } = cart;
   const mode = deliveryMode({ city, delivery });
   if (mode === 'recojo') return 'Recoges tu pedido en la tienda. PCX te confirma cuándo estará listo.';
+  const ship = localShip(cart);
+  if (ship) return `Entrega local en ${city}: ${formatBs(ship.fee)} según tu ubicación (${ship.km} km). Ya está sumado al total.`;
   if (mode === 'entrega' && STORE_CITIES.includes(city)) return `Entrega local en ${city}: Bs 30 a 65. No está en el subtotal; PCX te confirma el costo.`;
   if (mode === 'entrega') return 'Envío nacional: Bs 40 a 60 aprox. No está en el subtotal; PCX te confirma el costo.';
   return '';
@@ -232,7 +251,9 @@ export const validPhone = (phone) => {
 export const quoteSignature = (cart) => JSON.stringify([
   Object.entries(cart.qty || {}).filter(([, n]) => n > 0).sort(([a], [b]) => a.localeCompare(b)),
   cart.invoice || '', deliveryMode(cart), cart.city || '', cart.city === OTHER_CITY ? placeName(cart.place) : '',
-  String(cart.name || '').replace(/\s+/g, ' ').trim(), phoneDigits(cart.phone)
+  String(cart.name || '').replace(/\s+/g, ' ').trim(), phoneDigits(cart.phone),
+  // Solo se agrega cuando hay ubicación: una cotización guardada antes sigue valiendo.
+  ...(localShip(cart) ? [`${localShip(cart).lat},${localShip(cart).lng}`] : [])
 ]);
 // Clave del envío: la misma mientras el contenido no cambie, para que un
 // reintento (sin señal, doble toque) no cree dos cotizaciones.
@@ -266,14 +287,16 @@ export const quotePayload = (cart, request, note = '') => ({
   place: cart.city === OTHER_CITY ? placeName(cart.place) : '',
   items: Object.entries(cart.qty || {}).filter(([, n]) => n > 0).map(([sku, qty]) => ({ sku, qty })),
   replaces: cart.saved?.id || undefined,
-  note: String(note || '')
+  note: String(note || ''),
+  // Solo la ubicación: el costo lo vuelve a calcular el servidor.
+  gps: localShip(cart) ? { lat: localShip(cart).lat, lng: localShip(cart).lng } : undefined
 });
 
 // ── Mensaje para WhatsApp ──────────────────────────────────────────────────
 // Lleva lo mismo que la cotización en pantalla: productos con cantidad,
 // factura, entrega y subtotal referencial. Es un pedido de cotización, no una
 // compra confirmada: cierra pidiendo que PCX confirme.
-export const buildMessage = ({ intro, lines, invoice, city = '', place = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '', allProducts = false, reference = 0, name = '' }) => {
+export const buildMessage = ({ intro, lines, invoice, city = '', place = '', delivery = '', promoNote = '', giftNote = '', percent = 0, promoName = '', allProducts = false, reference = 0, name = '', shipFee = null }) => {
   const priceOf = (line) => (invoice === 'cf' ? line.cf : line.sf);
   const total = lines.reduce((sum, line) => sum + line.qty * priceOf(line), 0);
   const line = lineDef(cartLine(lines));
@@ -293,7 +316,9 @@ export const buildMessage = ({ intro, lines, invoice, city = '', place = '', del
   });
   parts.push('');
   if (where) parts.push(`Entrega: ${where}`);
-  const noShipping = ships ? ' (sin envío)' : '';
+  const hasFee = ships && shipFee !== null && shipFee !== undefined;
+  const noShipping = ships && !hasFee ? ' (sin envío)' : '';
+  const goods = percent > 0 ? Math.round(total * (100 - percent)) / 100 : total;
   if (percent > 0) {
     parts.push(`Subtotal: ${formatBs(total)}`);
     // `allProducts`: la oferta vale para todo, con o sin asesor.
@@ -302,9 +327,11 @@ export const buildMessage = ({ intro, lines, invoice, city = '', place = '', del
   } else {
     parts.push(`Subtotal referencial: ${formatBs(total)}${noShipping}`);
   }
+  if (hasFee) parts.push(`Envío local según mi ubicación: ${formatBs(shipFee)}`, `Total con envío: ${formatBs(Math.round((goods + Number(shipFee)) * 100) / 100)}`);
   if (promoNote) parts.push(`Promo de la semana: ${promoNote}`);
   if (giftNote) parts.push(giftNote);
-  parts.push('', ships ? '¿Me confirman disponibilidad, el costo de envío y el total?'
+  parts.push('', hasFee ? '¿Me confirman disponibilidad y el total?'
+    : ships ? '¿Me confirman disponibilidad, el costo de envío y el total?'
     : mode === 'recojo' ? '¿Me confirman disponibilidad, el total y cuándo puedo recoger?'
       : '¿Me confirman disponibilidad y el total?');
   return parts.join('\n');
@@ -420,3 +447,34 @@ export const newShopEnabled = (search = '', storage = null) => {
   } catch { /* sin almacenamiento vale el enlace */ if (match) return match[1] === 'nueva'; }
   return NEW_SHOP_DEFAULT;
 };
+
+// ── Datos estructurados (schema.org) ───────────────────────────────────────
+// La misma lista de productos del catálogo, en el formato que leen los
+// buscadores y los agentes de compra. Precio de lista sin factura.
+export const SITE_URL = 'https://www.pcxind.com';
+export const productsJsonLd = (items = [], imageOf = (url) => url) => ({
+  '@context': 'https://schema.org',
+  '@type': 'ItemList',
+  name: 'Catálogo PCX',
+  itemListElement: items.filter((item) => Number(item.price) > 0).map((item, index) => {
+    const image = imageOf(item.image_url || '');
+    return {
+      '@type': 'ListItem',
+      position: index + 1,
+      item: {
+        '@type': 'Product',
+        name: String(item.name || '').trim(),
+        sku: item.sku,
+        brand: { '@type': 'Brand', name: 'PCX' },
+        ...(image ? { image } : {}),
+        offers: {
+          '@type': 'Offer',
+          price: Number(item.price),
+          priceCurrency: 'BOB',
+          url: `${SITE_URL}/?p=${encodeURIComponent(item.sku)}`,
+          seller: { '@type': 'Organization', name: 'PCX' }
+        }
+      }
+    };
+  })
+});

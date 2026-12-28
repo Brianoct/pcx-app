@@ -26,7 +26,7 @@ const fakeDb = ({ failInsertOnce = false } = {}) => {
       const text = String(sql).replace(/\s+/g, ' ').trim();
       state.log.push(text.split(' ').slice(0, 3).join(' '));
       if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/.test(text) || text.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 0 };
-      if (text.startsWith('SELECT id, created_at, subtotal, total, discount_percent FROM quotes')) {
+      if (text.startsWith('SELECT id, created_at, subtotal, total, discount_percent, delivery_fee_bs FROM quotes')) {
         const rows = state.quotes.filter((q) => q.origen_detalle === params[0]);
         return { rows, rowCount: rows.length };
       }
@@ -34,8 +34,8 @@ const fakeDb = ({ failInsertOnce = false } = {}) => {
       if (text.includes('FROM combos')) { const rows = combos.filter((c) => params[0].includes(c.id)); return { rows, rowCount: rows.length }; }
       if (text.startsWith('INSERT INTO quotes')) {
         if (state.failInsert) { state.failInsert = false; throw new Error('conexión perdida'); }
-        const [user_id, customer_name, customer_phone, department, provincia, shipping_notes, , , store_location, vendor, venta_type, discount_percent, line_items, subtotal, total, status, origen_detalle] = params;
-        const row = { id: state.nextId++, created_at: 'ahora', user_id, customer_name, customer_phone, department, provincia, shipping_notes, store_location, vendor, venta_type, discount_percent, line_items: JSON.parse(line_items), subtotal, total, status, origen_detalle };
+        const [user_id, customer_name, customer_phone, department, provincia, shipping_notes, , , store_location, vendor, venta_type, discount_percent, line_items, subtotal, total, status, origen_detalle, delivery_fee_bs, delivery_label, delivery_gps] = params;
+        const row = { id: state.nextId++, created_at: 'ahora', user_id, customer_name, customer_phone, department, provincia, shipping_notes, store_location, vendor, venta_type, discount_percent, line_items: JSON.parse(line_items), subtotal, total, status, origen_detalle, delivery_fee_bs, delivery_label, delivery_gps };
         state.quotes.push(row);
         return { rows: [{ id: row.id, created_at: row.created_at }], rowCount: 1 };
       }
@@ -283,4 +283,42 @@ test('el turno pasa al siguiente y vuelve al primero', () => {
   // El último asignado ya no vende: empieza de nuevo.
   assert.equal(nextInRotation(users, 4).id, 3);
   assert.equal(nextInRotation([], 3), null);
+});
+
+test('entrega local con ubicación: el servidor calcula el envío y lo suma al total', async () => {
+  const db = fakeDb();
+  const calls = [];
+  const quoteDelivery = async (point) => { calls.push(point); return { in_range: true, price_bs: 25, distance_km: 4.2, label: 'Envío local Cochabamba · 4.2 km (hasta 5 km)' }; };
+  // El precio que manda el navegador se ignora: solo cuenta la ubicación.
+  const saved = await siteQuote.createSiteQuote(db, order({ city: 'Cochabamba', gps: { lat: -17.3895123456, lng: -66.1568 }, delivery_fee: 1 }), SIN_CAMPANA, { quoteDelivery });
+  assert.deepEqual(calls, [{ lat: -17.389512, lng: -66.1568, city: 'Cochabamba' }]);
+  const row = db.state.quotes[0];
+  assert.equal(saved.delivery_fee, 25);
+  assert.equal(saved.total, saved.subtotal + 25);
+  assert.deepEqual([row.delivery_fee_bs, row.delivery_gps], [25, '-17.389512,-66.1568']);
+  assert.match(row.shipping_notes, /Envío local calculado con la ubicación del cliente: Bs 25 \(4\.2 km\), ya incluido en el total/);
+  assert.doesNotMatch(row.shipping_notes, /no está cotizado/);
+});
+
+test('entrega local: fuera de cobertura, sin ubicación u otra ciudad se guarda sin envío', async () => {
+  const outOfRange = async () => ({ in_range: false, price_bs: null, distance_km: 40 });
+  const failing = async () => { throw new Error('sin anillos'); };
+  const cases = [
+    [order({ request_key: 'prueba-0010-abcdefgh', city: 'Cochabamba', gps: { lat: -17.9, lng: -66.1 } }), outOfRange],
+    [order({ request_key: 'prueba-0011-abcdefgh', city: 'Cochabamba', gps: { lat: -17.4, lng: -66.1 } }), failing],
+    [order({ request_key: 'prueba-0012-abcdefgh', city: 'Cochabamba' }), async () => ({ in_range: true, price_bs: 25, distance_km: 1 })],
+    // Otra ciudad no es entrega local aunque mande ubicación.
+    [order({ request_key: 'prueba-0013-abcdefgh', city: 'La Paz', gps: { lat: -16.5, lng: -68.1 } }), async () => ({ in_range: true, price_bs: 25, distance_km: 1 })]
+  ];
+  const original = console.warn; console.warn = () => {};
+  try {
+    for (const [body, quoteDelivery] of cases) {
+      const db = fakeDb();
+      const saved = await siteQuote.createSiteQuote(db, body, SIN_CAMPANA, { quoteDelivery });
+      assert.equal(saved.delivery_fee, null, body.request_key);
+      assert.equal(saved.total, saved.subtotal, body.request_key);
+      assert.match(db.state.quotes[0].shipping_notes, /El envío no está cotizado ni incluido en el total/);
+    }
+  } finally { console.warn = original; }
+  await assert.rejects(siteQuote.createSiteQuote(fakeDb(), order({ city: 'Cochabamba', gps: { lat: 200, lng: 0 } }), SIN_CAMPANA), /ubicación de entrega no es válida/);
 });

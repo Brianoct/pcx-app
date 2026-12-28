@@ -76,7 +76,16 @@ const validateSiteQuoteInput = (body = {}) => {
   // La nota no se recorta en silencio: si excede el máximo, se rechaza.
   const clientNote = oneLine(body.note, NOTE_MAX + 1);
   if (clientNote.length > NOTE_MAX) throw createHttpError(400, 'La nota de la cotización es demasiado larga');
-  return { requestKey, customerName, customerPhone, ventaType, mode, city, place, qtyBySku, replaces, clientNote };
+  // Ubicación para cotizar la entrega local: solo vale en ciudades con tienda.
+  // El precio nunca viene del navegador: lo calcula el servidor con este punto.
+  let gps = null;
+  if (body.gps !== undefined && body.gps !== null) {
+    const lat = Number(body.gps?.lat);
+    const lng = Number(body.gps?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) throw createHttpError(400, 'La ubicación de entrega no es válida');
+    if (mode === 'entrega' && SITE_STORE_CITIES.includes(city)) gps = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+  }
+  return { requestKey, customerName, customerPhone, ventaType, mode, city, place, qtyBySku, replaces, clientNote, gps };
 };
 
 const deliverySummary = ({ mode, city, place }) => {
@@ -123,14 +132,16 @@ const buildSiteQuoteRows = ({ qtyBySku, ventaType }, products, combos) => {
 // `assignOwner(client, { phone, replaces })`: reparto automático (ver
 // lib/siteQuoteAssign.js). Sin él, o si falla o no asigna, la cotización queda
 // sin vendedor y se toma a mano: el reparto nunca impide guardar.
-const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = null } = {}) => {
+// `quoteDelivery({ lat, lng, city })`: costo de la entrega local (anillos de
+// Almacén). Sin él, o si falla o queda fuera de cobertura, se guarda sin envío.
+const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = null, quoteDelivery = null } = {}) => {
   const input = validateSiteQuoteInput(body);
   const detail = originDetail(input.requestKey);
   await client.query('BEGIN');
   try {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [detail]);
     const existing = await client.query(
-      `SELECT id, created_at, subtotal, total, discount_percent FROM quotes
+      `SELECT id, created_at, subtotal, total, discount_percent, delivery_fee_bs FROM quotes
        WHERE origen_detalle = $1 AND created_at > NOW() - INTERVAL '${DEDUPE_DAYS} days'
        ORDER BY id LIMIT 1`,
       [detail]
@@ -138,7 +149,7 @@ const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = n
     if (existing.rowCount > 0) {
       await client.query('COMMIT');
       const row = existing.rows[0];
-      return { quote_id: row.id, created_at: row.created_at, subtotal: Number(row.subtotal), total: Number(row.total), discount_percent: Number(row.discount_percent || 0), duplicate: true };
+      return { quote_id: row.id, created_at: row.created_at, subtotal: Number(row.subtotal), total: Number(row.total), discount_percent: Number(row.discount_percent || 0), delivery_fee: row.delivery_fee_bs === null || row.delivery_fee_bs === undefined ? null : Number(row.delivery_fee_bs), duplicate: true };
     }
 
     const skus = [...input.qtyBySku.keys()];
@@ -159,8 +170,23 @@ const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = n
     const lineItems = buildSiteQuoteRows(input, products.rows, combos.rows);
     const subtotal = lineItems.reduce((sum, row) => sum + Number(row.lineTotal || 0), 0);
     // Campaña vigente: el descuento queda aplicado en la cotización guardada.
-    const { campaign, discountPercent, total } = campaignPricing(subtotal, now);
+    const { campaign, discountPercent, total: goodsTotal } = campaignPricing(subtotal, now);
     const ships = input.mode === 'entrega';
+    // Entrega local con ubicación: el costo sale de los anillos de Almacén y
+    // queda dentro del total. Si no se puede calcular, la cotización se
+    // guarda igual sin envío, como antes.
+    let delivery = null;
+    if (ships && input.gps && quoteDelivery) {
+      try {
+        const quoted = await quoteDelivery({ lat: input.gps.lat, lng: input.gps.lng, city: input.city });
+        if (quoted && quoted.in_range && Number(quoted.price_bs) >= 0) {
+          delivery = { fee: Number(quoted.price_bs), km: Number(quoted.distance_km), label: String(quoted.label || 'Envío local').slice(0, 160), gps: `${input.gps.lat},${input.gps.lng}` };
+        }
+      } catch (err) {
+        console.warn('Envío local del sitio no se pudo cotizar (queda sin envío):', err.message);
+      }
+    }
+    const total = Math.round((goodsTotal + (delivery ? delivery.fee : 0)) * 100) / 100;
     let owner = null;
     if (assignOwner) {
       await client.query('SAVEPOINT reparto');
@@ -177,7 +203,8 @@ const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = n
       `Cotización hecha por el cliente en el sitio web. ${owner ? `Asignada automáticamente a ${owner.vendorName}${owner.reasonText ? ` (${owner.reasonText})` : ''}.` : 'Sin vendedor asignado.'}`,
       `Entrega: ${deliverySummary(input)}.`,
       campaign ? `${campaign.name}: ${discountPercent}% de descuento en todos los productos (${campaign.datesLabel})${campaign.selfServeOnly ? ' por pedido armado en línea' : ''}, ya aplicado al total.` : null,
-      ships ? 'El envío no está cotizado ni incluido en el total.' : null,
+      delivery ? `Envío local calculado con la ubicación del cliente: Bs ${delivery.fee} (${delivery.km} km), ya incluido en el total.` : null,
+      ships && !delivery ? 'El envío no está cotizado ni incluido en el total.' : null,
       input.replaces ? `El cliente la cambió: reemplaza a la cotización N.º ${input.replaces}.` : null,
       input.clientNote ? `Nota del sitio (sin verificar): ${input.clientNote}` : null
     ].filter(Boolean).join(' ');
@@ -186,17 +213,18 @@ const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = n
       `INSERT INTO quotes (
         user_id, customer_name, customer_phone, department, provincia, shipping_notes,
         alternative_name, alternative_phone, store_location, vendor, venta_type, discount_percent, line_items, subtotal,
-        total, status, created_at, origen, origen_detalle
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), 'otro', $17)
+        total, status, created_at, origen, origen_detalle, delivery_fee_bs, delivery_label, delivery_gps
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), 'otro', $17, $18, $19, $20)
       RETURNING id, created_at`,
       [
         owner ? owner.userId : null, input.customerName, input.customerPhone, DEPARTMENT_BY_CITY[input.city] || null, null, notes,
         null, null, input.mode === 'recojo' ? input.city : DEFAULT_STORE, owner ? owner.vendorName : SITE_VENDOR, input.ventaType, discountPercent,
-        JSON.stringify(lineItems), subtotal, total, 'Cotizado', detail
+        JSON.stringify(lineItems), subtotal, total, 'Cotizado', detail,
+        delivery ? delivery.fee : null, delivery ? delivery.label : null, delivery ? delivery.gps : null
       ]
     );
     await client.query('COMMIT');
-    const saved = { quote_id: inserted.rows[0].id, created_at: inserted.rows[0].created_at, subtotal, total, discount_percent: discountPercent, duplicate: false };
+    const saved = { quote_id: inserted.rows[0].id, created_at: inserted.rows[0].created_at, subtotal, total, discount_percent: discountPercent, delivery_fee: delivery ? delivery.fee : null, duplicate: false };
     // Para el servidor (cartera); no viaja en la respuesta al navegador.
     if (owner) Object.defineProperty(saved, 'owner', { value: { ...owner, customerName: input.customerName, customerPhone: input.customerPhone, department: DEPARTMENT_BY_CITY[input.city] || null }, enumerable: false });
     return saved;

@@ -12,7 +12,7 @@ import { track } from './siteTrack';
 import {
   CITIES, LINES, OTHER_CITY, STORE_CITIES, buildMessage, cartLine, cartLines, cartTotals, colorOf, comboContents,
   deliveryMode, deliveryNote, deliveryReady, displayName, emptyCart, featuredBoard, featuredExtra, formatBs,
-  giftProgress, groupBoards, helpMessage, inLine, isAccessory, isBoard, lineDef, lineLabel, lineSizeKeys, loadCart, matchesSearch, parseSize, promoCalendar, weekState,
+  giftProgress, groupBoards, helpMessage, inLine, isAccessory, isBoard, lineDef, lineLabel, lineSizeKeys, loadCart, localShip, productsJsonLd, matchesSearch, parseSize, promoCalendar, weekState,
   clientNote, quotePayload, referenceSubtotal, requestFor, saveCart, savedQuoteFor, sizeLabel, validName, validPhone
 } from './siteShop';
 
@@ -407,7 +407,40 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
   const pendingPlural = pendingParts.length > 1;
   const pendingText = pendingParts.join(' y ');
   // Lo que el cliente veía como subtotal frente a lo que el servidor guardó.
-  const shownTotal = cart.invoice ? referenceSubtotal(totals, cart.invoice, percent) : 0;
+  // Entrega local con costo ya calculado por PCX a partir de la ubicación.
+  const ship = localShip(cart);
+  const canLocate = mode === 'entrega' && STORE_CITIES.includes(cart.city);
+  const [locating, setLocating] = useState(false);
+  const [locateNote, setLocateNote] = useState('');
+  const locate = () => {
+    if (preview || locating) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) { setLocateNote('Tu navegador no comparte la ubicación. PCX te confirma el costo del envío.'); return; }
+    setLocating(true); setLocateNote('');
+    const city = cart.city;
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      try {
+        const lat = Math.round(position.coords.latitude * 1e6) / 1e6;
+        const lng = Math.round(position.coords.longitude * 1e6) / 1e6;
+        const data = await apiRequest('/api/site/delivery-quote', { method: 'POST', body: { lat, lng, city } });
+        if (data?.available && data.in_range && Number.isFinite(Number(data.price_bs))) {
+          setCopied(false);
+          setCart((prev) => ({ ...prev, ship: { lat, lng, city, fee: Number(data.price_bs), km: Number(data.distance_km) } }));
+        } else {
+          setCart((prev) => ({ ...prev, ship: null }));
+          setLocateNote(data?.available
+            ? `Tu ubicación queda a ${data.distance_km} km de la tienda de ${city}, fuera de la zona de entrega local. PCX te confirma el costo.`
+            : 'Ahora no se puede calcular el envío aquí. PCX te confirma el costo.');
+        }
+      } catch {
+        setLocateNote('No se pudo calcular el envío. PCX te confirma el costo.');
+      } finally { setLocating(false); }
+    }, () => {
+      setLocating(false);
+      setLocateNote('No pudimos leer tu ubicación. Puedes seguir sin ella: PCX te confirma el costo del envío.');
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  };
+  const goodsTotal = cart.invoice ? referenceSubtotal(totals, cart.invoice, percent) : 0;
+  const shownTotal = Math.round((goodsTotal + (ship ? ship.fee : 0)) * 100) / 100;
   const shownDiffers = Boolean(saved) && Math.abs(saved.total - shownTotal) > 0.005;
   const note = deliveryNote(cart);
   const copy = async () => {
@@ -493,6 +526,14 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
           </label>
         )}
         {note && deliveryReady(cart) && <p>{note}</p>}
+        {canLocate && (
+          <div className="shop-locate">
+            {!ship && <button type="button" className="shop-btn is-dark" onClick={locate} aria-disabled={locating}>{locating ? 'Calculando…' : 'Calcular el envío con mi ubicación'}</button>}
+            {!ship && !locateNote && <small>Úsalo si estás en el lugar de entrega. Así el envío queda con precio exacto y dentro del total.</small>}
+            {ship && <button type="button" className="shop-link" onClick={() => { setLocateNote(''); setDelivery(() => ({ ship: null })); }}>Quitar mi ubicación</button>}
+            {locateNote && <small role="status">{locateNote}</small>}
+          </div>
+        )}
       </fieldset>
 
       <fieldset className="shop-contact">
@@ -522,6 +563,12 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
             <strong>Subtotal referencial <small>sin envío</small></strong>
             <b>{cart.invoice ? formatBs(referenceSubtotal(totals, cart.invoice, percent)) : `${formatBs(withOff(totals.sf, off))} a ${formatBs(withOff(totals.cf, off))}`}</b>
           </div>
+          {ship && (
+            <>
+              <div className="shop-total-ship"><strong>Envío local <small>{ship.km} km</small></strong><b>{formatBs(ship.fee)}</b></div>
+              {cart.invoice && <div><strong>Total con envío</strong><b>{formatBs(shownTotal)}</b></div>}
+            </>
+          )}
           {percent > 0 && cart.invoice && (promoApplied
             ? <p>Antes <s>{formatBs(listTotal)}</s>. Incluye {percent}% de descuento de {promoName || 'la promoción'} en todos los productos.</p>
             : <p>Incluye {percent}% de descuento por armar tu pedido aquí.</p>)}
@@ -547,8 +594,8 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
           <>
             <p className="shop-saved" role="status">
               <b>Tu cotización está lista.</b> Para avisar a un asesor, envía el mensaje por WhatsApp. Es la N.º {saved.id}: ventas no recibe ningún aviso hasta que envíes ese mensaje.
-              <span className="shop-saved-total">Total guardado en PCX: <b>{formatBs(saved.total)}</b> ({saved.percent > 0 ? `con ${saved.percent}% de descuento ya aplicado` : 'precio de lista'}, sin envío).</span>
-              {shownDiffers && <> Es distinto del subtotal que veías aquí ({formatBs(shownTotal)}).</>}
+              <span className="shop-saved-total">Total guardado en PCX: <b>{formatBs(saved.total)}</b> ({saved.percent > 0 ? `con ${saved.percent}% de descuento ya aplicado` : 'precio de lista'}, {saved.delivery !== null && saved.delivery !== undefined ? `con envío local de ${formatBs(saved.delivery)} incluido` : 'sin envío'}).</span>
+              {shownDiffers && <> Es distinto del total que veías aquí ({formatBs(shownTotal)}).</>}
               {pendingPromo && <> {pendingText} todavía no {pendingPlural ? 'están aplicados' : 'está aplicado'}: ventas lo confirma.</>}
             </p>
             <a
@@ -613,6 +660,18 @@ export default function SiteShop({ content, section, preview = false, campaign =
   }, [section?.show_combos]);
 
   useEffect(() => { if (!preview) saveCart(window.localStorage, cart); }, [cart, preview]);
+
+  // Datos estructurados de los productos, para buscadores y agentes de compra.
+  useEffect(() => {
+    if (preview || !items || items.length === 0) return undefined;
+    const node = document.createElement('script');
+    node.type = 'application/ld+json';
+    node.id = 'pcx-products-jsonld';
+    node.textContent = JSON.stringify(productsJsonLd(items, productImage));
+    document.getElementById(node.id)?.remove();
+    document.head.appendChild(node);
+    return () => { node.remove(); };
+  }, [items, preview]);
 
   // Estadísticas: el visitante llegó al catálogo.
   useEffect(() => {
@@ -700,7 +759,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
   const chosenGift = progress ? (progress.options.find((option) => option.sku === giftSku) || progress.options[0]) : null;
   const giftNote = !progress?.earned ? ''
     : gift.mode === 'eleccion' ? `Regalo elegido: ${chosenGift.name}` : `Regalo: ${progress.options.map((option) => option.name).join(' + ')}`;
-  const message = buildMessage({ intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, place: cart.place, delivery: cart.delivery, reference: savedQuoteFor(cart)?.id || 0, name: cart.name, promoNote: board?.offer ? '' : (board?.title || ''), giftNote, percent, promoName: campaign?.name, allProducts: promoApplied && !campaign?.selfServeOnly });
+  const message = buildMessage({ shipFee: localShip(cart)?.fee ?? null, intro: section?.message_intro, lines, invoice: cart.invoice, city: cart.city, place: cart.place, delivery: cart.delivery, reference: savedQuoteFor(cart)?.id || 0, name: cart.name, promoNote: board?.offer ? '' : (board?.title || ''), giftNote, percent, promoName: campaign?.name, allProducts: promoApplied && !campaign?.selfServeOnly });
   const waUrl = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
   const sheetItem = sheetSku ? all.find((item) => item.sku === sheetSku) : null;
   const helpUrl = `https://wa.me/${number}?text=${encodeURIComponent(helpMessage({ product: sheetItem, lines, promoTitle: board?.title || '' }))}`;
@@ -720,7 +779,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
       const data = await apiRequest('/api/site/quotes', { method: 'POST', body: quotePayload(cart, request, note) });
       if (!Number.isInteger(data?.quote_id)) throw new Error('No se pudo guardar la cotización.');
       // Si el cliente cambió algo mientras se guardaba, la huella ya no coincide y se le pide guardar de nuevo.
-      setCart((prev) => ({ ...prev, saved: { id: data.quote_id, sig: request.sig, total: Number(data.total) || 0, percent: Number(data.discount_percent) || 0 } }));
+      setCart((prev) => ({ ...prev, saved: { id: data.quote_id, sig: request.sig, total: Number(data.total) || 0, percent: Number(data.discount_percent) || 0, delivery: data.delivery_fee === null || data.delivery_fee === undefined ? null : Number(data.delivery_fee) } }));
     } catch (err) {
       setSaveError(String(err?.message || 'No se pudo guardar la cotización.').replace(/\.?$/, '.'));
     } finally { setSaving(false); }
