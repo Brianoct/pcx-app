@@ -1158,9 +1158,11 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
       // reasignación. El permiso global solo se exige cuando el dueño cambia
       // de verdad — antes esto devolvía 403 a los vendedores editando SUS
       // propias cotizaciones.
+      // Reasignar es solo de Admin: el reparto de ventas (cartera y turno) no
+      // se mueve desde el equipo, ni siquiera el líder.
       if (selectedSellerId !== Number(currentQuote.user_id)) {
-        if (!canManageAnyQuote) {
-          throw createHttpError(403, 'No autorizado para reasignar vendedor en esta cotización');
+        if (normalizeRole(userContext.role || '') !== ROLE_KEYS.admin) {
+          throw createHttpError(403, 'Solo Admin puede reasignar el vendedor de una cotización');
         }
         nextVendorName = await resolveAssignableVendorName(selectedSellerId, nextVendorName || '');
         nextQuoteOwnerId = selectedSellerId;

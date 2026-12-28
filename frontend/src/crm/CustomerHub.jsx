@@ -399,7 +399,7 @@ export default function CustomerHub({ token, open, onClose, onUseCustomer, initi
             <select
               className="crm-search"
               value={detail.customer.assigned_user_id || ''}
-              disabled={saving}
+              disabled={saving || !detail.can_change_owner}
               onChange={(e) => patchCustomer({ assigned_user_id: e.target.value ? Number(e.target.value) : null }, { refreshList: true })}
             >
               <option value="">Sin asignar</option>
@@ -410,7 +410,8 @@ export default function CustomerHub({ token, open, onClose, onUseCustomer, initi
               ))}
             </select>
             <p className="crm-owner-hint">
-              Las nuevas ventas y chats de este cliente se asignan automáticamente a su vendedor.
+              Las nuevas ventas, pedidos web y chats de este cliente se asignan automáticamente a su vendedor.
+              {!detail.can_change_owner && ' Solo Admin puede cambiarlo.'}
             </p>
 
             <div className="crm-section-label">Etapa</div>

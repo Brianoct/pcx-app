@@ -59,6 +59,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
   const [paymentMenuQuoteId, setPaymentMenuQuoteId] = useState(null);
 
   const canViewGlobalHistory = canAccessPanel(access, 'historialGlobal');
+  const isAdmin = String(role || '').trim().toLowerCase() === 'admin';
   const canViewHistory = canAccessPanel(access, 'historialIndividual');
   const canMutateQuotes = canViewHistory || canViewGlobalHistory;
   const availableProducts = Array.isArray(productCatalog) ? productCatalog : [];
@@ -1015,7 +1016,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
         alternative_phone: editingQuote.alternative_phone ? editingQuote.alternative_phone.trim() : null,
         store_location: editingQuote.store_location,
         // Solo líderes reasignan; para vendedores el campo no viaja (el 403 al editar lo propio venía de aquí).
-        seller_user_id: canViewGlobalHistory && editingQuote.seller_user_id ? Number(editingQuote.seller_user_id) : null,
+        seller_user_id: isAdmin && editingQuote.seller_user_id ? Number(editingQuote.seller_user_id) : null,
         venta_type: editingQuote.venta_type || 'sf',
         discount_percent: Number(editingQuote.discount_percent || 0),
         // El regalo solo viaja si se corrigió en este formulario. Si nadie lo
@@ -1141,7 +1142,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
           alternative_phone: editingQuote.alternative_phone ? editingQuote.alternative_phone.trim() : null,
           store_location: editingQuote.store_location,
           // Solo líderes reasignan; para vendedores el campo no viaja (el 403 al editar lo propio venía de aquí).
-          seller_user_id: canViewGlobalHistory && editingQuote.seller_user_id ? Number(editingQuote.seller_user_id) : null,
+          seller_user_id: isAdmin && editingQuote.seller_user_id ? Number(editingQuote.seller_user_id) : null,
           venta_type: editingQuote.venta_type || 'sf',
           discount_percent: Number(editingQuote.discount_percent || 0),
           rows: (Array.isArray(editingQuote.line_items) ? editingQuote.line_items : []).map((row) => ({
@@ -1303,7 +1304,6 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
   const isLeader = canViewGlobalHistory;
   // Auditoría solo para Admin: quién creó la cotización estando logueado
   // (aunque la venta esté asignada a otro) y quién la editó por última vez.
-  const isAdmin = String(role || '').trim().toLowerCase() === 'admin';
   const auditText = (quote) => {
     if (!isAdmin || quote.created_by_name === undefined) return null;
     // Las cotizaciones anteriores al registro de autor no tienen nada que
@@ -1796,7 +1796,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                   onChange={(e) => onEditField('customer_phone', e.target.value)}
                 />
               </label>
-              {canViewGlobalHistory ? (
+              {isAdmin ? (
                 <label>
                   Vendedor asignado
                   <select
@@ -1822,8 +1822,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                   </select>
                 </label>
               ) : (
-                // Vendedores: el dueño no se toca desde aquí; solo un líder
-                // puede reasignar cotizaciones.
+                // El vendedor no se toca desde aquí: solo Admin reasigna.
                 <label>
                   Vendedor
                   <input value={editingQuote.vendor || ''} disabled />
