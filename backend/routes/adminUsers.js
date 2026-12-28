@@ -12,7 +12,7 @@ const router = express.Router();
 router.get('/api/users', authenticateToken, requireRole(['admin']), async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, email, display_name, role, city, phone, panel_access, created_at, is_active,
+      `SELECT id, email, display_name, role, city, phone, panel_access, created_at, is_active, in_round_robin,
               avatar_url, payment_qr_url, payment_info, national_id
        FROM users ORDER BY created_at DESC`
     );
@@ -328,6 +328,23 @@ router.delete('/api/users/:id', authenticateToken, requireRole(['admin']), async
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'No se pudo desactivar usuario' });
+  }
+});
+
+// Entra o sale del reparto de clientes nuevos (sitio y WhatsApp). No cambia
+// lo que ya tiene asignado.
+router.patch('/api/users/:id/round-robin', authenticateToken, requireRole(['admin']), async (req, res) => {
+  if (typeof req.body?.in_round_robin !== 'boolean') return res.status(400).json({ error: 'Indica si entra al reparto' });
+  try {
+    const result = await pool.query(
+      'UPDATE users SET in_round_robin = $1 WHERE id = $2 RETURNING id, in_round_robin',
+      [req.body.in_round_robin, req.params.id]
+    );
+    if (result.rowCount === 0) return res.status(404).json({ error: 'Usuario no encontrado' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'No se pudo cambiar el reparto' });
   }
 });
 
