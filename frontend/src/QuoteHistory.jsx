@@ -1553,7 +1553,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                   <tr>
                     <th className="history-th center">ID</th>
                     <th className="history-th center">Cliente</th>
-                    <th className="history-th center">Teléfono (WhatsApp)</th>
+                    <th className="history-th center">WhatsApp</th>
                     {isLeader && <th className="history-th center">Vendedor</th>}
                     <th className="history-th center">Total</th>
                     <th className="history-th center">Estado</th>

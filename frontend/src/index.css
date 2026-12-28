@@ -13679,3 +13679,11 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .lp .shop-prices.is-strong .shop-off { flex-basis: auto; }
 .lp .shop-price-boxes s { font-size: 0.8rem; color: #78716c; }
 .lp .shop-total s { color: #78716c; }
+
+/* Aviso de cotización del sitio asignada (marco de la app, cualquier pantalla). */
+.site-quote-alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 16px; background: #fef3c7; border-bottom: 2px solid #f59e0b; color: #78350f; font-size: 0.92rem; }
+.site-quote-alert-text { flex: 1 1 220px; min-width: 0; }
+.site-quote-alert-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.site-quote-alert-go { min-height: 40px; padding: 8px 14px; border-radius: 9px; border: 1px solid #d97706; background: #f59e0b; color: #1c1917; font-weight: 800; cursor: pointer; }
+.site-quote-alert-ghost { min-height: 40px; min-width: 40px; padding: 8px 12px; border-radius: 9px; border: 1px solid #d6a84a; background: transparent; color: #78350f; font-weight: 700; cursor: pointer; }
+.site-quote-alert button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }

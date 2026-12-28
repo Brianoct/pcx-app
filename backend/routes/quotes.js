@@ -456,6 +456,28 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
 });
 
 // ─── GET quotes (personal or team) ──────────────────────────────────────────
+// Cotizaciones del sitio asignadas a este usuario que todavía esperan
+// respuesta (siguen en Cotizado, últimas 48 h). Alimenta el aviso que la app
+// muestra en cualquier pantalla; liviano porque se consulta seguido.
+router.get('/api/quotes/site-pending', authenticateToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, customer_name, total, created_at
+       FROM quotes
+       WHERE user_id = $1 AND status = 'Cotizado'
+         AND origen_detalle LIKE 'sitio web · %'
+         AND created_at > NOW() - INTERVAL '48 hours'
+       ORDER BY created_at DESC
+       LIMIT 20`,
+      [req.user.id]
+    );
+    res.json(result.rows.map((row) => ({ ...row, total: Number(row.total || 0) })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'No se pudieron cargar las cotizaciones del sitio' });
+  }
+});
+
 router.get('/api/quotes', authenticateToken, async (req, res) => {
   const { team } = req.query;
   const isTeamView = team === 'true';

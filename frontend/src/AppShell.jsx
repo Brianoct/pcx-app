@@ -4,6 +4,7 @@ import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import { SandboxBanner } from './SandboxControls';
 import { isSandboxActive } from './sandbox';
+import SiteQuoteAlert from './SiteQuoteAlert';
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
 
@@ -43,6 +44,7 @@ function AppShell({ access, displayName, roleName, features, currentCommission, 
       />
       <div className="shell-main">
         <SandboxBanner />
+        <SiteQuoteAlert access={access} />
         <TopBar
           displayName={displayName}
           roleName={roleName}
