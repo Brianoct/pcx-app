@@ -29,7 +29,6 @@ const USER_COLORS = [
 
 // Meeting categories: regular work keeps the person's color; Lean 3S and
 // Mejora use ONE fixed look for the whole team so they jump out on the board.
-// Una "Mejora" hecha queda registrada automáticamente en la pestaña Mejoras.
 const TASK_TYPE_META = {
   tarea: { label: 'Tarea normal' },
   '3s': { label: 'Lean 3S', icon: '🧹', badge: '3S' },
@@ -177,7 +176,6 @@ export default function Calendar({ token, user }) {
         method: 'PATCH', token, body: { is_done: !task.is_done }
       });
       setTasks((prev) => prev.map((t) => (t.id === task.id ? data.task : t)));
-      if (data.mejora_registered) toast.success('💡 Mejora registrada: ya aparece en Mejoras y en Inicio');
     } catch (err) {
       toast.error(err.message || 'No se pudo actualizar');
     }
@@ -363,9 +361,6 @@ export default function Calendar({ token, user }) {
         method: 'PATCH', token, body: { is_done: !subtask.is_done }
       });
       applySubtaskResult(task.id, (subs) => subs.map((s) => (s.id === subtask.id ? data.subtask : s)), data.task_done);
-      if (data.task_done === true && !task.is_done && task.task_type === 'mejora') {
-        toast.success('💡 Mejora registrada: ya aparece en Mejoras y en Inicio');
-      }
     } catch (err) {
       toast.error(err.message || 'No se pudo actualizar');
     }
@@ -555,7 +550,7 @@ export default function Calendar({ token, user }) {
         <span><strong>{doneCount}</strong> hechas</span>
         <span className="dayplan-legend">
           <span className="dayplan-legend-chip is-3s">🧹 3S</span>
-          <span className="dayplan-legend-chip is-mejora" title="Al marcarla hecha queda registrada en la pestaña Mejoras">💡 Mejora</span>
+          <span className="dayplan-legend-chip is-mejora">💡 Mejora</span>
           <span className="dayplan-legend-chip is-plan">📋 Plan</span>
           <span className="dayplan-legend-note">1 de cada una por persona, cada día</span>
         </span>
@@ -609,7 +604,7 @@ export default function Calendar({ token, user }) {
                       <span className={`dayplan-lean-dot ${has3s ? 'ok' : ''}`} title={has3s ? '3S planificada' : 'Falta su 3S de hoy'}>🧹</span>
                       <span
                         className={`dayplan-lean-dot ${hasMejora ? 'ok' : ''} ${mejoraDone ? 'is-done' : ''}`}
-                        title={mejoraDone ? 'Mejora hecha y registrada' : hasMejora ? 'Mejora planificada' : 'Falta su Mejora de hoy'}
+                        title={mejoraDone ? 'Mejora hecha' : hasMejora ? 'Mejora planificada' : 'Falta su Mejora de hoy'}
                       >💡</span>
                     </span>
                   </span>
