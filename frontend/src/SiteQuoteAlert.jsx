@@ -69,7 +69,6 @@ function SiteQuoteAlert({ access }) {
     const onVisible = () => { if (!document.hidden) check(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, canQuote]);
 
   const markSeen = (quotes) => {
