@@ -13687,3 +13687,69 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .site-quote-alert-go { min-height: 40px; padding: 8px 14px; border-radius: 9px; border: 1px solid #d97706; background: #f59e0b; color: #1c1917; font-weight: 800; cursor: pointer; }
 .site-quote-alert-ghost { min-height: 40px; min-width: 40px; padding: 8px 12px; border-radius: 9px; border: 1px solid #d6a84a; background: transparent; color: #78350f; font-weight: 700; cursor: pointer; }
 .site-quote-alert button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+
+/* ── Línea de producción ─────────────────────────────────────────────────── */
+.pline { display: grid; gap: 14px; padding: 16px; }
+.pline-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.pline-head h2 { margin: 0; font-size: 1.35rem; }
+.pline-head p { margin: 2px 0 0; color: #57534e; font-size: 0.9rem; }
+.pline-schedule { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.85rem; color: #44403c; }
+.pline-schedule button { min-height: 36px; padding: 6px 12px; border-radius: 9px; border: 1px solid #d6d3d1; background: #fff; font-weight: 700; cursor: pointer; }
+.pline-schedule-form { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: flex-end; background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; padding: 12px 14px; }
+.pline-schedule-form label { display: grid; gap: 4px; font-size: 0.82rem; font-weight: 700; color: #44403c; }
+.pline-schedule-form input[type="time"], .pline-schedule-form input[type="number"] { min-height: 40px; padding: 6px 10px; border: 1px solid #d6d3d1; border-radius: 8px; font-size: 1rem; width: 150px; }
+.pline-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.pline-days label { display: flex; grid-auto-flow: column; align-items: center; gap: 5px; border: 1px solid #d6d3d1; border-radius: 8px; padding: 8px 10px; background: #fafaf9; cursor: pointer; }
+.pline-schedule-form small { flex-basis: 100%; color: #57534e; }
+.pline-form-actions { display: flex; gap: 8px; flex-basis: 100%; }
+.pline-error { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; border-radius: 10px; padding: 10px 12px; font-weight: 600; }
+.pline-note { background: #fffbeb; color: #78350f; border: 1px solid #fcd34d; border-radius: 10px; padding: 10px 12px; font-size: 0.88rem; }
+.pline-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pline-kpis > div { background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; padding: 10px 14px; min-width: 0; }
+.pline-kpis b { display: block; font-size: 1.25rem; overflow-wrap: anywhere; }
+.pline-kpis span { font-size: 0.78rem; color: #57534e; }
+.pline-board { display: grid; gap: 12px; align-items: start; }
+.pline-queue, .pline-st { background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; padding: 12px; min-width: 0; }
+.pline-queue h3, .pline-st h3 { margin: 0; font-size: 0.95rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pline-queue > small { color: #57534e; font-size: 0.78rem; }
+.pline-empty { color: #78716c; font-size: 0.88rem; padding: 14px 4px; }
+.pline-q, .pline-lot { border: 1px solid #e7e5e4; border-radius: 10px; margin-top: 8px; background: #fafaf9; }
+.pline-q { background: #fff; }
+.pline-q[draggable="true"], .pline-lot[draggable="true"] { cursor: grab; }
+.pline-q.is-dragging, .pline-lot.is-dragging { opacity: 0.45; }
+.pline-q-row, .pline-lot-row { display: flex; gap: 8px; align-items: center; padding: 8px; cursor: pointer; }
+.pline-n { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #1c1917; color: #fff; font-size: 0.78rem; font-weight: 800; display: grid; place-items: center; }
+.pline-q-text, .pline-lot-row > div { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 0.8rem; line-height: 1.3; }
+.pline-q-text b, .pline-lot-row b { font-size: 0.86rem; overflow-wrap: anywhere; }
+.pline-q-text span, .pline-lot-row span { color: #44403c; }
+.pline-pill { display: inline-block; width: fit-content; border-radius: 999px; padding: 2px 8px; font-size: 0.7rem; font-weight: 800; }
+.pline-pill.is-ok { background: #dcfce7; color: #166534; }
+.pline-pill.is-warn { background: #fef3c7; color: #92400e; }
+.pline-pill.is-bad { background: #fee2e2; color: #991b1b; }
+.pline-pill.is-mut { background: #f5f5f4; color: #57534e; }
+.pline-arrows { flex: none; display: grid; gap: 3px; }
+.pline-arrows button { width: 30px; height: 26px; min-width: 0; min-height: 0; padding: 0; margin: 0; line-height: 1; border: 1px solid #d6d3d1; border-radius: 7px; background: #fff; font-size: 0.62rem; cursor: pointer; color: #44403c; box-shadow: none; }
+@media (pointer: coarse) { .pline-arrows button { width: 40px; height: 36px; } }
+.pline-arrows button:disabled { opacity: 0.3; cursor: default; }
+.pline-arrows button:focus-visible, .pline-schedule button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.pline-flow { display: grid; gap: 10px; min-width: 0; }
+.pline-st.is-neck { border: 2px solid #f59e0b; background: #fffbeb; }
+.pline-load { font-size: 1.3rem; font-weight: 800; margin-top: 6px; }
+.pline-eta { font-size: 0.78rem; color: #57534e; margin-bottom: 8px; }
+.pline-bar { height: 8px; border-radius: 99px; background: #e7e5e4; overflow: hidden; }
+.pline-bar i { display: block; height: 100%; border-radius: 99px; }
+.pline-bar i.is-ok { background: #16a34a; } .pline-bar i.is-warn { background: #ca8a04; } .pline-bar i.is-bad { background: #dc2626; }
+.pline-lot.is-running { background: #eff6ff; border-color: #93c5fd; }
+.pline-detail { border-top: 1px dashed #d6d3d1; padding: 8px; font-size: 0.76rem; }
+.pline-detail table { width: 100%; border-collapse: collapse; }
+.pline-detail td { padding: 3px 4px 3px 0; vertical-align: top; }
+.pline-detail td:nth-child(2) { white-space: nowrap; font-weight: 700; }
+.pline-detail-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 6px; }
+.pline-detail-foot a { color: #1d4ed8; font-weight: 700; }
+@media (min-width: 720px) {
+  .pline-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pline-flow { grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); overflow-x: auto; padding-bottom: 6px; }
+}
+@media (min-width: 1100px) {
+  .pline-board { grid-template-columns: 260px minmax(0, 1fr); }
+}

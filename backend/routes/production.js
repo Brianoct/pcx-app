@@ -8,6 +8,7 @@ const { getProductStructure, loadProcessRates, loadProductionSettings, saveProce
 const { loadMeasuredMinutesBySku, loadStandardMinutesBySku } = require('../lib/productionTimes');
 const { countPendingTasksByCard, getVarianceReport, listCardTasks, maybeCreateSamplingTasks, resolveTask } = require('../lib/productionSampling');
 const { ensureQcProductSettingsSeeded } = require('../lib/qc');
+const { loadSchedule, normalizeOrder, saveSchedule } = require('../lib/productionSchedule');
 const { sanitizePanelAccess } = require('../lib/rbac');
 const { loadUserContext } = require('../lib/users');
 
@@ -73,6 +74,7 @@ router.get('/api/production/kanban', authenticateToken, requireRole(['Produccion
 
     res.json({
       stages: PRODUCTION_KANBAN_STAGES,
+      schedule: await loadSchedule(),
       cards,
       summary: {
         cards_count: cards.length,
@@ -189,11 +191,12 @@ const moveCardsToStage = async ({ cards, nextStage, userId }) => {
          SET stage = $2,
              qty_frozen = CASE WHEN $3 THEN TRUE ELSE qty_frozen END,
              processed_count = CASE WHEN stage IS DISTINCT FROM $2 THEN 0 ELSE processed_count END,
+             queue_position = CASE WHEN stage IS DISTINCT FROM $2 THEN NULL ELSE queue_position END,
              last_moved_at = NOW(),
              updated_at = NOW()
          WHERE id = $1
          RETURNING id, sku, product_name, store_location, current_stock, min_stock, required_qty,
-                   processed_count, qty_frozen, start_process, stage, source, planned_date, due_date, last_moved_at, created_at, updated_at`,
+                   processed_count, qty_frozen, start_process, stage, source, planned_date, due_date, queue_position, last_moved_at, created_at, updated_at`,
         [card.id, nextStage, leavingPlanning]
       );
       movedCards.push(updatedRes.rows[0]);
@@ -281,6 +284,42 @@ router.patch('/api/production/kanban/batch-stage', authenticateToken, requireRol
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'No se pudo mover el lote' });
+  }
+});
+
+// Orden de producción: Producción arrastra los lotes en la cola o dentro de
+// una estación. Llega la lista completa de esa columna, lote por lote (cada
+// lote con todas sus tarjetas), y se guarda la posición de cada uno.
+router.patch('/api/production/kanban/order', authenticateToken, requireRole(['Produccion', 'Almacen Lider', 'Almacen', 'Admin']), async (req, res) => {
+  try {
+    if (!(await ensureKanbanAccess(req, res))) return;
+    const order = normalizeOrder(req.body?.lots);
+    const cards = await loadActiveCards(order.map((entry) => entry.id));
+    if (cards.length !== order.length) return res.status(409).json({ error: 'La lista cambió. Recarga y vuelve a ordenar.' });
+    if (new Set(cards.map((card) => card.stage)).size > 1) return res.status(400).json({ error: 'Se ordena una sola estación a la vez' });
+    await pool.query(
+      `UPDATE production_kanban_cards AS c
+       SET queue_position = o.position, updated_at = NOW()
+       FROM UNNEST($1::bigint[], $2::int[]) AS o(id, position)
+       WHERE c.id = o.id`,
+      [order.map((entry) => entry.id), order.map((entry) => entry.position)]
+    );
+    res.json({ message: 'Orden guardado' });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: 'No se pudo guardar el orden' });
+  }
+});
+
+// Horario de planta: lo define Admin. Con él se calculan las horas de término.
+router.patch('/api/production/schedule', authenticateToken, requireRole(['admin']), async (req, res) => {
+  try {
+    res.json({ schedule: await saveSchedule(req.body || {}, req.user.id) });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: 'No se pudo guardar el horario' });
   }
 });
 

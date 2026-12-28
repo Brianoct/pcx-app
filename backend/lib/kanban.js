@@ -202,6 +202,7 @@ const mapProductionKanbanCardRow = (row = {}, routeStagesBySku = null) => {
     due_date: row.due_date
       ? (row.due_date instanceof Date ? row.due_date.toISOString().slice(0, 10) : String(row.due_date).slice(0, 10))
       : null,
+    queue_position: row.queue_position === null || row.queue_position === undefined ? null : Number(row.queue_position),
     last_moved_at: row.last_moved_at || null,
     created_at: row.created_at || null,
     updated_at: row.updated_at || null
@@ -303,6 +304,10 @@ const syncProductionKanbanFromInventory = async () => {
                WHEN NOT production_kanban_cards.is_active THEN NULL
                ELSE production_kanban_cards.due_date
              END,
+             queue_position = CASE
+               WHEN NOT production_kanban_cards.is_active THEN NULL
+               ELSE production_kanban_cards.queue_position
+             END,
              is_active = TRUE,
              updated_at = NOW()`,
         [sku, productName, locationLabel, stock, minStock, requiredQty, startProcess]
@@ -337,7 +342,7 @@ const syncProductionKanbanFromInventory = async () => {
 
   const cardsRes = await pool.query(
     `SELECT id, sku, product_name, store_location, current_stock, min_stock, required_qty,
-            processed_count, qty_frozen, start_process, stage, source, planned_date, due_date, last_moved_at, created_at, updated_at
+            processed_count, qty_frozen, start_process, stage, source, planned_date, due_date, queue_position, last_moved_at, created_at, updated_at
      FROM production_kanban_cards
      WHERE is_active = TRUE
        AND source = 'min_stock'

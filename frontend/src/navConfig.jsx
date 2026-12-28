@@ -14,6 +14,7 @@ const Combos = lazy(() => import('./Combos'));
 const Calendar = lazy(() => import('./Calendar'));
 const ProductionKanban = lazy(() => import('./ProductionKanban'));
 const ProductionPlanning = lazy(() => import('./ProductionPlanning'));
+const ProductionLine = lazy(() => import('./ProductionLine'));
 const ProductionReception = lazy(() => import('./ProductionReception'));
 const MejorasPanel = lazy(() => import('./MejorasPanel'));
 const BonoPanel = lazy(() => import('./BonoPanel'));
@@ -121,6 +122,13 @@ export const NAV_ITEMS = [
     routeAccess: ['produccion_kanban', 'admin'],
     navAccess: ['produccion_kanban'],
     render: (ctx) => <ProductionPlanning token={ctx.token} />
+  },
+  {
+    path: '/produccion-linea',
+    label: 'Línea',
+    routeAccess: ['produccion_kanban', 'admin'],
+    navAccess: ['produccion_kanban'],
+    render: (ctx) => <ProductionLine token={ctx.token} role={ctx.role} />
   },
   {
     path: '/produccion-kanban',
@@ -242,7 +250,7 @@ const SIDEBAR_SECTIONS = [
   { key: 'principal', label: 'Principal', paths: ['/', '/calendario'] },
   { key: 'ventas', label: 'Ventas', paths: ['/cotizar', '/whatsapp', '/crm', '/history'] },
   { key: 'almacen', label: 'Almacén', paths: ['/pedidos', '/inventory', '/recepcion', '/envio-local'] },
-  { key: 'produccion', label: 'Producción', paths: ['/produccion-planificacion', '/produccion-kanban'] },
+  { key: 'produccion', label: 'Producción', paths: ['/produccion-planificacion', '/produccion-linea', '/produccion-kanban'] },
   { key: 'mejoras', label: 'Mejoras', paths: ['/mejoras', '/bono'] },
   { key: 'marketing', label: 'Marketing', paths: ['/marketing-calendario', '/campanas', '/live', '/promos', '/marketing-inversion', '/combos', '/sitio-web'] },
   { key: 'finanzas', label: 'Finanzas', paths: ['/gastos'] },
