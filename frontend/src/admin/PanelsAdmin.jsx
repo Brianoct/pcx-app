@@ -25,14 +25,14 @@ const PANELS = [
     key: 'whatsapp_inbox_lider',
     label: 'WhatsApp: líder de ventas',
     icon: '💬',
-    detail: 'Fase 2 de la bandeja de WhatsApp: el líder de ventas ve TODAS las conversaciones y asigna clientes desde Ventas → WhatsApp. Admin siempre la tiene en Admin → Ventas IA.',
+    detail: 'Da acceso a la bandeja de WhatsApp al líder de ventas, como un vendedor más: solo ve y responde sus conversaciones asignadas. Ver todo, repartir y reasignar es solo de Admin (Admin → Ventas IA).',
     available: true
   },
   {
     key: 'whatsapp_inbox_ventas',
     label: 'WhatsApp: vendedores',
     icon: '📱',
-    detail: 'Fase 3: cada vendedor ve y responde solo sus conversaciones asignadas desde Ventas → WhatsApp (habilita también al líder).',
+    detail: 'Cada vendedor ve y responde solo sus conversaciones asignadas desde Ventas → WhatsApp (habilita también al líder, con el mismo alcance).',
     available: true
   },
   {

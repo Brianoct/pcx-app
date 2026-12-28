@@ -13516,3 +13516,7 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
   .pcost-list { display: grid; overflow: visible; }
   .pcost-item { width: auto; }
 }
+
+/* ── Bandeja de WhatsApp: ventana de 24 horas cerrada y eliminar datos ─────── */
+.sia-window-closed { margin: 8px 12px 0; padding: 10px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; font-size: 0.86rem; }
+.admin-ai-pill.sia-delete-data { color: #b91c1c; border-color: #fecaca; }

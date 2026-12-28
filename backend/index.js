@@ -3,6 +3,8 @@ require('dotenv').config();
 const { app, httpServer, errorHandler } = require('./app');
 const { pool } = require('./db');
 const { ensureSandboxReady } = require('./lib/sandbox');
+const { retryWebhookEvents } = require('./lib/whatsappSafeguards');
+const whatsappRoutes = require('./routes/whatsapp');
 const { runMigrations } = require('./scripts/migrate');
 const { syncGeoCatalog } = require('./lib/geo');
 const { initWhatsAppInboxWebSocketGateway } = require('./lib/whatsapp');
@@ -67,6 +69,11 @@ const startServer = async () => {
   httpServer.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
   });
+  // Reintenta eventos de WhatsApp que fallaron o quedaron a medias.
+  const retryWhatsApp = () => retryWebhookEvents(whatsappRoutes.processWhatsAppWebhookPayload)
+    .catch((err) => console.error('WhatsApp webhook: reintento falló:', err.message));
+  setTimeout(retryWhatsApp, 15000).unref();
+  setInterval(retryWhatsApp, 2 * 60 * 1000).unref();
 };
 
 void startServer();
