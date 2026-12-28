@@ -488,7 +488,11 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
     const auditSelect = isAdmin
       ? `, q.created_by_user_id, q.updated_by_user_id, q.updated_by_at,
          COALESCE(NULLIF(TRIM(cb.display_name), ''), split_part(cb.email, '@', 1)) AS created_by_name,
-         COALESCE(NULLIF(TRIM(ub.display_name), ''), split_part(ub.email, '@', 1)) AS updated_by_name`
+         COALESCE(NULLIF(TRIM(ub.display_name), ''), split_part(ub.email, '@', 1)) AS updated_by_name,
+         -- La hizo el cliente en el sitio: sin autor logueado y con la marca
+         -- que deja lib/siteQuote.js (sigue ahí aunque un vendedor la tome).
+         (q.created_by_user_id IS NULL AND (q.origen_detalle LIKE 'sitio web · %'
+           OR q.shipping_notes LIKE 'Cotización hecha por el cliente en el sitio web%')) AS created_on_site`
       : '';
     const auditJoin = isAdmin
       ? ` LEFT JOIN users cb ON cb.id = q.created_by_user_id
