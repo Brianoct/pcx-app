@@ -95,10 +95,15 @@ const notifyWhatsAppInboxRealtime = (event, payload = {}) => {
     payload,
     emitted_at: new Date().toISOString()
   });
+  // Quien solo ve sus conversaciones (vendedores) recibe un aviso sin
+  // contenido: «algo cambió». Su pantalla vuelve a pedir la lista, y el
+  // servidor le devuelve únicamente lo suyo. Así el canal en vivo nunca le
+  // muestra datos de una conversación ajena.
+  const signal = JSON.stringify({ channel: 'whatsapp_inbox', event: 'refresh', payload: {}, emitted_at: new Date().toISOString() });
   for (const client of whatsappWsClients) {
     if (!client || client.readyState !== 1) continue;
     try {
-      client.send(message);
+      client.send(client.user?.scope === 'all' ? message : signal);
     } catch {
       // ignore individual websocket delivery failures
     }
@@ -139,10 +144,14 @@ const authenticateWhatsAppWsClient = async (token) => {
     throw createHttpError(403, 'Usuario no autorizado');
   }
   const userRow = userRes.rows[0];
-  if (normalizeRole(userRow.role || '') !== ROLE_KEYS.admin) {
+  // Mismo permiso que las rutas de la bandeja: Admin siempre; ventas según
+  // los interruptores de fase.
+  const access = await resolveWhatsAppInboxAccess(userRow);
+  if (!access) {
     throw createHttpError(403, 'Permisos insuficientes');
   }
   return {
+    scope: access.scope === 'all' ? 'all' : 'assigned',
     id: Number(userRow.id),
     email: String(userRow.email || '').trim(),
     role: String(userRow.role || '').trim(),
