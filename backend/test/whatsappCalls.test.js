@@ -68,6 +68,7 @@ const fakeDb = ({ assigned = null, admins = [1] } = {}) => {
       }
       if (text.startsWith('SELECT * FROM whatsapp_calls')) return { rows: calls.filter((row) => row.wa_call_id === params[0]) };
       if (text.startsWith('SELECT assigned_user_id')) return { rows: [{ assigned_user_id: assigned }] };
+      if (text.startsWith('SELECT COALESCE(NULLIF(ct.profile_name')) return { rows: [{ name: 'Marco' }] };
       if (text.startsWith('SELECT id FROM users')) return { rows: admins.map((id) => ({ id })) };
       if (text.startsWith('UPDATE whatsapp_calls SET status = $2')) { Object.assign(calls.find((row) => row.id === params[0]), { status: params[1], duration_seconds: params[2], ended_at: new Date(), offer_sdp: null }); return { rowCount: 1 }; }
       if (text.startsWith('INSERT INTO whatsapp_messages')) { messages.push(params[3]); return { rowCount: 1 }; }
@@ -85,7 +86,8 @@ const harness = (db) => {
       notifyInbox: () => {},
       ensureConversation: async () => ({ conversationId: 9, assignedUserId: db.assigned ?? null }),
       autoAssign: async () => null,
-      push: async (ids, notice) => { sent.push([ids, 'push', notice.title]); }
+      ring: async ({ callId, recipients, name }) => { sent.push([recipients, 'ring', `${callId}:${name}`]); },
+      stopRing: async ({ recipients, outcome, name }) => { sent.push([recipients, 'stop_ring', `${outcome}:${name}`]); }
     }
   };
 };
@@ -96,7 +98,7 @@ test('llamada entrante: suena a quien atiende el chat, una sola vez, y sin expon
   await handleCallWebhook(connectIn, deps);
   await handleCallWebhook(connectIn, deps); // reintento de Meta
   assert.equal(db.calls.length, 1);
-  assert.deepEqual(sent.map(([ids, event]) => [ids, event]), [[[5], 'incoming'], [[5], 'push']]);
+  assert.deepEqual(sent.map(([ids, event]) => [ids, event]), [[[5], 'incoming'], [[5], 'ring']]);
   assert.deepEqual(sent[0][2], { call_id: 1, conversation_id: 9, name: 'Marco', phone: '59170000041' });
   assert.equal(JSON.stringify(sent).includes('m=audio'), false);
 });
@@ -112,6 +114,8 @@ test('llamada entrante sin dueño: suena a los Admin; si nadie contesta queda co
   assert.deepEqual([db.calls[0].status, db.calls[0].offer_sdp], ['missed', null]);
   assert.deepEqual(db.messages, ['Llamada perdida']);
   assert.deepEqual(sent.filter(([, event]) => event === 'ended').map(([ids, , payload]) => [ids, payload.status]), [[[1, 2], 'missed']]);
+  // El timbre del teléfono pasa a «llamada perdida», una sola vez.
+  assert.deepEqual(sent.filter(([, event]) => event === 'stop_ring'), [[[1, 2], 'stop_ring', 'missed:Marco']]);
 });
 
 test('llamada que hicimos: la respuesta de Meta llega solo a quien llama', async () => {

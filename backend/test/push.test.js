@@ -22,7 +22,7 @@ const fakeDb = (subscriptions, extra = {}) => {
     query: async (sql, params = []) => {
       const text = String(sql).replace(/\s+/g, ' ').trim();
       log.push([text.slice(0, 40), params]);
-      if (text.startsWith('SELECT id, endpoint')) return { rows: subscriptions.filter((row) => params[0].includes(row.user_id)) };
+      if (text.startsWith('SELECT id, user_id, endpoint')) return { rows: subscriptions.filter((row) => params[0].includes(row.user_id)) };
       if (text.startsWith('SELECT assigned_user_id')) return { rows: [{ assigned_user_id: extra.assigned ?? null }] };
       if (text.startsWith('SELECT id FROM users')) return { rows: (extra.admins || []).map((id) => ({ id })) };
       return { rows: [], rowCount: 1 };
@@ -52,6 +52,13 @@ test('avisos: envía a los equipos del usuario, borra los dados de baja y nunca 
   assert.ok(db.log.some(([text, params]) => text.startsWith('DELETE FROM push_subscriptions') && params[0] === 2));
   assert.ok(!db.log.some(([text, params]) => text.startsWith('DELETE FROM push_subscriptions') && params[0] === 3));
   assert.equal(await sendPushToUsers([], {}, { db, send, keys }), 0);
+  // Aviso de llamada: lleva su tipo, vence pronto y trae datos propios de cada persona.
+  sentTo.length = 0;
+  let ttl = null;
+  const sendCall = async (target, payload, options) => { ttl = options.TTL; sentTo.push(JSON.parse(payload)); };
+  const one = fakeDb([{ id: 1, user_id: 5, endpoint: 'https://fcm.googleapis.com/a', p256dh: 'k', auth: 'a' }]);
+  await sendPushToUsers([5], { title: 'Llamada de Marco', kind: 'call', ttl: 20, tag: 'call-7', perUser: (userId) => ({ call_id: 7, reject_url: `https://x/${userId}` }) }, { db: one, send: sendCall, keys });
+  assert.deepEqual([sentTo[0].kind, sentTo[0].call_id, sentTo[0].reject_url, ttl], ['call', 7, 'https://x/5', 20]);
 });
 
 test('avisos de WhatsApp: a quien atiende el chat; sin dueño, a los Admin', async () => {

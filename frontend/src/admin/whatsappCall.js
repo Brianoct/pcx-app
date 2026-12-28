@@ -78,3 +78,13 @@ export const reduceCallEvent = (current, event, payload = {}) => {
   }
   return { do: 'ignore' };
 };
+
+// La bandeja se abrió desde el aviso de una llamada: «#/whatsapp?call=7&answer=1».
+// Devuelve { callId, answer } o null.
+export const parseCallLaunch = (hash = '') => {
+  const query = String(hash || '').split('?')[1] || '';
+  const params = new URLSearchParams(query);
+  const callId = Number.parseInt(params.get('call') || '', 10);
+  if (!Number.isInteger(callId) || callId <= 0) return null;
+  return { callId, answer: params.get('answer') === '1' };
+};

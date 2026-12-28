@@ -134,6 +134,30 @@ const recipientsFor = async (db, conversationId) => {
   return (await db.query("SELECT id FROM users WHERE is_active = TRUE AND LOWER(role) = 'admin'")).rows.map((row) => Number(row.id));
 };
 
+const contactName = async (db, conversationId) => {
+  const row = (await db.query(
+    `SELECT COALESCE(NULLIF(ct.profile_name, ''), '+' || ct.wa_phone) AS name
+     FROM whatsapp_conversations c JOIN whatsapp_contacts ct ON ct.id = c.contact_id WHERE c.id = $1`,
+    [conversationId]
+  )).rows[0];
+  return String(row?.name || 'Cliente');
+};
+
+// Rechazar una llamada que suena. Lo usan el botón de la bandeja y el botón
+// «Rechazar» del aviso del teléfono. Devuelve false si ya no estaba sonando.
+const rejectRingingCall = async (call, userId, deps = {}) => {
+  const whatsapp = require('./whatsapp');
+  const { db = pool, postAction = postCallAction, notifyUsers = whatsapp.notifyWhatsAppUsers, stopRing = require('./callRinging').stopPushRinging } = deps;
+  const updated = await db.query("UPDATE whatsapp_calls SET status = 'rejected', user_id = $2 WHERE id = $1 AND direction = 'inbound' AND status = 'ringing'", [call.id, userId]);
+  if (updated.rowCount === 0) return false;
+  // Meta confirma el cierre con su aviso «terminate», que deja la constancia en el chat.
+  await postAction({ call_id: call.wa_call_id, action: 'reject' }).catch((err) => console.warn('Rechazo de llamada:', err.message));
+  const recipients = await recipientsFor(db, call.conversation_id);
+  notifyUsers(recipients, 'claimed', { call_id: Number(call.id), user_id: userId });
+  Promise.resolve(stopRing({ callId: Number(call.id), recipients, name: await contactName(db, call.conversation_id), outcome: 'rejected' })).catch(() => {});
+  return true;
+};
+
 // ¿Puede este usuario contestar o ver esta llamada?
 const canHandleCall = async (db, call, user) => {
   if (user?.scope === 'all') return true;
@@ -172,7 +196,8 @@ const handleCallWebhook = async (value, deps = {}) => {
     notifyInbox = whatsapp.notifyWhatsAppInboxRealtime,
     ensureConversation = whatsapp.ensureConversationForPhone,
     autoAssign = whatsapp.autoAssignInboundConversation,
-    push = require('./push').sendPushToUsers
+    ring = require('./callRinging').startPushRinging,
+    stopRing = require('./callRinging').stopPushRinging
   } = deps;
 
   for (const event of parseCallEvents(value)) {
@@ -190,7 +215,8 @@ const handleCallWebhook = async (value, deps = {}) => {
       const name = event.customerName || `+${event.customerPhone}`;
       notifyUsers(recipients, 'incoming', { call_id: Number(inserted.rows[0].id), conversation_id: conversationId, name, phone: event.customerPhone });
       notifyInbox('conversation_updated', { conversation_id: conversationId, reason: 'incoming_call' });
-      Promise.resolve(push(recipients, { title: `Llamada de ${name}`, body: 'Abre la bandeja para contestar.', url: '/#/whatsapp', tag: `call-${event.waCallId}`.slice(0, 60) })).catch(() => {});
+      // Timbre en el teléfono con la aplicación cerrada (no se espera).
+      Promise.resolve(ring({ callId: Number(inserted.rows[0].id), recipients, name })).catch(() => {});
       continue;
     }
 
@@ -219,6 +245,10 @@ const handleCallWebhook = async (value, deps = {}) => {
       await logCallInConversation(db, call, status, duration);
       const recipients = call.user_id ? [Number(call.user_id)] : await recipientsFor(db, call.conversation_id);
       notifyUsers(recipients, 'ended', { call_id: Number(call.id), status });
+      // Si nadie contestó, el timbre del teléfono pasa a «llamada perdida».
+      if (call.direction === 'inbound' && status === 'missed') {
+        Promise.resolve(stopRing({ callId: Number(call.id), recipients, name: await contactName(db, call.conversation_id), outcome: 'missed' })).catch(() => {});
+      }
       notifyInbox('conversation_updated', { conversation_id: call.conversation_id, reason: 'call_ended' });
     }
   }
@@ -239,6 +269,6 @@ const expireStaleCalls = async (db = pool) => {
 };
 
 module.exports = {
-  CALLS_FLAG, RING_SECONDS, callLogText, canHandleCall, cleanSdp, expireStaleCalls, finalStatus, handleCallWebhook,
+  CALLS_FLAG, RING_SECONDS, callLogText, canHandleCall, cleanSdp, contactName, rejectRingingCall, expireStaleCalls, finalStatus, handleCallWebhook,
   iceServers, isCallsEnabled, logCallInConversation, parseCallEvents, postCallAction, recipientsFor
 };

@@ -67,22 +67,28 @@ const sendPushToUsers = async (userIds = [], notice = {}, { db = pool, send = we
   const ids = [...new Set((userIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
   if (ids.length === 0) return 0;
   try {
-    const rows = (await db.query('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ANY($1::int[])', [ids])).rows;
+    const rows = (await db.query('SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ANY($1::int[])', [ids])).rows;
     if (rows.length === 0) return 0;
     const vapid = keys || await loadKeys(db);
-    const payload = JSON.stringify({
+    const base = {
       title: String(notice.title || 'PCX').slice(0, 80),
       body: String(notice.body || '').slice(0, 160),
       url: String(notice.url || '/#/whatsapp').slice(0, 200),
       tag: String(notice.tag || 'pcx').slice(0, 60)
-    });
+    };
+    // Avisos de llamada: `kind` le dice al teléfono que suene como llamada
+    // ('call') o que retire ese aviso ('call_end'). `perUser` agrega datos
+    // propios de cada persona (su enlace para rechazar).
+    if (notice.kind) base.kind = String(notice.kind).slice(0, 20);
+    const payloadFor = (userId) => JSON.stringify({ ...base, ...(typeof notice.perUser === 'function' ? notice.perUser(userId) : {}) });
+    const ttl = Number.isFinite(Number(notice.ttl)) ? Math.max(0, Math.round(Number(notice.ttl))) : 3600;
     let sent = 0;
     await Promise.all(rows.map(async (row) => {
       try {
         await send(
           { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-          payload,
-          { TTL: 3600, urgency: 'high', vapidDetails: { subject: SUBJECT, publicKey: vapid.publicKey, privateKey: vapid.privateKey } }
+          payloadFor(Number(row.user_id)),
+          { TTL: ttl, urgency: 'high', vapidDetails: { subject: SUBJECT, publicKey: vapid.publicKey, privateKey: vapid.privateKey } }
         );
         sent += 1;
         await db.query('UPDATE push_subscriptions SET last_ok_at = NOW() WHERE id = $1', [row.id]);

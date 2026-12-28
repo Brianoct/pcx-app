@@ -3,8 +3,11 @@ const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
 const { requireWhatsAppInboxAccess, normalizeWhatsAppPhone, notifyWhatsAppInboxRealtime, notifyWhatsAppUsers } = require('../lib/whatsapp');
 const {
-  RING_SECONDS, canHandleCall, cleanSdp, expireStaleCalls, iceServers, isCallsEnabled, logCallInConversation, postCallAction, recipientsFor
+  RING_SECONDS, canHandleCall, cleanSdp, contactName, rejectRingingCall, expireStaleCalls, iceServers, isCallsEnabled, logCallInConversation, postCallAction, recipientsFor
 } = require('../lib/whatsappCalls');
+
+const { stopPushRinging, verifyRejectToken } = require('../lib/callRinging');
+const { loadKeys } = require('../lib/push');
 
 const router = express.Router();
 const OPEN = ['ringing', 'answering', 'active'];
@@ -68,8 +71,10 @@ router.post('/api/whatsapp/calls/:callId/claim', authenticateToken, requireWhats
       [call.id, Number(req.user.id)]
     );
     if (claimed.rowCount === 0) return res.status(409).json({ error: 'La llamada ya fue contestada o terminó.' });
-    // Deja de sonar en los demás equipos.
-    notifyWhatsAppUsers(await recipientsFor(pool, call.conversation_id), 'claimed', { call_id: Number(call.id), user_id: Number(req.user.id) });
+    // Deja de sonar en los demás equipos, y en los teléfonos.
+    const recipients = await recipientsFor(pool, call.conversation_id);
+    notifyWhatsAppUsers(recipients, 'claimed', { call_id: Number(call.id), user_id: Number(req.user.id) });
+    stopPushRinging({ callId: Number(call.id), recipients, name: await contactName(pool, call.conversation_id), outcome: 'answered' });
     return res.json({ call_id: Number(call.id), sdp: claimed.rows[0].offer_sdp });
   } catch (err) { return fail(res, err, 'No se pudo contestar la llamada'); }
 });
@@ -103,13 +108,33 @@ router.post('/api/whatsapp/calls/:callId/end', authenticateToken, requireWhatsAp
     if (call.status !== 'ringing' && call.user_id && Number(call.user_id) !== Number(req.user.id) && user(req).scope !== 'all') {
       return res.status(403).json({ error: 'Esta llamada la atiende otra persona.' });
     }
-    const rejecting = call.direction === 'inbound' && call.status === 'ringing';
-    if (rejecting) await pool.query("UPDATE whatsapp_calls SET status = 'rejected', user_id = $2 WHERE id = $1 AND status = 'ringing'", [call.id, Number(req.user.id)]);
+    if (call.direction === 'inbound' && call.status === 'ringing') {
+      await rejectRingingCall(call, Number(req.user.id));
+      return res.json({ ok: true });
+    }
     // Meta confirma el cierre con su aviso «terminate», que deja la constancia en el chat.
-    await postCallAction({ call_id: call.wa_call_id, action: rejecting ? 'reject' : 'terminate' }).catch((err) => console.warn('Cierre de llamada:', err.message));
-    if (rejecting) notifyWhatsAppUsers(await recipientsFor(pool, call.conversation_id), 'claimed', { call_id: Number(call.id), user_id: Number(req.user.id) });
+    await postCallAction({ call_id: call.wa_call_id, action: 'terminate' }).catch((err) => console.warn('Cierre de llamada:', err.message));
     return res.json({ ok: true });
   } catch (err) { return fail(res, err, 'No se pudo terminar la llamada'); }
+});
+
+// Rechazar desde el botón del aviso del teléfono, con la aplicación cerrada.
+// No hay sesión: vale el pase que viajó en el aviso (una llamada, una
+// persona, dos minutos). Solo puede rechazar una llamada que aún suena.
+router.post('/api/whatsapp/calls/:callId/reject', async (req, res) => {
+  try {
+    const callId = Number.parseInt(req.params.callId, 10);
+    const userId = Number.parseInt(req.query.u, 10);
+    if (!Number.isInteger(callId) || !Number.isInteger(userId) || callId <= 0 || userId <= 0) return res.status(400).json({ error: 'Pedido inválido' });
+    const keys = await loadKeys();
+    if (!verifyRejectToken(keys.privateKey, callId, userId, req.query.t)) return res.status(403).json({ error: 'El aviso ya venció.' });
+    const call = (await pool.query('SELECT * FROM whatsapp_calls WHERE id = $1', [callId])).rows[0];
+    if (!call || !(await isCallsEnabled())) return res.status(404).json({ error: 'Llamada no encontrada' });
+    // La persona del pase tiene que seguir siendo a quien le suena la llamada.
+    if (!(await recipientsFor(pool, call.conversation_id)).includes(userId)) return res.status(403).json({ error: 'Esta llamada ya no es tuya.' });
+    await rejectRingingCall(call, userId);
+    return res.json({ ok: true });
+  } catch (err) { return fail(res, err, 'No se pudo rechazar la llamada'); }
 });
 
 // Llamar al cliente de una conversación. WhatsApp solo lo permite si el

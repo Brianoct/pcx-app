@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { callClock, callPhaseLabel, reduceCallEvent, waitForIce } from './whatsappCall';
+import { callClock, callPhaseLabel, parseCallLaunch, reduceCallEvent, waitForIce } from './whatsappCall';
 
 describe('llamadas de WhatsApp: avisos del canal en vivo', () => {
   const ringing = { phase: 'incoming', callId: 7, conversationId: 3, name: 'Marco' };
@@ -40,5 +40,12 @@ describe('llamadas de WhatsApp: avisos del canal en vivo', () => {
     await vi.advanceTimersByTimeAsync(2500);
     expect(capped).toBe(true);
     vi.useRealTimers();
+  });
+  it('abrir la bandeja desde el aviso de una llamada', () => {
+    expect(parseCallLaunch('#/whatsapp?call=7&answer=1')).toEqual({ callId: 7, answer: true });
+    expect(parseCallLaunch('#/whatsapp?call=7')).toEqual({ callId: 7, answer: false });
+    expect(parseCallLaunch('#/whatsapp')).toBeNull();
+    expect(parseCallLaunch('#/whatsapp?call=abc&answer=1')).toBeNull();
+    expect(parseCallLaunch('')).toBeNull();
   });
 });

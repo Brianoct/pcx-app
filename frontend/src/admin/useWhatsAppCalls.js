@@ -2,7 +2,7 @@
 // acciones (contestar, rechazar, llamar, colgar, silenciar).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../apiClient';
-import { answerSdp, callSupported, closeCallAudio, offerSdp, openCallAudio, reduceCallEvent } from './whatsappCall';
+import { answerSdp, callSupported, closeCallAudio, offerSdp, openCallAudio, parseCallLaunch, reduceCallEvent } from './whatsappCall';
 
 const MIC_ERROR = 'No se pudo usar el micrófono. Permítelo en los ajustes del navegador para este sitio.';
 
@@ -96,12 +96,37 @@ export function useWhatsAppCalls({ token, onError = () => {}, onChanged = () => 
       if (!alive || !config?.enabled || !callSupported()) return;
       configRef.current = { ice: Array.isArray(config.ice_servers) ? config.ice_servers : [], ring: Number(config.ring_seconds) || 60 };
       setEnabled(true);
-      const ringing = await apiRequest('/api/whatsapp/calls/ringing', { token }).catch(() => null);
-      const first = ringing?.calls?.[0];
-      if (alive && first && !callRef.current) { setCall({ phase: 'incoming', callId: first.call_id, conversationId: first.conversation_id, name: first.name }); startRing(); }
+      if (alive) await launchRef.current();
     }).catch(() => {});
     return () => { alive = false; };
-  }, [setCall, startRing, token]);
+  }, [token]);
+
+  // Llamadas que suenan ahora. Si la bandeja se abrió desde el aviso del
+  // teléfono con «Contestar», toma esa llamada sin esperar otro toque.
+  const launchRef = useRef(async () => {});
+  useEffect(() => {
+    launchRef.current = async () => {
+      const launch = parseCallLaunch(window.location.hash);
+      if (launch) window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${window.location.hash.split('?')[0]}`);
+      if (callRef.current) return;
+      const ringing = await apiRequest('/api/whatsapp/calls/ringing', { token }).catch(() => null);
+      const list = Array.isArray(ringing?.calls) ? ringing.calls : [];
+      const picked = (launch && list.find((item) => item.call_id === launch.callId)) || list[0];
+      if (!picked || callRef.current) {
+        if (launch?.answer && !picked) hooksRef.current.onError('La llamada ya terminó o la contestó otra persona.');
+        return;
+      }
+      setCall({ phase: 'incoming', callId: picked.call_id, conversationId: picked.conversation_id, name: picked.name });
+      if (launch?.answer && picked.call_id === launch.callId) answerRef.current();
+      else startRing();
+    };
+  });
+  // La bandeja ya estaba abierta y el aviso del teléfono la trajo al frente.
+  useEffect(() => {
+    const onHash = () => { if (enabled && parseCallLaunch(window.location.hash)) launchRef.current(); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [enabled]);
 
   // Reloj de la llamada en curso.
   useEffect(() => {
@@ -132,6 +157,9 @@ export function useWhatsAppCalls({ token, onError = () => {}, onChanged = () => 
       finish(err?.message || 'No se pudo contestar la llamada.');
     }
   };
+
+  const answerRef = useRef(answer);
+  useEffect(() => { answerRef.current = answer; });
 
   const reject = () => {
     const current = callRef.current;
