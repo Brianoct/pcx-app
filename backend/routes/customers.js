@@ -409,6 +409,7 @@ router.get('/api/customers/:id', authenticateToken, async (req, res) => {
 
     res.json({
       customer,
+      can_change_owner: normalizeRole(userContext.role || '') === ROLE_KEYS.admin,
       notes: notesRes.rows.map((row) => ({
         id: Number(row.id),
         note: row.note,
@@ -537,6 +538,17 @@ router.patch('/api/customers/:id', authenticateToken, async (req, res) => {
     const data = parseCustomerPayload(req.body || {}, { partial: true });
     const keys = Object.keys(data);
     if (keys.length === 0) return res.status(400).json({ error: 'No se enviaron cambios' });
+
+    // El dueño de la cartera decide a quién van las próximas ventas y pedidos
+    // web del cliente: cambiarlo es solo de Admin.
+    if (keys.includes('assigned_user_id') && normalizeRole(userContext.role || '') !== ROLE_KEYS.admin) {
+      const current = await pool.query('SELECT assigned_user_id FROM customers WHERE id = $1', [customerId]);
+      if (current.rowCount === 0) return res.status(404).json({ error: 'Cliente no encontrado' });
+      const before = current.rows[0].assigned_user_id === null ? null : Number(current.rows[0].assigned_user_id);
+      if (before !== data.assigned_user_id) {
+        return res.status(403).json({ error: 'Solo Admin puede cambiar quién atiende a un cliente' });
+      }
+    }
 
     const sets = [];
     const values = [];
