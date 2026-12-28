@@ -52,9 +52,14 @@ const startWork = async ({ cards, groupId, userId }, db = pool) => {
   const ids = cards.map((card) => Number(card.id));
   const open = await db.query('SELECT id FROM production_work_segments WHERE ended_at IS NULL AND card_ids && $1::bigint[] LIMIT 1', [ids]);
   if (open.rowCount > 0) return false;
+  const skuQty = {};
+  for (const card of cards) {
+    const sku = String(card.sku || '').toUpperCase();
+    skuQty[sku] = (skuQty[sku] || 0) + Number(card.required_qty || 0);
+  }
   await db.query(
-    'INSERT INTO production_work_segments (group_id, stage, card_ids, qty, user_id) VALUES ($1, $2, $3::bigint[], $4, $5)',
-    [groupId, cards[0].stage, ids, cards.reduce((sum, card) => sum + Number(card.required_qty || 0), 0), userId || null]
+    'INSERT INTO production_work_segments (group_id, stage, card_ids, qty, user_id, sku_qty) VALUES ($1, $2, $3::bigint[], $4, $5, $6::jsonb)',
+    [groupId, cards[0].stage, ids, cards.reduce((sum, card) => sum + Number(card.required_qty || 0), 0), userId || null, JSON.stringify(skuQty)]
   );
   return true;
 };

@@ -13788,3 +13788,50 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .pst-btn.is-finish { background: #16a34a; color: #fff; }
 .pst-btn.is-pause { background: #fff; color: #1c1917; border-color: #d6d3d1; }
 .pst-btn:focus-visible, .pst-pill:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+
+/* ── Costo por lote (Admin) ──────────────────────────────────────────────── */
+.pcost { display: grid; gap: 14px; padding: 16px; }
+.pcost-days { display: grid; gap: 4px; font-size: 0.8rem; font-weight: 700; color: #44403c; }
+.pcost-days select { min-height: 40px; padding: 6px 10px; border: 1px solid #d6d3d1; border-radius: 8px; background: #fff; font-size: 0.95rem; }
+.pcost-grid { display: grid; gap: 14px; align-items: start; }
+.pcost-list { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.pcost-item { flex: none; width: 220px; text-align: left; display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; border: 1px solid #e7e5e4; background: #fff; cursor: pointer; color: #1c1917; font-size: 0.8rem; }
+.pcost-item b { font-size: 0.9rem; overflow-wrap: anywhere; }
+.pcost-item span { color: #57534e; }
+.pcost-item .pcost-item-cost { color: #1c1917; font-weight: 700; }
+.pcost-item.is-on { border: 2px solid #1c1917; }
+.pcost-item:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.pcost-detail { display: grid; gap: 14px; min-width: 0; }
+.pcost-card { background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; padding: 14px; min-width: 0; }
+.pcost-card p { margin: 6px 0 0; color: #44403c; font-size: 0.9rem; }
+.pcost-card a { color: #1d4ed8; font-weight: 700; font-size: 0.85rem; }
+.pcost-title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.pcost-title b { font-size: 1.02rem; }
+.pcost-big { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 12px; }
+.pcost-big > div { display: grid; gap: 1px; }
+.pcost-big span { font-size: 0.78rem; color: #57534e; }
+.pcost-big b { font-size: 1.5rem; }
+.pcost-big small { color: #57534e; }
+.pcost-stack { display: flex; height: 22px; border-radius: 8px; overflow: hidden; margin: 14px 0 6px; background: #e7e5e4; }
+.pcost-stack i { display: block; min-width: 2px; }
+.pcost i.is-mat { background: #2563eb; } .pcost i.is-lab { background: #f59e0b; } .pcost i.is-eq { background: #9333ea; }
+.pcost-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.82rem; }
+.pcost-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.pcost-notes { margin: 12px 0 0; padding: 10px 12px 10px 28px; background: #fffbeb; border: 1px solid #fcd34d; border-radius: 10px; color: #78350f; font-size: 0.85rem; }
+.pcost-scroll { overflow-x: auto; margin-top: 8px; }
+.pcost table { width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 560px; }
+.pcost th { text-align: left; font-size: 0.74rem; color: #57534e; padding: 6px 8px; border-bottom: 1px solid #e7e5e4; white-space: nowrap; }
+.pcost td { padding: 8px; border-bottom: 1px solid #f0efed; white-space: nowrap; }
+.pcost td:first-child { white-space: normal; }
+.pcost td small { color: #78716c; }
+.pcost th:not(:first-child), .pcost td:not(:first-child) { text-align: right; }
+.pcost tr.is-estimated td { color: #78716c; font-style: italic; }
+.pcost tr.pcost-total td { font-weight: 800; border-top: 2px solid #1c1917; border-bottom: none; }
+.pcost-lead { font-weight: 700; }
+.pcost-bars { display: grid; gap: 8px; margin-top: 10px; }
+.pcost-bar-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 10px; align-items: center; font-size: 0.84rem; }
+@media (min-width: 1100px) {
+  .pcost-grid { grid-template-columns: 250px minmax(0, 1fr); }
+  .pcost-list { display: grid; overflow: visible; }
+  .pcost-item { width: auto; }
+}

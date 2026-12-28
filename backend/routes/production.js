@@ -9,6 +9,7 @@ const { loadMeasuredMinutesBySku, loadStandardMinutesBySku } = require('../lib/p
 const { countPendingTasksByCard, getVarianceReport, listCardTasks, maybeCreateSamplingTasks, resolveTask } = require('../lib/productionSampling');
 const { ensureQcProductSettingsSeeded } = require('../lib/qc');
 const { loadSchedule, normalizeOrder, saveSchedule } = require('../lib/productionSchedule');
+const { loadLotCosts } = require('../lib/lotCost');
 const { STATION_STAGES, loadWorkByCard, startWork, stopWork } = require('../lib/productionWork');
 const { parseVariantSku } = require('../lib/kanban');
 const { sanitizePanelAccess } = require('../lib/rbac');
@@ -676,6 +677,16 @@ router.post('/api/production/tasks/:id/skip', authenticateToken, requireRole(PRO
     if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'No se pudo omitir la tarea' });
+  }
+});
+
+// Análisis de costo por lote: materiales + tiempo real por estación.
+router.get('/api/production/lot-costs', authenticateToken, requireRole(['admin']), async (req, res) => {
+  try {
+    res.json(await loadLotCosts({ days: req.query.days }));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'No se pudo calcular el costo de los lotes' });
   }
 });
 
