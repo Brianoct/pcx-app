@@ -50,6 +50,30 @@ const saveSchedule = async (payload, userId, db = pool) => {
   return next;
 };
 
+// Minutos de trabajo entre dos instantes, contando solo el horario de planta
+// (hora de Bolivia, UTC-4 fijo). Un cronómetro olvidado toda la noche solo
+// suma las horas de jornada.
+const BOLIVIA_OFFSET_MS = 4 * 3600000;
+const DAY_MS = 86400000;
+const workMinutesBetween = (from, to, schedule = DEFAULT_SCHEDULE) => {
+  const start = new Date(from).getTime();
+  const end = new Date(to).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
+  const days = Array.isArray(schedule.work_days) && schedule.work_days.length > 0 ? schedule.work_days : DEFAULT_SCHEDULE.work_days;
+  // Medianoche de Bolivia del día de inicio, expresada en UTC.
+  let midnight = Math.floor((start - BOLIVIA_OFFSET_MS) / DAY_MS) * DAY_MS + BOLIVIA_OFFSET_MS;
+  let total = 0;
+  for (let i = 0; i < 400 && midnight < end; i += 1, midnight += DAY_MS) {
+    const weekday = new Date(midnight - BOLIVIA_OFFSET_MS).getUTCDay() || 7;
+    if (!days.includes(weekday)) continue;
+    const shiftStart = midnight + schedule.work_start_minute * 60000;
+    const shiftEnd = shiftStart + schedule.work_minutes_per_day * 60000;
+    const overlap = Math.min(end, shiftEnd) - Math.max(start, shiftStart);
+    if (overlap > 0) total += overlap / 60000;
+  }
+  return total;
+};
+
 // Orden pedido por el cliente: lista de lotes, cada uno con sus tarjetas.
 // Devuelve [{ id, position }] sin repetidos, o lanza 400.
 const normalizeOrder = (lots) => {
@@ -68,4 +92,4 @@ const normalizeOrder = (lots) => {
   return out;
 };
 
-module.exports = { DEFAULT_SCHEDULE, loadSchedule, normalizeOrder, normalizeSchedule, parseWorkDays, saveSchedule };
+module.exports = { DEFAULT_SCHEDULE, loadSchedule, normalizeOrder, normalizeSchedule, parseWorkDays, saveSchedule, workMinutesBetween };
