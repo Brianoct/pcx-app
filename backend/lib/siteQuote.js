@@ -120,7 +120,10 @@ const buildSiteQuoteRows = ({ qtyBySku, ventaType }, products, combos) => {
 // Guarda la cotización. `client` es una conexión propia (pg): aquí se abre y
 // se cierra la transacción. Un reintento con la misma `request_key` devuelve
 // la cotización ya guardada en vez de crear otra.
-const createSiteQuote = async (client, body, now = Date.now()) => {
+// `assignOwner(client, { phone, replaces })`: reparto automático (ver
+// lib/siteQuoteAssign.js). Sin él, o si falla o no asigna, la cotización queda
+// sin vendedor y se toma a mano: el reparto nunca impide guardar.
+const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = null } = {}) => {
   const input = validateSiteQuoteInput(body);
   const detail = originDetail(input.requestKey);
   await client.query('BEGIN');
@@ -158,8 +161,20 @@ const createSiteQuote = async (client, body, now = Date.now()) => {
     // Campaña vigente: el descuento queda aplicado en la cotización guardada.
     const { campaign, discountPercent, total } = campaignPricing(subtotal, now);
     const ships = input.mode === 'entrega';
+    let owner = null;
+    if (assignOwner) {
+      await client.query('SAVEPOINT reparto');
+      try {
+        owner = await assignOwner(client, { phone: input.customerPhone, replaces: input.replaces });
+        await client.query('RELEASE SAVEPOINT reparto');
+      } catch (err) {
+        await client.query('ROLLBACK TO SAVEPOINT reparto');
+        console.warn('Reparto de cotización del sitio falló (queda sin asignar):', err.message);
+        owner = null;
+      }
+    }
     const notes = [
-      'Cotización hecha por el cliente en el sitio web. Sin vendedor asignado.',
+      `Cotización hecha por el cliente en el sitio web. ${owner ? `Asignada automáticamente a ${owner.vendorName}${owner.reasonText ? ` (${owner.reasonText})` : ''}.` : 'Sin vendedor asignado.'}`,
       `Entrega: ${deliverySummary(input)}.`,
       campaign ? `${campaign.name}: ${discountPercent}% de descuento en todos los productos (${campaign.datesLabel})${campaign.selfServeOnly ? ' por pedido armado en línea' : ''}, ya aplicado al total.` : null,
       ships ? 'El envío no está cotizado ni incluido en el total.' : null,
@@ -175,13 +190,16 @@ const createSiteQuote = async (client, body, now = Date.now()) => {
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), 'otro', $17)
       RETURNING id, created_at`,
       [
-        null, input.customerName, input.customerPhone, DEPARTMENT_BY_CITY[input.city] || null, null, notes,
-        null, null, input.mode === 'recojo' ? input.city : DEFAULT_STORE, SITE_VENDOR, input.ventaType, discountPercent,
+        owner ? owner.userId : null, input.customerName, input.customerPhone, DEPARTMENT_BY_CITY[input.city] || null, null, notes,
+        null, null, input.mode === 'recojo' ? input.city : DEFAULT_STORE, owner ? owner.vendorName : SITE_VENDOR, input.ventaType, discountPercent,
         JSON.stringify(lineItems), subtotal, total, 'Cotizado', detail
       ]
     );
     await client.query('COMMIT');
-    return { quote_id: inserted.rows[0].id, created_at: inserted.rows[0].created_at, subtotal, total, discount_percent: discountPercent, duplicate: false };
+    const saved = { quote_id: inserted.rows[0].id, created_at: inserted.rows[0].created_at, subtotal, total, discount_percent: discountPercent, duplicate: false };
+    // Para el servidor (cartera); no viaja en la respuesta al navegador.
+    if (owner) Object.defineProperty(saved, 'owner', { value: { ...owner, customerName: input.customerName, customerPhone: input.customerPhone, department: DEPARTMENT_BY_CITY[input.city] || null }, enumerable: false });
+    return saved;
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch { /* la conexión ya se cerró */ }
     throw err;

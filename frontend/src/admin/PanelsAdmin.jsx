@@ -41,6 +41,13 @@ const PANELS = [
     icon: '🔀',
     detail: 'Apagado: los mensajes entran pero las conversaciones quedan sin asignar (solo monitoreo; se puede asignar a mano). Encendido: cada conversación sin asignar que reciba un mensaje va al vendedor de cartera del cliente o, si no tiene, al siguiente vendedor por turno. Las ya asignadas no cambian.',
     available: true
+  },
+  {
+    key: 'site_quote_auto_assign',
+    label: 'Sitio web: reparto automático',
+    icon: '🌐',
+    detail: 'Encendido: cada cotización que un cliente hace en el sitio se guarda ya con vendedor: quien atiende a ese cliente o, si es nuevo, el siguiente por turno (el mismo turno de WhatsApp). Apagado: quedan sin vendedor y se toman a mano desde Historial. No cambia las ya guardadas.',
+    available: true
   }
 ];
 

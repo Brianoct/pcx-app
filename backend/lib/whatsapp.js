@@ -576,12 +576,15 @@ const verifyWhatsAppWebhookSignature = (req) => {
   return crypto.timingSafeEqual(sigBuffer, expectedBuffer);
 };
 
+// Quién recibe clientes por reparto: vendedores y líder activos que Admin
+// dejó «En reparto» (Admin -> Usuarios). Vale para WhatsApp y para el sitio.
 const loadEligibleWhatsAppSalesUsers = async (client = null) => {
   const db = client || pool;
   const result = await db.query(
     `SELECT id, email, display_name, role, city
      FROM users
      WHERE is_active = TRUE
+       AND in_round_robin = TRUE
        AND (
          LOWER(role) = 'ventas'
          OR LOWER(role) = 'ventas lider'

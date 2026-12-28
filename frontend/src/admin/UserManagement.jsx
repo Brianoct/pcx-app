@@ -297,6 +297,24 @@ function UserManagement({ token }) {
     }
   };
 
+  // Reparto de clientes nuevos (sitio y WhatsApp): solo aplica a Ventas y
+  // Ventas Líder activos.
+  const inSalesRotationRole = (user) => ['ventas', 'ventas lider'].includes(String(user.role || '').trim().toLowerCase());
+  const [rotationBusyId, setRotationBusyId] = useState(null);
+  const toggleRoundRobin = async (user) => {
+    if (rotationBusyId) return;
+    setRotationBusyId(user.id);
+    try {
+      const data = await apiRequest(`/api/users/${user.id}/round-robin`, { method: 'PATCH', token, body: { in_round_robin: !user.in_round_robin } });
+      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, in_round_robin: data.in_round_robin } : u)));
+      toast.success(data.in_round_robin ? 'Entra al reparto de clientes nuevos' : 'Queda fuera del reparto');
+    } catch (err) {
+      toast.error('Error: ' + err.message);
+    } finally {
+      setRotationBusyId(null);
+    }
+  };
+
   // Filter input to only allow digits and max 8
   const handlePhoneChange = (e) => {
     const value = e.target.value.replace(/\D/g, '');
@@ -531,6 +549,22 @@ function UserManagement({ token }) {
                     }}>
                       {user.is_active ? 'Activo' : 'Desactivado'}
                     </span>
+                    {user.is_active && inSalesRotationRole(user) && (
+                      <button
+                        type="button"
+                        onClick={() => toggleRoundRobin(user)}
+                        disabled={rotationBusyId === user.id}
+                        title="Reparto automático de clientes nuevos del sitio y de WhatsApp. Toca para cambiar."
+                        style={{
+                          display: 'block', marginTop: '6px', padding: '4px 10px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer',
+                          background: user.in_round_robin !== false ? '#dbeafe' : '#f5f5f4',
+                          color: user.in_round_robin !== false ? '#1e40af' : '#57534e',
+                          border: user.in_round_robin !== false ? '1px solid #93c5fd' : '1px solid #d6d3d1'
+                        }}
+                      >
+                        {user.in_round_robin !== false ? '🔀 En reparto' : 'Fuera de reparto'}
+                      </button>
+                    )}
                   </td>
                   <td style={{ padding: '12px' }}>{user.city || '—'}</td>
                   <td style={{ padding: '12px' }}>{new Date(user.created_at).toLocaleString('es-BO', { hour12: false })}</td>

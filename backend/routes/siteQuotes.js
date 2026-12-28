@@ -5,6 +5,13 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { pool } = require('../db');
 const { createSiteQuote } = require('../lib/siteQuote');
+const { REASON_TEXT, assignSiteQuoteOwner } = require('../lib/siteQuoteAssign');
+const { upsertCustomerFromQuote } = require('../lib/customers');
+
+const assignOwner = async (client, input) => {
+  const owner = await assignSiteQuoteOwner(client, input);
+  return owner ? { ...owner, reasonText: REASON_TEXT[owner.reason] || '' } : null;
+};
 
 const router = express.Router();
 
@@ -22,7 +29,15 @@ router.post('/api/site/quotes', siteQuoteLimiter, async (req, res) => {
   let client = null;
   try {
     client = await pool.connect();
-    const saved = await createSiteQuote(client, req.body || {});
+    const saved = await createSiteQuote(client, req.body || {}, Date.now(), { assignOwner });
+    // El cliente queda en la cartera del vendedor asignado: cuando escriba por
+    // WhatsApp, la conversación irá a la misma persona. Nunca bloquea.
+    if (saved.owner) {
+      await upsertCustomerFromQuote({
+        name: saved.owner.customerName, phone: saved.owner.customerPhone, department: saved.owner.department,
+        vendor: saved.owner.vendorName, userId: saved.owner.userId
+      });
+    }
     return res.status(saved.duplicate ? 200 : 201).json(saved);
   } catch (err) {
     if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message, unavailable: err.unavailable || undefined });

@@ -25,7 +25,7 @@ const fakeDb = ({ failInsertOnce = false } = {}) => {
     query: async (sql, params = []) => {
       const text = String(sql).replace(/\s+/g, ' ').trim();
       state.log.push(text.split(' ').slice(0, 3).join(' '));
-      if (/^(BEGIN|COMMIT|ROLLBACK)/.test(text) || text.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 0 };
+      if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE)/.test(text) || text.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 0 };
       if (text.startsWith('SELECT id, created_at, subtotal, total, discount_percent FROM quotes')) {
         const rows = state.quotes.filter((q) => q.origen_detalle === params[0]);
         return { rows, rowCount: rows.length };
@@ -235,4 +235,52 @@ test('Navidad: un reintento después de terminada la oferta devuelve la cotizaci
   const again = await createSiteQuote(db, order(), bolivia('2026-12-24T00:02:00'));
   assert.deepEqual([again.quote_id, again.duplicate, again.total, again.discount_percent], [first.quote_id, true, first.total, 15]);
   assert.equal(db.state.quotes.length, 1);
+});
+
+// ─── Reparto automático ─────────────────────────────────────────────────────
+test('con reparto, la cotización nace con vendedor y sigue marcada como del sitio', async () => {
+  const db = fakeDb();
+  const seen = [];
+  const assignOwner = async (_client, input) => { seen.push(input); return { userId: 7, vendorName: 'Carmen', reason: 'turno', reasonText: 'por turno' }; };
+  const saved = await siteQuote.createSiteQuote(db, order({ replaces: 501 }), SIN_CAMPANA, { assignOwner });
+  const row = db.state.quotes[0];
+  assert.deepEqual([row.user_id, row.vendor], [7, 'Carmen']);
+  assert.match(row.shipping_notes, /^Cotización hecha por el cliente en el sitio web\. Asignada automáticamente a Carmen \(por turno\)\./);
+  assert.match(row.origen_detalle, /^sitio web · /);
+  assert.deepEqual(seen, [{ phone: '+59170000000', replaces: 501 }]);
+  // El vendedor no viaja en la respuesta al navegador.
+  assert.equal(JSON.stringify(saved).includes('Carmen'), false);
+  assert.equal(saved.owner.userId, 7);
+});
+
+test('si el reparto no asigna o falla, se guarda igual y queda para tomar a mano', async () => {
+  for (const assignOwner of [async () => null, async () => { throw new Error('sin turno'); }]) {
+    const db = fakeDb();
+    const saved = await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner });
+    const row = db.state.quotes[0];
+    assert.deepEqual([row.user_id, row.vendor], [null, SITE_VENDOR]);
+    assert.match(row.shipping_notes, /Sin vendedor asignado\./);
+    assert.equal(saved.owner, undefined);
+  }
+});
+
+test('un reintento del mismo envío no vuelve a repartir', async () => {
+  const db = fakeDb();
+  let calls = 0;
+  const assignOwner = async () => { calls += 1; return { userId: 7, vendorName: 'Carmen', reason: 'turno', reasonText: 'por turno' }; };
+  await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner });
+  const again = await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner });
+  assert.equal(again.duplicate, true);
+  assert.equal(calls, 1);
+});
+
+test('el turno pasa al siguiente y vuelve al primero', () => {
+  const { nextInRotation } = require('../lib/siteQuoteAssign');
+  const users = [{ id: 3 }, { id: 5 }, { id: 9 }];
+  assert.equal(nextInRotation(users, null).id, 3);
+  assert.equal(nextInRotation(users, 3).id, 5);
+  assert.equal(nextInRotation(users, 9).id, 3);
+  // El último asignado ya no vende: empieza de nuevo.
+  assert.equal(nextInRotation(users, 4).id, 3);
+  assert.equal(nextInRotation([], 3), null);
 });

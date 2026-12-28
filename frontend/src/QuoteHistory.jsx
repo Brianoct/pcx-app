@@ -823,6 +823,26 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
 
   // Cotización guardada por un cliente en el sitio web, todavía sin vendedor.
   const isUnclaimedSiteQuote = (quote) => quote?.user_id == null && quote?.vendor === 'Sitio web' && quote?.status === 'Cotizado';
+  // Cotización que el cliente armó en el sitio (la marca queda aunque ya
+  // tenga vendedor). Mientras siga en «Cotizado» espera respuesta: la fila se
+  // resalta y dice hace cuánto llegó.
+  const isSiteQuote = (quote) => String(quote?.origen_detalle || '').startsWith('sitio web · ')
+    || String(quote?.shipping_notes || '').startsWith('Cotización hecha por el cliente en el sitio web');
+  const isSitePending = (quote) => isSiteQuote(quote) && quote?.status === 'Cotizado';
+  const siteTag = (quote) => {
+    if (!isSiteQuote(quote)) return null;
+    if (isUnclaimedSiteQuote(quote)) return { kind: 'free', text: 'Sitio web · sin vendedor' };
+    if (quote.status !== 'Cotizado') return { kind: 'plain', text: 'Sitio web' };
+    return { kind: 'mine', text: isLeader ? 'Sitio web · asignada' : 'Sitio web · asignada a ti' };
+  };
+  const waitingText = (quote) => {
+    const minutes = Math.floor((Date.now() - new Date(quote.created_at).getTime()) / 60000);
+    if (!Number.isFinite(minutes) || minutes < 0) return '';
+    if (minutes < 1) return 'recién llegó';
+    if (minutes < 60) return `hace ${minutes} min`;
+    if (minutes < 60 * 48) return `hace ${Math.floor(minutes / 60)} h`;
+    return `hace ${Math.floor(minutes / 1440)} días`;
+  };
   const [claimingId, setClaimingId] = useState(null);
   const claimSiteQuote = async (quote) => {
     if (claimingId) return;
@@ -1392,7 +1412,10 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                   <div className="mobile-card-body">
                     <div className="mobile-card-row">
                       <span className="mobile-card-label">Cliente</span>
-                      <span>{quote.customer_name || '—'}</span>
+                      <span>
+                        {quote.customer_name || '—'}
+                        {siteTag(quote) && <span className={`history-site-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}{isSitePending(quote) ? ` · ${waitingText(quote)}` : ''}</span>}
+                      </span>
                     </div>
                     <div className="mobile-card-row">
                       <span className="mobile-card-label">Teléfono</span>
@@ -1454,6 +1477,16 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                         <option key={option.value || 'none'} value={option.value}>{option.label}</option>
                       ))}
                     </select>
+                    {canMutateQuotes && isUnclaimedSiteQuote(quote) && (
+                      <button
+                        type="button"
+                        className="btn history-take-btn"
+                        disabled={claimingId === quote.id}
+                        onClick={() => claimSiteQuote(quote)}
+                      >
+                        {claimingId === quote.id ? 'Tomando…' : '🙋 Tomar cotización'}
+                      </button>
+                    )}
                     <button
                       className="btn btn-secondary"
                       onClick={() => regeneratePDF(quote)}
@@ -1472,17 +1505,6 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                         </button>
                         {openActionsMenuId === quote.id && (
                           <div className="quote-actions-list">
-                            {isUnclaimedSiteQuote(quote) && (
-                              <button
-                                type="button"
-                                className="quote-actions-item"
-                                disabled={claimingId === quote.id}
-                                onClick={() => { setOpenActionsMenuId(null); claimSiteQuote(quote); }}
-                              >
-                                <span aria-hidden="true">🙋</span>
-                                <span>{claimingId === quote.id ? 'Tomando…' : 'Tomar cotización'}</span>
-                              </button>
-                            )}
                             <button
                               type="button"
                               className="quote-actions-item quote-actions-item--edit"
@@ -1518,20 +1540,20 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
             <div className="history-table-wrap">
               <table className="history-table">
                 <colgroup>
-                  <col style={{ width: '6%' }} />
-                  <col style={{ width: isLeader ? '15%' : '20%' }} />
-                  <col style={{ width: isLeader ? '12%' : '15%' }} />
-                  {isLeader && <col style={{ width: '10%' }} />}
-                  <col style={{ width: isLeader ? '15%' : '19%' }} />
+                  <col style={{ width: '5%' }} />
+                  <col style={{ width: isLeader ? '14%' : '19%' }} />
                   <col style={{ width: isLeader ? '11%' : '13%' }} />
-                  <col style={{ width: isLeader ? '13%' : '13%' }} />
-                  <col style={{ width: isLeader ? '18%' : '14%' }} />
+                  {isLeader && <col style={{ width: '10%' }} />}
+                  <col style={{ width: isLeader ? '13%' : '16%' }} />
+                  <col style={{ width: isLeader ? '11%' : '13%' }} />
+                  <col style={{ width: isLeader ? '11%' : '11%' }} />
+                  <col style={{ width: isLeader ? '25%' : '23%' }} />
                 </colgroup>
                 <thead>
                   <tr>
                     <th className="history-th center">ID</th>
                     <th className="history-th center">Cliente</th>
-                    <th className="history-th center">Teléfono (WhatsApp)</th>
+                    <th className="history-th center">WhatsApp</th>
                     {isLeader && <th className="history-th center">Vendedor</th>}
                     <th className="history-th center">Total</th>
                     <th className="history-th center">Estado</th>
@@ -1541,10 +1563,11 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                 </thead>
                 <tbody>
                   {currentQuotes.map(quote => (
-                    <tr key={quote.id} className="history-row">
+                    <tr key={quote.id} className={`history-row ${isSitePending(quote) ? 'is-site-pending' : ''}`}>
                       <td className="history-td center nowrap">{quote.id}</td>
                       <td className="history-td center" title={quote.customer_name || '—'}>
                         <span className="history-cell-truncate">{quote.customer_name || '—'}</span>
+                        {siteTag(quote) && <span className={`history-site-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}</span>}
                       </td>
                       <td className="history-td center nowrap">
                         {quote.customer_phone ? (
@@ -1657,16 +1680,28 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                       </td>
                       <td className="history-td center history-td-date">
                         {formatHistoryDate(quote.created_at)}
+                        {isSitePending(quote) && <small className="history-site-wait">{waitingText(quote)}</small>}
                       </td>
                       <td className="history-td center">
                         <div className="history-actions-wrap">
+                          {canMutateQuotes && isUnclaimedSiteQuote(quote) && (
+                            <button
+                              type="button"
+                              className="btn history-take-btn"
+                              disabled={claimingId === quote.id}
+                              onClick={() => claimSiteQuote(quote)}
+                              title="Asignarte esta cotización del sitio"
+                            >
+                              {claimingId === quote.id ? 'Tomando…' : '🙋 Tomar'}
+                            </button>
+                          )}
                           <button
                             onClick={() => regeneratePDF(quote)}
                             className="btn history-pdf-btn"
                           >
-                            Ver PDF
+                            PDF
                           </button>
-                          {canQuote && (
+                          {canQuote && !isUnclaimedSiteQuote(quote) && (
                             <button
                               type="button"
                               onClick={() => repeatQuote(quote)}
@@ -1677,54 +1712,14 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                             </button>
                           )}
                           {canMutateQuotes && (
-                            <div className="quote-actions-menu" ref={openActionsMenuId === quote.id ? actionsMenuRef : null}>
-                              <button
-                                className="quote-actions-toggle"
-                                type="button"
-                                onClick={() => toggleActionsMenu(quote.id)}
-                              >
-                                <span aria-hidden="true" style={{ fontSize: '0.95rem' }}>⋯</span>
-                                <span>Más</span>
+                            <>
+                              <button type="button" className="history-icon-btn" onClick={() => openEditModal(quote)} title="Editar" aria-label={`Editar cotización ${quote.id}`}>
+                                <span aria-hidden="true">✏️</span>
                               </button>
-                              {openActionsMenuId === quote.id && (
-                                <div className="quote-actions-list">
-                                  {isUnclaimedSiteQuote(quote) && (
-                                    <button
-                                      type="button"
-                                      className="quote-actions-item"
-                                      disabled={claimingId === quote.id}
-                                      onClick={() => { setOpenActionsMenuId(null); claimSiteQuote(quote); }}
-                                    >
-                                      <span aria-hidden="true">🙋</span>
-                                      <span>{claimingId === quote.id ? 'Tomando…' : 'Tomar cotización'}</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="quote-actions-item quote-actions-item--edit"
-                                    onClick={() => {
-                                      setOpenActionsMenuId(null);
-                                      openEditModal(quote);
-                                    }}
-                                  >
-                                    <span aria-hidden="true">✏️</span>
-                                    <span>Editar</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="quote-actions-item quote-actions-item--delete"
-                                    disabled={deletingId === quote.id}
-                                    onClick={() => {
-                                      setOpenActionsMenuId(null);
-                                      deleteQuote(quote);
-                                    }}
-                                  >
-                                    <span aria-hidden="true">{deletingId === quote.id ? '⏳' : '🗑️'}</span>
-                                    <span>{deletingId === quote.id ? 'Eliminando...' : 'Eliminar'}</span>
-                                  </button>
-                                </div>
-                              )}
-                            </div>
+                              <button type="button" className="history-icon-btn is-delete" disabled={deletingId === quote.id} onClick={() => deleteQuote(quote)} title="Eliminar" aria-label={`Eliminar cotización ${quote.id}`}>
+                                <span aria-hidden="true">{deletingId === quote.id ? '⏳' : '🗑️'}</span>
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
