@@ -1,9 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiRequest, API_BASE } from '../apiClient';
-import { generateModernQuotePdf } from '../quotePdf';
 import CustomerHub from '../crm/CustomerHub';
-import { campaignPricing, stampFor } from '../quoteCampaign';
-import useQuoteCampaign from '../useQuoteCampaign';
 import {
   FILTERS, avatarColor, bubbleText, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
   senderLabel, tickFor, timeLabel, unreadTotal, withDayDividers
@@ -180,15 +177,9 @@ function MediaAttachment({ message, token }) {
   );
 }
 
-const STORE_OPTIONS = ['Cochabamba', 'Santa Cruz'];
-const VENTA_TYPE_OPTIONS = [
-  { value: 'SF', label: 'SF (sin factura)' },
-  { value: 'CF', label: 'CF (con factura)' }
-];
-
 const money = (n) => `Bs ${Number(n || 0).toFixed(2)}`;
 
-function SalesAssistant({ token, user }) {
+function SalesAssistant({ token }) {
   const [conversations, setConversations] = useState([]);
   const [salesUsers, setSalesUsers] = useState([]);
   // Alcance de quien mira: 'all' (Admin) o 'assigned' (equipo de ventas). El
@@ -234,21 +225,19 @@ function SalesAssistant({ token, user }) {
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
 
-  // Catalog (for manually searching/adding products the AI didn't suggest)
-  const [catalog, setCatalog] = useState([]);
-  const [productQuery, setProductQuery] = useState('');
-
-  // Quote draft
-  const [quoteRows, setQuoteRows] = useState([]);
-  const [customerNameInput, setCustomerNameInput] = useState('');
-  const [destinationInput, setDestinationInput] = useState('');
-  const [storeLocation, setStoreLocation] = useState(STORE_OPTIONS[0]);
-  const [ventaType, setVentaType] = useState('SF');
-  const [sellerUserId, setSellerUserId] = useState('');
-  const [creatingQuote, setCreatingQuote] = useState(false);
-  const [quoteResult, setQuoteResult] = useState(null);
-  const [sendingPdf, setSendingPdf] = useState(false);
-  const [pdfSent, setPdfSent] = useState(false);
+  // Productos elegidos para llevar a Cotizar (código → cantidad). La IA
+  // propone; la cotización se arma en Cotizar, la herramienta completa.
+  const [picked, setPicked] = useState(() => new Map());
+  // El copiloto de IA es una beta privada: el botón solo aparece a quien el
+  // servidor se lo permite. El resto ve el chat y el botón Cotizar.
+  const [aiEnabled, setAiEnabled] = useState(false);
+  useEffect(() => {
+    let active = true;
+    apiRequest('/api/ai/assistant/access', { token })
+      .then((data) => { if (active) setAiEnabled(Boolean(data?.enabled)); })
+      .catch(() => { if (active) setAiEnabled(false); });
+    return () => { active = false; };
+  }, [token]);
 
   // `silent`: refresco en segundo plano (aviso en vivo), sin tocar avisos ni «Cargando».
   const loadConversations = useCallback(async ({ silent = false } = {}) => {
@@ -401,14 +390,6 @@ function SalesAssistant({ token, user }) {
     setMenuOpen(false);
   };
 
-  useEffect(() => {
-    let active = true;
-    apiRequest('/api/product-catalog', { token })
-      .then((rows) => { if (active) setCatalog(Array.isArray(rows) ? rows : []); })
-      .catch(() => { if (active) setCatalog([]); });
-    return () => { active = false; };
-  }, [token]);
-
   const toggleMsgSelect = (id) => {
     setSelectedMsgIds((prev) => {
       const next = new Set(prev);
@@ -475,23 +456,14 @@ function SalesAssistant({ token, user }) {
     setSelectedId(id);
     setSuggestion(null);
     setReply('');
-    setQuoteRows([]);
-    setQuoteResult(null);
-    setPdfSent(false);
-    setCustomerNameInput('');
-    setDestinationInput('');
+    setPicked(new Map());
     setSelectedMsgIds(new Set());
-    setProductQuery('');
     setMenuOpen(false);
     stickRef.current = true;
     setLoadingThread(true);
     setError('');
     try {
-      const res = await reloadMessages(id);
-      const assigned = res?.conversation?.assigned_user_id;
-      setSellerUserId(assigned ? String(assigned) : '');
-      // default the quote name to the WhatsApp contact until the AI extracts one
-      setCustomerNameInput(String(res?.conversation?.contact_name || '').trim());
+      await reloadMessages(id);
     } catch (err) {
       setError(err?.message || 'No se pudo abrir la conversación.');
     } finally {
@@ -518,13 +490,13 @@ function SalesAssistant({ token, user }) {
       if (activeConvRef.current !== convId) return; // user switched conversations mid-request
       setSuggestion(res);
       setReply(res?.reply_draft || '');
-      setQuoteRows(Array.isArray(res?.quote_draft?.rows) ? res.quote_draft.rows : []);
-      // prioritize info the customer stated in the conversation; fall back to WhatsApp contact
-      const extractedName = String(res?.quote_draft?.customer_name || '').trim();
-      const extractedDestination = String(res?.quote_draft?.destination || '').trim();
-      if (extractedName) setCustomerNameInput(extractedName);
-      else if (!customerNameInput) setCustomerNameInput(String(conversation?.contact_name || '').trim());
-      if (extractedDestination) setDestinationInput(extractedDestination);
+      // Lo que la IA armó como pedido queda marcado para llevar a Cotizar.
+      const draft = new Map();
+      (Array.isArray(res?.quote_draft?.rows) ? res.quote_draft.rows : []).forEach((row) => {
+        const sku = String(row?.sku || '').trim().toUpperCase();
+        if (sku) draft.set(sku, Math.max(1, Number.parseInt(row?.qty, 10) || 1));
+      });
+      setPicked(draft);
     } catch (err) {
       if (activeConvRef.current === convId) setError(err?.message || 'No se pudo generar la sugerencia.');
     } finally {
@@ -611,184 +583,32 @@ function SalesAssistant({ token, user }) {
     }
   };
 
-  const addSuggestedToQuote = (product) => {
-    setQuoteRows((prev) => {
-      if (prev.some((r) => r.sku === product.sku)) return prev;
-      const unitPrice = ventaType === 'CF' ? Number(product.cf || product.sf || 0) : Number(product.sf || 0);
-      return [...prev, {
-        sku: product.sku,
-        displayName: product.name,
-        qty: 1,
-        unitPrice,
-        lineTotal: unitPrice,
-        isCombo: false
-      }];
-    });
-  };
-
-  const updateRow = (index, patch) => {
-    setQuoteRows((prev) => prev.map((row, i) => {
-      if (i !== index) return row;
-      const next = { ...row, ...patch };
-      const qty = Math.max(1, Number.parseInt(next.qty, 10) || 1);
-      const unitPrice = Math.max(0, Number(next.unitPrice) || 0);
-      return { ...next, qty, unitPrice, lineTotal: Number((qty * unitPrice).toFixed(2)) };
-    }));
-  };
-
-  const removeRow = (index) => setQuoteRows((prev) => prev.filter((_, i) => i !== index));
-
-  const subtotal = quoteRows.reduce((sum, r) => sum + Number(r.lineTotal || 0), 0);
-  // Campaña de descuento del sitio (Navidad): se aplica sola, igual que en
-  // Cotizar. Fuera de fecha `campaign` es null y el total es el subtotal.
-  const { campaign: quoteCampaign, campaignNow, resync: resyncCampaign } = useQuoteCampaign(token);
-  const pricing = campaignPricing({ subtotal: Number(subtotal.toFixed(2)), campaign: quoteCampaign });
-  const quoteTotal = Number(pricing.total.toFixed(2));
-
-  const normalizedProductQuery = productQuery.trim().toLowerCase();
-  const productSearchResults = normalizedProductQuery
-    ? catalog
-        .filter((p) => {
-          const haystack = `${p.sku || ''} ${p.name || ''} ${p.description || ''}`.toLowerCase();
-          return normalizedProductQuery.split(/\s+/).every((term) => haystack.includes(term));
-        })
-        .filter((p) => !quoteRows.some((r) => r.sku === p.sku))
-        .slice(0, 8)
-    : [];
-
-  const createQuote = async () => {
+  // Abre Cotizar con el cliente del chat ya cargado. La cotización queda
+  // ligada a esta conversación y su PDF se envía al chat desde Cotizar.
+  const openCotizar = (items = []) => {
     if (!conversation) return;
-    if (quoteRows.length === 0) {
-      setError('Agrega al menos un producto a la cotización.');
-      return;
-    }
-    if (!sellerUserId) {
-      setError('Selecciona el vendedor responsable de la cotización.');
-      return;
-    }
-    const seller = salesUsers.find((u) => String(u.id) === String(sellerUserId));
-    const vendor = seller?.name || seller?.email || user?.display_name || 'Asesor';
-    // prioritize the name the customer stated (editable field) over the WhatsApp contact
-    const customerName = customerNameInput.trim() || (conversation.contact_name || '').trim() || 'Cliente WhatsApp';
-    const customerPhone = (conversation.contact_phone || '').trim();
-    const destination = destinationInput.trim();
-    if ((campaignNow()?.key || null) !== (quoteCampaign?.key || null)) {
-      await resyncCampaign();
-      setError('La oferta vigente cambió y el total se recalculó. Revísalo y vuelve a crear la cotización.');
-      return;
-    }
-    const confirmText = quoteCampaign
-      ? `¿Crear cotización para ${customerName} por ${money(quoteTotal)}? (${quoteCampaign.name} ${quoteCampaign.percent}% ya aplicado; precio de lista ${money(subtotal)})`
-      : `¿Crear cotización para ${customerName} por ${money(subtotal)}?`;
-    if (!window.confirm(confirmText)) return;
-
-    setCreatingQuote(true);
-    setError('');
-    setQuoteResult(null);
-    setPdfSent(false);
     try {
-      const res = await apiRequest('/api/quotes', {
-        method: 'POST',
-        token,
-        body: {
-          customer_name: customerName,
-          customer_phone: customerPhone,
-          ...(destination ? { department: destination.slice(0, 50) } : {}),
-          store_location: storeLocation,
-          venta_type: ventaType,
-          vendor,
-          seller_user_id: Number(sellerUserId),
-          rows: quoteRows.map((r) => ({
-            sku: r.sku,
-            qty: r.qty,
-            unitPrice: r.unitPrice,
-            displayName: r.displayName,
-            isCombo: false,
-            lineTotal: r.lineTotal
-          })),
-          subtotal: Number(subtotal.toFixed(2)),
-          total: quoteTotal,
-          ...(quoteCampaign ? { discount_percent: quoteCampaign.percent, campaign_key: quoteCampaign.key } : {}),
-          status: 'Cotizado'
-        }
-      });
-      setQuoteResult({
-        id: res?.id,
-        customerName,
-        customerPhone,
-        vendor,
-        storeLocation,
-        department: destination,
-        rows: quoteRows,
-        subtotal: Number(subtotal.toFixed(2)),
-        total: quoteTotal,
-        discountPercent: quoteCampaign ? quoteCampaign.percent : 0,
-        discountAmount: pricing.discountAmount,
-        // Promos estampadas por el servidor (incluye el sello de la campaña).
-        promos: Array.isArray(res?.promos) && res.promos.length > 0 ? res.promos : [stampFor(quoteCampaign)].filter(Boolean)
-      });
-    } catch (err) {
-      // El servidor decide si la oferta está vigente: se toma su hora.
-      if (err?.payload?.code === 'campaign_ended' || err?.payload?.code === 'campaign_required') await resyncCampaign();
-      setError(err?.message || 'No se pudo crear la cotización.');
-    } finally {
-      setCreatingQuote(false);
-    }
+      sessionStorage.setItem('pcx.quotePrefill', JSON.stringify({
+        customerName: String(conversation.contact_name || '').trim(),
+        customerPhone: String(conversation.contact_phone || '').trim(),
+        conversationId: conversation.id || null,
+        ...(items.length > 0 ? { items } : {})
+      }));
+    } catch { /* sin sessionStorage: Cotizar abre vacío */ }
+    window.location.hash = '#/cotizar';
   };
-
-  const sendQuotePdfToThread = async () => {
-    if (!quoteResult?.id || !selectedId) return;
-    if (!window.confirm('¿Enviar el PDF de la cotización al cliente por WhatsApp?')) return;
-    setSendingPdf(true);
-    setError('');
-    try {
-      const filename = `cotizacion-${quoteResult.id}.pdf`;
-      const doc = generateModernQuotePdf({
-        filename,
-        autoSave: false,
-        quoteNumber: quoteResult.id,
-        customerName: quoteResult.customerName,
-        customerPhone: quoteResult.customerPhone,
-        vendorName: quoteResult.vendor,
-        storeLocation: quoteResult.storeLocation,
-        department: quoteResult.department,
-        dateText: new Date().toLocaleDateString('es-BO'),
-        rows: quoteResult.rows,
-        subtotal: quoteResult.subtotal,
-        discountPercent: quoteResult.discountPercent || 0,
-        discountAmount: quoteResult.discountAmount || 0,
-        total: quoteResult.total ?? quoteResult.subtotal,
-        promos: quoteResult.promos || []
-      });
-      const blob = doc.output('blob');
-      const file = new File([blob], filename, { type: 'application/pdf' });
-      const formData = new FormData();
-      formData.append('file', file);
-      const upload = await apiRequest('/api/whatsapp/inbox/media/upload', {
-        method: 'POST',
-        token,
-        body: formData,
-        timeoutMs: 45000
-      });
-      if (!upload?.media_id) throw new Error('No se obtuvo media_id de WhatsApp.');
-      await apiRequest(`/api/whatsapp/inbox/conversations/${selectedId}/messages`, {
-        method: 'POST',
-        token,
-        body: {
-          type: 'document',
-          media_id: upload.media_id,
-          filename,
-          caption: `Cotización #${quoteResult.id}`
-        }
-      });
-      setPdfSent(true);
-      await reloadMessages(selectedId);
-    } catch (err) {
-      setError(err?.message || 'No se pudo enviar el PDF al chat.');
-    } finally {
-      setSendingPdf(false);
-    }
-  };
+  const togglePicked = (sku) => setPicked((prev) => {
+    const next = new Map(prev);
+    if (next.has(sku)) next.delete(sku); else next.set(sku, 1);
+    return next;
+  });
+  // Sugeridos por la IA, más lo que puso en el pedido y no estaba en la lista.
+  const proposedProducts = suggestion ? [
+    ...(suggestion.suggested_products || []).map((p) => ({ ...p, sku: String(p.sku || '').trim().toUpperCase() })),
+    ...(Array.isArray(suggestion.quote_draft?.rows) ? suggestion.quote_draft.rows : [])
+      .map((row) => ({ sku: String(row?.sku || '').trim().toUpperCase(), name: row?.displayName || row?.sku }))
+      .filter((row) => row.sku && !(suggestion.suggested_products || []).some((p) => String(p.sku || '').trim().toUpperCase() === row.sku))
+  ] : [];
 
   const scopeAll = inboxAccess.scope === 'all';
   const shownConversations = filterConversations(conversations, filter);
@@ -893,6 +713,7 @@ function SalesAssistant({ token, user }) {
                       conversation?.assigned_user_name ? `Atiende ${conversation.assigned_user_name}` : (scopeAll && conversation ? 'Sin asignar' : '')].filter(Boolean).join(' · ')}
                 </small>
               </button>
+              <button type="button" className="wa-pill wa-quote" onClick={() => openCotizar()} disabled={!conversation} title="Abrir Cotizar con este cliente ya cargado">Cotizar</button>
               {conversation?.contact_phone && (
                 <a
                   className="wa-icon-btn"
@@ -961,7 +782,7 @@ function SalesAssistant({ token, user }) {
                 const text = bubbleText(m);
                 return (
                   <div key={row.key} className={`wa-row ${inbound ? 'is-in' : 'is-out'} ${selectedMsgIds.has(m.id) ? 'is-picked' : ''}`}>
-                    {aiOpen && (
+                    {aiOpen && aiEnabled && (
                       <input type="checkbox" className="wa-pick" checked={selectedMsgIds.has(m.id)} onChange={() => toggleMsgSelect(m.id)} aria-label="Enfocar la IA en este mensaje" />
                     )}
                     <div className={`wa-bubble ${tick?.kind === 'failed' ? 'is-failed' : ''}`}>
@@ -1012,9 +833,9 @@ function SalesAssistant({ token, user }) {
                 disabled={sending || windowClosed}
                 aria-label="Mensaje"
               />
-              <button type="button" className={`wa-icon-btn wa-ai-btn ${aiOpen ? 'is-on' : ''}`} onClick={() => setAiOpen((v) => !v)} title="Sugerencias de IA y cotización" aria-label="Sugerencias de IA y cotización" aria-pressed={aiOpen}>
+              {aiEnabled && <button type="button" className={`wa-icon-btn wa-ai-btn ${aiOpen ? 'is-on' : ''}`} onClick={() => setAiOpen((v) => !v)} title="Sugerencias de IA" aria-label="Sugerencias de IA" aria-pressed={aiOpen}>
                 ✦
-              </button>
+              </button>}
               <button type="button" className="wa-send" onClick={sendReply} disabled={sending || windowClosed || !reply.trim()} aria-label="Enviar">
                 <Icon name="send" />
               </button>
@@ -1024,7 +845,7 @@ function SalesAssistant({ token, user }) {
       </section>
 
       {/* Copiloto: sugerencias de IA y cotización, solo cuando se pide */}
-      {aiOpen && selectedId && (
+      {aiOpen && aiEnabled && selectedId && (
         <aside className="wa-ai sales-ia-panel">
           <div className="wa-ai-head">
             <strong>✦ Copiloto</strong>
@@ -1038,7 +859,7 @@ function SalesAssistant({ token, user }) {
             </button>
             {!suggestion && (
               <p className="sales-ia-muted">
-                Propone una respuesta, productos y una cotización a partir del chat. Puedes marcar mensajes en la conversación para que use solo esos. Nada se envía sin que lo revises.
+                Propone una respuesta y productos a partir del chat. Puedes marcar mensajes en la conversación para que use solo esos. Nada se envía sin que lo revises.
               </p>
             )}
         {suggestion && (
@@ -1071,142 +892,23 @@ function SalesAssistant({ token, user }) {
 
             <div className="sales-ia-section">
               <h4><span className="sia-chip sia-chip-ia">✦ IA</span>Productos sugeridos</h4>
-              {(!suggestion.suggested_products || suggestion.suggested_products.length === 0) && (
-                <p className="sales-ia-muted">Sin sugerencias.</p>
-              )}
-              {(suggestion.suggested_products || []).map((p) => (
+              {proposedProducts.length === 0 && <p className="sales-ia-muted">Sin sugerencias.</p>}
+              {proposedProducts.map((p) => (
                 <div key={p.sku} className="sales-ia-product">
                   <div>
-                    <strong>{p.name}</strong>
-                    <small>{p.sku} · SF {money(p.sf)}{p.cf ? ` · CF ${money(p.cf)}` : ''}</small>
+                    <strong>{picked.has(p.sku) && picked.get(p.sku) > 1 ? `${picked.get(p.sku)} × ` : ''}{p.name}</strong>
+                    <small>{p.sku}{p.sf ? ` · SF ${money(p.sf)}` : ''}{p.cf ? ` · CF ${money(p.cf)}` : ''}</small>
                     {p.reason && <em>{p.reason}</em>}
                   </div>
-                  <button type="button" className="admin-ai-pill" onClick={() => addSuggestedToQuote(p)}>Agregar</button>
+                  <button type="button" className={`admin-ai-pill ${picked.has(p.sku) ? 'wa-picked' : ''}`} onClick={() => togglePicked(p.sku)} aria-pressed={picked.has(p.sku)}>
+                    {picked.has(p.sku) ? '✓ Elegido' : 'Elegir'}
+                  </button>
                 </div>
               ))}
-            </div>
-
-            <div className="sales-ia-section">
-              <h4><span className="sia-chip sia-chip-mix">IA + Ventas</span>Borrador de cotización</h4>
-
-              <div className="sales-ia-product-search">
-                <input
-                  type="text"
-                  value={productQuery}
-                  placeholder="Buscar producto por nombre o código para agregar…"
-                  onChange={(e) => setProductQuery(e.target.value)}
-                />
-                {normalizedProductQuery && (
-                  <div className="sales-ia-search-results">
-                    {productSearchResults.length === 0 && (
-                      <p className="sales-ia-muted">Sin resultados en el catálogo.</p>
-                    )}
-                    {productSearchResults.map((p) => (
-                      <div key={p.sku} className="sales-ia-product">
-                        <div>
-                          <strong>{p.name}</strong>
-                          <small>{p.sku} · SF {money(p.sf)}{p.cf ? ` · CF ${money(p.cf)}` : ''}</small>
-                        </div>
-                        <button
-                          type="button"
-                          className="admin-ai-pill"
-                          onClick={() => { addSuggestedToQuote(p); setProductQuery(''); }}
-                        >
-                          Agregar
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {quoteRows.length === 0 && <p className="sales-ia-muted">Agrega productos para cotizar.</p>}
-              {quoteRows.length > 0 && (
-                <div className="admin-ai-table-wrap">
-                  <table className="admin-ai-table">
-                    <thead>
-                      <tr><th>Producto</th><th>Cant.</th><th>Precio</th><th>Total</th><th></th></tr>
-                    </thead>
-                    <tbody>
-                      {quoteRows.map((r, i) => (
-                        <tr key={r.sku}>
-                          <td>{r.displayName}<br /><small>{r.sku}</small></td>
-                          <td>
-                            <input type="number" min="1" value={r.qty} style={{ width: '56px' }}
-                              onChange={(e) => updateRow(i, { qty: e.target.value })} />
-                          </td>
-                          <td>
-                            <input type="number" min="0" step="0.01" value={r.unitPrice} style={{ width: '80px' }}
-                              onChange={(e) => updateRow(i, { unitPrice: e.target.value })} />
-                          </td>
-                          <td>{money(r.lineTotal)}</td>
-                          <td><button type="button" className="sales-ia-remove" onClick={() => removeRow(i)}>✕</button></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <div className="sales-ia-quote-meta">
-                <label className="sales-ia-quote-field">Cliente (cotización)
-                  <input
-                    type="text"
-                    value={customerNameInput}
-                    placeholder="Nombre para la cotización"
-                    onChange={(e) => setCustomerNameInput(e.target.value)}
-                  />
-                </label>
-                <label className="sales-ia-quote-field">Destino
-                  <input
-                    type="text"
-                    value={destinationInput}
-                    placeholder="Ciudad / departamento"
-                    onChange={(e) => setDestinationInput(e.target.value)}
-                  />
-                </label>
-                <label>Almacén
-                  <select value={storeLocation} onChange={(e) => setStoreLocation(e.target.value)}>
-                    {STORE_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </label>
-                <label>Tipo
-                  <select value={ventaType} onChange={(e) => setVentaType(e.target.value)}>
-                    {VENTA_TYPE_OPTIONS.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
-                  </select>
-                </label>
-                <label>Vendedor
-                  <select value={sellerUserId} onChange={(e) => setSellerUserId(e.target.value)}>
-                    <option value="">Selecciona…</option>
-                    {salesUsers.map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
-                  </select>
-                </label>
-              </div>
-
-              <div className="sales-ia-quote-foot">
-                {quoteCampaign && quoteRows.length > 0 ? (
-                  <strong>
-                    🎄 {quoteCampaign.name} {quoteCampaign.percent}%: {money(subtotal)} − {money(pricing.discountAmount)} = Total: {money(quoteTotal)}
-                  </strong>
-                ) : (
-                  <strong>Total: {money(subtotal)}</strong>
-                )}
-                <button type="button" className="btn" onClick={createQuote} disabled={creatingQuote || quoteRows.length === 0}>
-                  {creatingQuote ? 'Creando…' : 'Crear cotización'}
-                </button>
-              </div>
-
-              {quoteResult?.id && (
-                <div className="sales-ia-ok">
-                  <span>Cotización #{quoteResult.id} creada correctamente.</span>
-                  <div className="sales-ia-quote-foot" style={{ marginTop: '6px' }}>
-                    <small>{pdfSent ? 'PDF enviado al chat.' : 'Envía el PDF al cliente por WhatsApp.'}</small>
-                    <button type="button" className="btn" onClick={sendQuotePdfToThread} disabled={sendingPdf || pdfSent}>
-                      {sendingPdf ? 'Enviando PDF…' : (pdfSent ? 'PDF enviado' : 'Enviar PDF al chat')}
-                    </button>
-                  </div>
-                </div>
-              )}
+              <button type="button" className="btn wa-ai-quote" onClick={() => openCotizar([...picked].map(([sku, qty]) => ({ sku, qty })))}>
+                {picked.size > 0 ? `Cotizar con ${picked.size} producto${picked.size === 1 ? '' : 's'}` : 'Cotizar'}
+              </button>
+              <p className="sales-ia-muted">Abre Cotizar con el cliente y estos productos ya cargados. Ahí revisas precios, envío y promociones, y el PDF se envía a este chat.</p>
             </div>
           </>
         )}
