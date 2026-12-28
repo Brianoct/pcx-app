@@ -6,12 +6,16 @@ import {
   senderLabel, templatePreview, templateReady, tickFor, timeLabel, unreadTotal, withDayDividers
 } from './whatsappInboxView';
 import { MAX_VOICE_SECONDS, clockLabel, pickRecorderType, prepareVoiceNote, voiceSupported } from '../voiceNote';
+import { useWhatsAppCalls } from './useWhatsAppCalls';
+import { callPhaseLabel } from './whatsappCall';
 import { disablePush, enablePush, needsHomeScreen, pushState, pushSupported } from '../pushClient';
 import './whatsappInbox.css';
 
 const ICONS = {
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
   back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20v-2z',
+  micOff: 'M19 11h-1.7a5.3 5.3 0 0 1-.43 2.05l1.23 1.23A6.9 6.9 0 0 0 19 11zm-4.02.17V5a3 3 0 0 0-5.94-.6l5.94 5.77zM4.27 3 3 4.27l6.01 6.01V11a3 3 0 0 0 4.52 2.58l1.66 1.66A5.4 5.4 0 0 1 12 16.1c-2.76 0-5.3-2.1-5.3-5.1H5a7 7 0 0 0 6 6.72V21h2v-3.28a7 7 0 0 0 2.54-.9L19.73 21 21 19.73 4.27 3z',
+  hangup: 'M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85a1 1 0 0 1-1.4-.02L.29 13.08a1 1 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a1 1 0 0 1 0 1.41l-2.48 2.48a1 1 0 0 1-1.4.02 11.6 11.6 0 0 0-2.67-1.85 1 1 0 0 1-.56-.9v-3.1A15 15 0 0 0 12 9z',
   mic: 'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z',
   trash: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   bell: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
@@ -294,6 +298,7 @@ function SalesAssistant({ token }) {
   const [aiOpen, setAiOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [live, setLive] = useState(false);
+  const callEventRef = useRef(() => {});
   const [attaching, setAttaching] = useState(false);
   const [rootTop, setRootTop] = useState(70);
   const rootRef = useRef(null);
@@ -366,7 +371,11 @@ function SalesAssistant({ token }) {
       } catch { retry(); return; }
       socket.onopen = () => { attempt = 0; setLive(true); trigger(); };
       socket.onmessage = (event) => {
-        try { const data = JSON.parse(event.data); if (data?.event === 'connected' || data?.event === 'pong') return; } catch { /* aviso sin formato: igual se refresca */ }
+        try {
+          const data = JSON.parse(event.data);
+          if (data?.event === 'connected' || data?.event === 'pong') return;
+          if (data?.channel === 'whatsapp_call') { callEventRef.current(data.event, data.payload || {}); return; }
+        } catch { /* aviso sin formato: igual se refresca */ }
         trigger();
       };
       socket.onclose = () => { setLive(false); retry(); };
@@ -478,6 +487,10 @@ function SalesAssistant({ token }) {
       setTplSending(false);
     }
   };
+
+  // ── Llamadas de WhatsApp ─────────────────────────────────────────────────
+  const calls = useWhatsAppCalls({ token, onError: setError, onChanged: () => loadConversations({ silent: true }) });
+  useEffect(() => { callEventRef.current = calls.handleSocketEvent; });
 
   // ── Notas de voz ─────────────────────────────────────────────────────────
   const [voice, setVoice] = useState('idle'); // idle | recording | sending
@@ -798,6 +811,30 @@ function SalesAssistant({ token }) {
       ref={rootRef}
       style={{ height: `calc(100dvh - ${rootTop}px - 10px)` }}
     >
+      <audio ref={calls.audioRef} autoPlay hidden />
+      {calls.call && (
+        <div className={`wa-call is-${calls.call.phase}`} role="status" aria-live="polite">
+          <button type="button" className="wa-call-who" onClick={() => calls.call.conversationId && openConversation(calls.call.conversationId)}>
+            <strong>{calls.call.name}</strong>
+            <span>{callPhaseLabel(calls.call.phase, calls.seconds)}</span>
+          </button>
+          {calls.call.phase === 'incoming' ? (
+            <>
+              <button type="button" className="wa-call-btn is-end" onClick={calls.reject} aria-label="Rechazar la llamada" title="Rechazar"><Icon name="hangup" /></button>
+              <button type="button" className="wa-call-btn is-go" onClick={calls.answer} aria-label="Contestar la llamada" title="Contestar"><Icon name="phone" /></button>
+            </>
+          ) : (
+            <>
+              {calls.call.phase === 'active' && (
+                <button type="button" className={`wa-call-btn ${calls.call.muted ? 'is-on' : ''}`} onClick={calls.toggleMute} aria-pressed={Boolean(calls.call.muted)} aria-label={calls.call.muted ? 'Activar el micrófono' : 'Silenciar el micrófono'} title={calls.call.muted ? 'Activar el micrófono' : 'Silenciar'}>
+                  <Icon name={calls.call.muted ? 'micOff' : 'mic'} />
+                </button>
+              )}
+              <button type="button" className="wa-call-btn is-end" onClick={calls.hangUp} aria-label="Colgar" title="Colgar"><Icon name="hangup" /></button>
+            </>
+          )}
+        </div>
+      )}
       {error && (
         <div className="wa-error" role="alert">
           <span>{error}</span>
@@ -917,16 +954,29 @@ function SalesAssistant({ token }) {
               </button>
               <button type="button" className="wa-pill wa-quote" onClick={() => openCotizar()} disabled={!conversation} title="Abrir Cotizar con este cliente ya cargado">Cotizar</button>
               {conversation?.contact_phone && (
-                <a
-                  className="wa-icon-btn"
-                  href={`https://wa.me/${String(conversation.contact_phone).replace(/\D/g, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir este chat en el WhatsApp del teléfono para llamar"
-                  aria-label="Llamar por WhatsApp"
-                >
-                  <Icon name="phone" />
-                </a>
+                calls.enabled ? (
+                  <button
+                    type="button"
+                    className="wa-icon-btn"
+                    onClick={() => calls.start({ conversationId: selectedId, name: conversation.contact_name || conversation.contact_phone })}
+                    disabled={Boolean(calls.call)}
+                    title="Llamar por WhatsApp"
+                    aria-label="Llamar por WhatsApp"
+                  >
+                    <Icon name="phone" />
+                  </button>
+                ) : (
+                  <a
+                    className="wa-icon-btn"
+                    href={`https://wa.me/${String(conversation.contact_phone).replace(/\D/g, '')}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir este chat en el WhatsApp del teléfono para llamar"
+                    aria-label="Llamar por WhatsApp"
+                  >
+                    <Icon name="phone" />
+                  </a>
+                )
               )}
               <div className="wa-menu-wrap">
                 <button type="button" className="wa-icon-btn" onClick={() => setMenuOpen((v) => !v)} aria-label="Más opciones" aria-expanded={menuOpen}><Icon name="more" /></button>
@@ -1019,6 +1069,14 @@ function SalesAssistant({ token }) {
                   {' '}Solo se le puede enviar una plantilla aprobada.
                 </span>
                 <button type="button" className="wa-pill" onClick={openTemplates}>Enviar plantilla</button>
+              </div>
+            )}
+
+            {calls.permissionFor === selectedId && (
+              <div className="wa-banner" role="status">
+                <span><strong>Falta el permiso del cliente.</strong> WhatsApp solo deja llamar a quien aceptó recibir llamadas.</span>
+                <button type="button" className="wa-pill" onClick={() => calls.askPermission(selectedId)} disabled={windowClosed}>Pedir permiso para llamar</button>
+                <button type="button" className="wa-icon-btn" onClick={() => calls.setPermissionFor(null)} aria-label="Cerrar">✕</button>
               </div>
             )}
 

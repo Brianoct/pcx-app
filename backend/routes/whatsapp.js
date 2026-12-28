@@ -9,6 +9,7 @@ const { ROLE_KEYS } = require('../lib/rbac');
 const { assertCanSend, loadWindowState, retryWebhookEvents, runWebhookEvent, storeWebhookEvent } = require('../lib/whatsappSafeguards');
 const { buildTemplateSend, describeTemplate, findTemplate, loadApprovedTemplates } = require('../lib/whatsappTemplates');
 const { resolveStartChat } = require('../lib/whatsappStartChat');
+const { handleCallWebhook } = require('../lib/whatsappCalls');
 
 const router = express.Router();
 
@@ -45,6 +46,10 @@ const processWhatsAppWebhookPayload = async (body) => {
       }
       if (field === 'smb_app_state_sync') {
         await processWhatsAppAppStateSync(value?.state_sync || []);
+        continue;
+      }
+      if (field === 'calls') {
+        await handleCallWebhook(value);
         continue;
       }
       if (field !== 'messages') {

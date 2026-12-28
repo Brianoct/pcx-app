@@ -110,6 +110,20 @@ const notifyWhatsAppInboxRealtime = (event, payload = {}) => {
   }
 };
 
+// Aviso dirigido: solo a las conexiones de esos usuarios. Lo usan las
+// llamadas, cuyos datos de conexión no deben llegar a nadie más.
+const notifyWhatsAppUsers = (userIds = [], event, payload = {}) => {
+  const ids = new Set((userIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0));
+  if (!event || ids.size === 0) return 0;
+  const message = JSON.stringify({ channel: 'whatsapp_call', event: String(event).trim(), payload, emitted_at: new Date().toISOString() });
+  let sent = 0;
+  for (const client of whatsappWsClients) {
+    if (!client || client.readyState !== 1 || !ids.has(Number(client.user?.id))) continue;
+    try { client.send(message); sent += 1; } catch { /* conexión caída: se ignora */ }
+  }
+  return sent;
+};
+
 const resolveWebSocketToken = (requestUrl, authHeader = '', hostHeader = 'localhost') => {
   const parsedUrl = new URL(String(requestUrl || '/'), `http://${hostHeader}`);
   const tokenFromQuery = String(parsedUrl.searchParams.get('token') || '').trim();
@@ -1214,6 +1228,7 @@ module.exports = {
   buildOutboundWhatsAppPayload,
   extractWhatsAppTextBody,
   ensureConversationForPhone,
+  notifyWhatsAppUsers,
   fetchWhatsAppMediaBinary,
   fetchWhatsAppMediaMeta,
   getWhatsAppMessagePreviewFromPayload,

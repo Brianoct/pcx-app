@@ -53,7 +53,8 @@ const routers = [
   require('./routes/geo'),
   require('./routes/delivery'),
   require('./routes/sandbox'),
-  require('./routes/push')
+  require('./routes/push'),
+  require('./routes/whatsappCalls')
 ];
 
 for (const router of routers) {
