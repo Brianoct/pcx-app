@@ -322,7 +322,7 @@ export default function CrmPanel({ token }) {
             <input
               type="text"
               className="cli-search"
-              placeholder="Buscar por nombre o teléfono…"
+              placeholder="Nombre, teléfono o #N.º de cotización…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />

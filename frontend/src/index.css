@@ -13546,3 +13546,29 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .history-icon-btn.is-review-on { background: #fce7f3; border-color: #f472b6; }
 .history-review-filter { background: #fff; color: #9d174d; border: 1px solid #f9a8d4; font-weight: 700; }
 .history-review-filter.is-on { background: #db2777; color: #fff; border-color: #db2777; }
+
+/* Filtros de Historial y Pedidos: búsqueda con selector, fechas y etiquetas */
+.scoped-search { flex: 1; min-width: 260px; display: flex; min-height: 44px; border: 1px solid #e7e0d8; border-radius: 10px; background: #fff; overflow: hidden; }
+.scoped-search:focus-within { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18); }
+.scoped-search-scope { border: 0; border-right: 1px solid #e7e0d8; background: #faf8f5; padding: 0 8px; font: inherit; font-size: 0.9rem; font-weight: 700; color: var(--text-primary); min-width: 0; }
+.scoped-search-input { flex: 1; min-width: 0; border: 0; padding: 10px 12px; font: inherit; font-size: 0.95rem; background: transparent; color: var(--text-primary); outline: none; }
+.filter-dates { display: flex; gap: 8px; }
+.filter-dates label { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border: 1px solid #e7e0d8; border-radius: 10px; background: #fff; font-size: 0.82rem; color: #78716c; }
+.filter-dates input { border: 0; background: transparent; font: inherit; font-size: 0.9rem; color: var(--text-primary); min-width: 0; }
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px 0 16px; }
+.filter-chips-count { font-size: 0.84rem; font-weight: 700; color: #57534e; }
+.filter-chip { border: 1px solid #bfdbfe; background: #eff6ff; color: #1e40af; border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+.filter-chip:hover { background: #dbeafe; }
+.filter-chip.is-clear { border-color: #e7e5e4; background: #fff; color: #57534e; }
+@media (max-width: 640px) {
+  .scoped-search { min-width: 100%; }
+  .filter-dates { width: 100%; }
+  .filter-dates label { flex: 1; }
+}
+/* Con más filtros la barra pasa a dos filas en vez de aplastar los selectores. */
+.filter-bar { flex-wrap: wrap; }
+.filter-bar .filter-select { flex: 0 0 auto; min-width: 150px; max-width: 220px; }
+.filter-bar .scoped-search { flex: 1 1 300px; }
+@media (max-width: 640px) {
+  .filter-bar .filter-select { flex: 1 1 100%; max-width: none; }
+}

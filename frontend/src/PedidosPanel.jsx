@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { activeFilterChips, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
+import { FilterChips, ScopedSearch } from './QuoteFilters';
 import jsPDF from 'jspdf';
 import logo from './assets/logo.png';
 import { buildAccessForUser, canAccessPanel, normalizeRole } from './roleAccess';
@@ -38,6 +40,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
   const [pedidos, setPedidos] = useState([]);
   const [filteredPedidos, setFilteredPedidos] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
+  const [searchScope, setSearchScope] = useState('all');
   const [statusFilter, setStatusFilter] = useState('');
   // Los enviados ya no son trabajo pendiente: se ocultan salvo que se pidan.
   const [showSent, setShowSent] = useState(false);
@@ -255,11 +258,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
     let filtered = pedidos;
 
     if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase();
-      filtered = filtered.filter(q => 
-        q.customer_name?.toLowerCase().includes(term) ||
-        q.customer_phone?.toLowerCase().includes(term)
-      );
+      filtered = rankQuoteSearch(filtered.filter((q) => matchesQuoteSearch(q, searchTerm, searchScope)), searchTerm, searchScope);
     }
 
     if (vendorFilter) {
@@ -278,13 +277,20 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
 
     setFilteredPedidos(filtered);
     setCurrentPage(1);
-  }, [searchTerm, statusFilter, vendorFilter, warehouseFilter, showSent, pedidos]);
+  }, [searchTerm, searchScope, statusFilter, vendorFilter, warehouseFilter, showSent, pedidos]);
 
   const clearFilters = () => {
     setSearchTerm('');
     setStatusFilter('');
     setVendorFilter('');
     setWarehouseFilter('');
+  };
+  const filterChips = activeFilterChips({ search: searchTerm, scope: searchScope, vendor: vendorFilter, status: statusFilter, warehouse: warehouseFilter });
+  const removeFilter = (key) => {
+    if (key === 'search') setSearchTerm('');
+    if (key === 'vendor') setVendorFilter('');
+    if (key === 'status') setStatusFilter('');
+    if (key === 'warehouse') setWarehouseFilter('');
   };
 
   const handleStatusChange = async (quoteId, newStatus) => {
@@ -605,13 +611,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
 
       {/* Filter Bar - exact same style as QuoteHistory */}
       <div className="filter-bar">
-        <input
-          className="filter-input"
-          type="text"
-          placeholder="Buscar por cliente o teléfono..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
+        <ScopedSearch term={searchTerm} scope={searchScope} onTerm={setSearchTerm} onScope={setSearchScope} />
 
         <select
           className="filter-select"
@@ -661,6 +661,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
           Mostrar enviados
         </label>
       </div>
+      <FilterChips chips={filterChips} shown={filteredPedidos.length} total={pedidos.length} onRemove={removeFilter} onClear={clearFilters} />
 
       {totalPedidos === 0 ? (
         <p style={{ textAlign: 'center', color: '#78716c' }}>No hay pedidos pendientes que coincidan con la búsqueda.</p>

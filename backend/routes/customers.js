@@ -87,15 +87,29 @@ const RECENCY_FILTERS = {
   '60plus': "last_paid_at IS NOT NULL AND last_paid_at < NOW() - INTERVAL '60 days'"
 };
 
+const QUOTE_REF_RE = /^(?:#|n[.]?\s?[º°o][.]?)\s*(\d{1,9})$/i;
+const PHONE_CHARS_RE = /^[\d\s()+-]+$/;
+
 // Filtros de la lista (también los usa la exportación CSV).
 const buildCustomerFilters = (query = {}) => {
   const params = [];
   const where = [];
   const search = String(query.search || '').trim();
-  if (search) {
+  // «#1780» o «N.º 1780»: el cliente de esa cotización (por su celular).
+  const quoteRef = search.match(QUOTE_REF_RE);
+  if (quoteRef) {
+    params.push(Number(quoteRef[1]));
+    where.push(`c.phone_normalized <> '' AND RIGHT(c.phone_normalized, 8) = (
+      SELECT RIGHT(REGEXP_REPLACE(COALESCE(sq.customer_phone, ''), '[^0-9]', '', 'g'), 8) FROM quotes sq WHERE sq.id = $${params.length}
+    )`);
+  } else if (search) {
     params.push(`%${search.toLowerCase()}%`);
     const nameIdx = params.length;
-    const phoneDigits = normalizeCustomerPhone(search);
+    // Solo cifras, espacios, guiones o +: es un celular. Se quita el 591 de
+    // Bolivia para que «+591 700…» y «700…» encuentren lo mismo.
+    const looksLikePhone = PHONE_CHARS_RE.test(search);
+    let phoneDigits = normalizeCustomerPhone(search);
+    if (looksLikePhone && phoneDigits.length > 8 && phoneDigits.startsWith('591')) phoneDigits = phoneDigits.slice(3);
     if (phoneDigits) {
       params.push(`%${phoneDigits}%`);
       where.push(`(LOWER(c.name) LIKE $${nameIdx} OR c.phone_normalized LIKE $${params.length})`);
