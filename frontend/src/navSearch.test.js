@@ -22,7 +22,7 @@ describe('menú por puesto', () => {
     const all = paths(menuOf('Admin'));
     expect(new Set(all).size).toBe(all.length);
     expect([...all].sort()).toEqual([
-      '/', '/admin', '/calendario', '/campanas', '/combos', '/comprar', '/cotizar', '/crm', '/dashboard', '/envio-local', '/finanzas', '/gastos',
+      '/', '/admin/ajustes', '/admin/catalogo', '/admin/comisiones', '/admin/equipo', '/calendario', '/campanas', '/combos', '/comprar', '/cotizar', '/crm', '/dashboard', '/envio-local', '/finanzas', '/gastos',
       '/history', '/inventory', '/marketing-inversion', '/pedidos', '/produccion-costos',
       '/produccion-estacion', '/produccion-linea', '/produccion-planificacion', '/promos', '/recepcion', '/sitio-web', '/whatsapp'
     ]);

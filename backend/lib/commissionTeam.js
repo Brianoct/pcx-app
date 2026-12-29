@@ -103,20 +103,29 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
     const ownSales = salesByUser.get(Number(u.id)) || 0;
     let commission = 0;
     let source = 'Rol sin comisión configurada';
+    // Sobre qué monto y con qué porcentaje: base × percent = commission.
+    let base = 0;
+    let percent = 0;
+    let baseLabel = '';
+    const over = (label, amount, value) => { baseLabel = label; base = amount; percent = Number(value || 0); };
 
     if (role === ROLE_KEYS.admin) {
       commission = allSales * rateAdmin;
+      over('todas las ventas', allSales, settings.admin_percent);
       source = `${Number(settings.admin_percent || 0)}% del total de ventas`;
     } else if (role === ROLE_KEYS.marketingLider) {
       commission = allSales * rateMarketingLider;
+      over('todas las ventas', allSales, settings.marketing_lider_percent);
       source = `${Number(settings.marketing_lider_percent || 0)}% de todas las ventas`;
     } else if (role === ROLE_KEYS.ventasLider) {
       // Igual que los demás roles de liderazgo: % de todas las ventas.
       commission = allSales * rateVentasLider;
+      over('todas las ventas', allSales, settings.ventas_lider_percent);
       source = `${Number(settings.ventas_lider_percent || 0)}% del total de ventas`;
     } else if (isSalesRole(u.role)) {
       const isTop = topSellerId === Number(u.id);
       commission = ownSales * (isTop ? rateVentasTop : rateVentasRegular);
+      over('sus ventas', ownSales, isTop ? settings.ventas_top_percent : settings.ventas_regular_percent);
       source = isTop
         ? `Mejor en ventas (${Number(settings.ventas_top_percent || 0)}%)`
         : `Asesor de ventas (${Number(settings.ventas_regular_percent || 0)}%)`;
@@ -124,15 +133,18 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
       const scope = resolveInventoryScopeByCity(u.city || '');
       const label = scope?.canonical || String(u.city || '');
       commission = (almacenCities.get(label) || 0) * rateAlmacen;
+      over(`envíos de ${label || 'su almacén'}`, almacenCities.get(label) || 0, settings.almacen_percent);
       source = `${Number(settings.almacen_percent || 0)}% pedidos enviados de ${label || 'su almacén'}`;
     } else if (role === ROLE_KEYS.almacenLider) {
       commission = allSales * rateAlmacenLider;
+      over('todas las ventas', allSales, settings.almacen_lider_percent);
       source = `${Number(settings.almacen_lider_percent || 0)}% del total de ventas`;
     } else if (role === ROLE_KEYS.marketing) {
       commission = 0;
       source = 'Compensación por contrato';
     } else if (role === ROLE_KEYS.produccion) {
       commission = allSales * rateProduccion;
+      over('todas las ventas', allSales, settings.produccion_percent);
       source = `${Number(settings.produccion_percent || 0)}% del total de ventas`;
     }
 
@@ -144,6 +156,9 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
       city: String(u.city || '').trim(),
       commission: Math.round(commission * 100) / 100,
       is_top_seller: topSellerId === Number(u.id),
+      base: Math.round(base * 100) / 100,
+      percent,
+      base_label: baseLabel,
       source
     };
   });

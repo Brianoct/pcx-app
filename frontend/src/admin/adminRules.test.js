@@ -1,16 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_TABS, adminTab, equipmentCost, equipmentPayload, hasOwnAccess, loginView, matchesText, materialPayload, movedTab, nextToPay, productForm, productPayload } from './adminRules';
+import { ADMIN_GROUPS, ADMIN_TABS, adminView, commissionRows, commissionSource, equipmentCost, equipmentPayload, hasOwnAccess, loginView, matchesText, materialPayload, nextToPay, productForm, productPayload } from './adminRules';
 
 describe('secciones de Admin', () => {
-  it('los enlaces de antes siguen abriendo su sección', () => {
-    expect(adminTab('')).toBe('usuarios');
-    expect(adminTab('?tab=roles')).toBe('permisos');
-    expect(adminTab('?tab=inventada')).toBe('usuarios');
-    ['comisiones', 'pagos', 'productos', 'equipos', 'materiales', 'estructura', 'destinos', 'programas', 'paneles', 'accesos']
-      .forEach((key) => expect(adminTab(`?tab=${key}`)).toBe(key));
-    expect(movedTab('?tab=ventas_ia')).toBe('/crm?ver=embudo');
-    expect(movedTab('?tab=productos')).toBeNull();
-    expect(new Set(ADMIN_TABS.map((tab) => tab.key)).size).toBe(14);
+  it('cada pestaña abre en su grupo, una sola vez', () => {
+    expect(new Set(ADMIN_TABS.map((tab) => tab.key)).size).toBe(ADMIN_TABS.length);
+    for (const group of ADMIN_GROUPS) {
+      expect(adminView(group.key, '').tab).toBe(group.tabs[0]);
+      for (const tab of group.tabs) expect(adminView(group.key, `?tab=${tab.key}`).tab).toBe(tab);
+    }
+  });
+  it('los enlaces de antes llevan a su página y conservan lo demás', () => {
+    expect(adminView(undefined, '').redirect).toBe('/admin/equipo?tab=usuarios');
+    expect(adminView(undefined, '?tab=estructura&sku=T6195N').redirect).toBe('/admin/catalogo?tab=estructura&sku=T6195N');
+    expect(adminView(undefined, '?tab=roles').redirect).toBe('/admin/equipo?tab=permisos');
+    expect(adminView(undefined, '?tab=ventas_ia').redirect).toBe('/crm?ver=embudo');
+    for (const old of ['pagos', 'incentivos']) expect(adminView(undefined, `?tab=${old}`).redirect).toBe('/admin/comisiones?tab=comisiones');
+    // Una pestaña de otro grupo, o inventada, no deja la página en blanco.
+    expect(adminView('equipo', '?tab=productos').redirect).toBe('/admin/catalogo?tab=productos');
+    const fixed = adminView('ajustes', '?tab=inventada').redirect;
+    expect(fixed).toBe('/admin/ajustes?tab=paneles');
+    expect(adminView('ajustes', fixed.split('?')[1]).redirect).toBeUndefined();
+  });
+  it('comisiones: todos en una lista, de mayor a menor, también quien ya no está', () => {
+    const data = { users: [
+      { user_id: 1, display_name: 'Ana', commission: 300, base: 3000, percent: 10, base_label: 'sus ventas' },
+      { user_id: 2, email: 'beto@x.com', commission: 0, source: 'Compensación por contrato' },
+      { user_id: 9, display_name: 'Ex', commission: 450.5, source: 'Asesor de ventas (8%)' }
+    ] };
+    const rows = commissionRows(data, { users: [{ user_id: 1, commission: 120 }] }, [{ id: 1, payment_qr_url: '/qr.png' }, { id: 2 }]);
+    expect(rows.map((row) => [row.name, row.amount, row.before])).toEqual([['Ex', 450.5, 0], ['Ana', 300, 120], ['beto', 0, 0]]);
+    expect(rows[1].qr).toBe('/qr.png');
+    expect(commissionSource(rows[1], (n) => `${n} Bs`)).toBe('10% de sus ventas (3000 Bs)');
+    expect(commissionSource(rows[0], String)).toBe('Asesor de ventas (8%)');
+    expect(commissionRows(null, null, null)).toEqual([]);
   });
   it('busca sin tildes y por varias palabras', () => {
     const row = { name: 'Tablero Líder', sku: 'T1' };

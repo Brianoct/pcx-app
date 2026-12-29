@@ -1,6 +1,6 @@
 import { lazy } from 'react';
 import { canAccessPanel } from './roleAccess';
-import { ADMIN_TABS } from './admin/adminRules';
+import { ADMIN_GROUPS, ADMIN_TABS, groupPath } from './admin/adminRules';
 
 // Route-level code splitting: each panel loads on first visit, keeping the
 // initial bundle small for mobile connections.
@@ -218,11 +218,19 @@ export const NAV_ITEMS = [
     render: (ctx) => <ForjaPanel token={ctx.token} />
   },
   {
+    // Dirección de antes: lleva a la página que corresponde.
     path: '/admin',
     label: 'Admin',
     routeAccess: ['admin'],
-    render: (ctx) => <AdminPanel token={ctx.token} user={ctx.user} />
+    hidden: true,
+    render: (ctx) => <AdminPanel token={ctx.token} />
   },
+  ...ADMIN_GROUPS.map((group) => ({
+    path: groupPath(group),
+    label: group.label,
+    routeAccess: ['admin'],
+    render: (ctx) => <AdminPanel key={group.key} group={group.key} token={ctx.token} />
+  })),
   {
     path: '/dashboard',
     label: 'Estadísticas',
@@ -239,7 +247,7 @@ const SIDEBAR_SECTIONS = [
   { key: 'produccion', label: 'Producción', icon: 'factory', paths: ['/produccion-planificacion', '/produccion-linea', '/produccion-estacion', '/produccion-costos'] },
   { key: 'marketing', label: 'Marketing', icon: 'megaphone', paths: ['/campanas', '/promos', '/combos', '/marketing-inversion', '/sitio-web'] },
   { key: 'finanzas', label: 'Finanzas', icon: 'wallet', paths: ['/finanzas', '/gastos', '/comprar'] },
-  { key: 'administracion', label: 'Administración', icon: 'settings', paths: ['/dashboard', '/admin'] }
+  { key: 'administracion', label: 'Administración', icon: 'settings', paths: ['/dashboard', ...ADMIN_GROUPS.map(groupPath)] }
 ];
 
 // Materiales, equipos y costos: una pestaña de Admin con acceso directo.
@@ -269,7 +277,6 @@ export const NAV_ICON_BY_PATH = {
   '/finanzas': 'chart',
   '/gastos': 'wallet',
   '/comprar': 'wallet',
-  '/admin': 'settings',
   '/dashboard': 'chart'
 };
 
@@ -297,8 +304,9 @@ export function getSidebarSections(access, features = {}) {
 // Todo lo que el buscador puede abrir: el menú, el perfil y cada sección de Admin.
 export const getSearchItems = (sections) => {
   const items = sections.flatMap((section) => section.items);
-  const isAdmin = items.some((item) => item.to === '/admin');
-  return [...items, { to: '/perfil', label: 'Perfil' }, ...(isAdmin ? ADMIN_TABS.map((tab) => ({ to: `/admin?tab=${tab.key}`, label: tab.label })) : [])];
+  const isAdmin = items.some((item) => item.to === '/dashboard');
+  const tabs = ADMIN_TABS.filter((tab) => !ADMIN_GROUPS.some((group) => group.key === tab.key));
+  return [...items, { to: '/perfil', label: 'Perfil' }, ...(isAdmin ? tabs.map((tab) => ({ to: `/admin?tab=${tab.key}`, label: tab.label })) : [])];
 };
 
 export function getNavLabel(pathname) {

@@ -45,7 +45,6 @@ const routers = [
   require('./routes/site'),
   require('./routes/training'),
   require('./routes/dayplan'),
-  require('./routes/incentivos'),
   require('./routes/quoteShortcuts'),
   require('./routes/planning'),
   require('./routes/areaPanels'),
