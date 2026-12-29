@@ -13530,3 +13530,10 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .sv-link { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 600; color: #1d4ed8; cursor: pointer; text-decoration: underline; }
 .sv-origin { margin: 4px 0 0; font-size: 0.76rem; color: #6b6a66; line-height: 1.4; }
 .sv-origin.is-bot strong { color: #b45309; }
+
+/* Celular de los pedidos del sitio */
+.history-site-tag.is-unsure { background: #f5f5f4; color: #78716c; border: 1px dashed #d6d3d1; }
+.history-site-tag.is-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+.history-site-tag.is-wrong { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+.shop-phone-check { font-weight: 600; color: #166534; }
+.shop-phone-check.is-warn { color: #b45309; }

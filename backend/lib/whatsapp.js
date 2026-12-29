@@ -1129,6 +1129,15 @@ const processInboundWhatsAppMessage = async (message = {}, contactsByWaId = new 
       if (!currentlyAssigned) {
         await autoAssignInboundConversation(client, conversationId, fromPhone);
       }
+      // El número que escribe confirma sus pedidos del sitio (ver sitePhoneCheck).
+      await client.query('SAVEPOINT site_phone');
+      try {
+        await require('./sitePhoneCheck').confirmSitePhoneFromWhatsApp(client, { fromPhone, text: textBody, conversationId });
+        await client.query('RELEASE SAVEPOINT site_phone');
+      } catch (err) {
+        await client.query('ROLLBACK TO SAVEPOINT site_phone');
+        console.warn('No se pudo confirmar el celular del pedido del sitio:', err.message);
+      }
       if (isCallbackYes) {
         const assignedRes = await client.query('SELECT assigned_user_id FROM whatsapp_conversations WHERE id = $1', [conversationId]);
         const assignedNow = assignedRes.rows[0]?.assigned_user_id ? Number(assignedRes.rows[0].assigned_user_id) : null;

@@ -12,6 +12,7 @@ const { resolveGeoDestination } = require('../lib/geo');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, getUserDisplayName } = require('../lib/util');
 const { SITE_VENDOR, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
+const { flagWrongNumber, unflagWrongNumber } = require('../lib/sitePhoneCheck');
 const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
 
 const router = express.Router();
@@ -466,6 +467,7 @@ router.get('/api/quotes/site-pending', authenticateToken, async (req, res) => {
        FROM quotes
        WHERE user_id = $1 AND status = 'Cotizado'
          AND origen_detalle LIKE 'sitio web · %'
+         AND COALESCE(phone_status, '') <> 'equivocado'
          AND created_at > NOW() - INTERVAL '48 hours'
        ORDER BY created_at DESC
        LIMIT 20`,
@@ -522,7 +524,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
       : '';
 
     if (isTeamView) {
-      query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.campaign_id,
+      query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.phone_status, q.campaign_id,
                       q.alternative_name, q.alternative_phone,
                       q.store_location, q.vendor, q.venta_type, q.discount_percent, q.line_items, q.subtotal,
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
@@ -535,7 +537,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
       params = [];
     } else if (access.pedidos_individual && !access.historial_individual && !pedidosScope.isGlobal) {
       // Pedidos individual: scope by assigned city/store.
-      query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.campaign_id,
+      query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.phone_status, q.campaign_id,
                       q.alternative_name, q.alternative_phone,
                       q.store_location, q.vendor, q.venta_type, q.discount_percent, q.line_items, q.subtotal,
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
@@ -553,7 +555,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
       // Historial individual: las propias, más las que un cliente guardó en el
       // sitio web y aún no tienen vendedor (solo en estado Cotizado), para que
       // ventas las encuentre cuando el cliente avisa. No abre el historial global.
-      query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.campaign_id,
+      query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.phone_status, q.campaign_id,
                       q.alternative_name, q.alternative_phone,
                       q.store_location, q.vendor, q.venta_type, q.discount_percent, q.line_items, q.subtotal,
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
@@ -592,6 +594,29 @@ router.post('/api/quotes/:id/claim', authenticateToken, async (req, res) => {
     if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error('Error tomando cotización del sitio:', err.message);
     return res.status(500).json({ error: 'No se pudo tomar la cotización' });
+  }
+});
+
+// Pedido del sitio con un celular que no es del cliente: la persona dice que
+// no pidió nada. Lo marca quien lo atiende (o Admin). Solo Admin lo deshace.
+router.post('/api/quotes/:id/wrong-number', authenticateToken, async (req, res) => {
+  let client = null;
+  try {
+    const userContext = await loadUserContext(req.user.id);
+    if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
+    const isAdmin = normalizeRole(userContext.role || '') === ROLE_KEYS.admin;
+    if (req.body?.undo) {
+      if (!isAdmin) return res.status(403).json({ error: 'Solo Admin puede deshacer esta marca' });
+      return res.json(await unflagWrongNumber(pool, { quoteId: req.params.id }));
+    }
+    client = await pool.connect();
+    return res.json(await flagWrongNumber(client, { quoteId: req.params.id, userId: req.user.id, isAdmin }));
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error('Error marcando número equivocado:', err.message);
+    return res.status(500).json({ error: 'No se pudo marcar el pedido' });
+  } finally {
+    if (client) client.release();
   }
 });
 
@@ -868,12 +893,18 @@ router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
     await client.query('BEGIN');
 
     const currentRes = await client.query(
-      'SELECT user_id, status, store_location, line_items, gift_sku, gift_qty, gift_items, customer_phone FROM quotes WHERE id = $1',
+      'SELECT user_id, status, store_location, line_items, gift_sku, gift_qty, gift_items, customer_phone, phone_status FROM quotes WHERE id = $1',
       [req.params.id]
     );
 
     if (currentRes.rowCount === 0) {
       return res.status(404).json({ error: 'Cotización no encontrada' });
+    }
+    // Un pedido marcado como número equivocado devolvió el turno a su
+    // vendedor: no puede avanzar a venta sin que Admin quite la marca.
+    if (currentRes.rows[0].phone_status === 'equivocado' && status !== 'Cotizado') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Este pedido está marcado como número equivocado. Pide a Admin que quite la marca para avanzarlo.' });
     }
 
     const isPedidosIndividualScoped = access.pedidos_individual && !canManageAnyQuote && !pedidosScope.isGlobal;

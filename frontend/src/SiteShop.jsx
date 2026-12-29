@@ -3,6 +3,7 @@
 // ficha de cada producto y una cotización que se revisa y se manda por
 // WhatsApp. La factura se elige al final, con los dos totales a la vista.
 // La promo de la semana acompaña todo el camino como cartelera.
+import { phoneCheck } from './sitePhone';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE, apiRequest } from './apiClient';
 import { imageSrc } from './siteMedia';
@@ -540,6 +541,7 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
         <legend>¿A nombre de quién?</legend>
         <label><span>Nombre</span><input type="text" autoComplete="name" maxLength={120} value={cart.name || ''} onChange={(e) => setDelivery(() => ({ name: e.target.value }))} /></label>
         <label><span>Celular</span><input type="tel" inputMode="tel" autoComplete="tel" maxLength={30} placeholder="Ej.: 70000000" value={cart.phone || ''} onChange={(e) => setDelivery(() => ({ phone: e.target.value }))} /></label>
+        {phoneCheck(cart.phone) && <p className={`shop-phone-check ${phoneCheck(cart.phone).ok ? '' : 'is-warn'}`} role="status">{phoneCheck(cart.phone).text}</p>}
         <p>Sirven para que ventas encuentre tu cotización cuando les escribas.</p>
       </fieldset>
 
