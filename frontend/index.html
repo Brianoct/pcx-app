@@ -6,9 +6,21 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#161412" />
-    <!-- Permite agregar la aplicación a la pantalla de inicio (necesario en
-         iPhone para recibir avisos de mensajes nuevos). -->
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- El manifiesto permite instalar la app del equipo en el celular
+         (necesario en iPhone para recibir avisos). Solo se declara para el
+         equipo: en la tienda, el navegador se la ofrecía a los clientes. -->
+    <script>
+      (function () {
+        if (/^\/equipo\/?$/.test(location.pathname)) { location.replace('/#/login'); return; }
+        var team = !/^(#\/?((contacto|carreras|catalogos|catalogo|menu)([/?].*)?|\?.*)?)?$/.test(location.hash);
+        try { team = team || Boolean(localStorage.getItem('token') || localStorage.getItem('pcx_accounts')); } catch (e) { /* modo privado */ }
+        if (!team) return;
+        var link = document.createElement('link');
+        link.rel = 'manifest';
+        link.href = '/manifest.webmanifest';
+        document.head.appendChild(link);
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>PCX — Tableros metálicos hechos en Bolivia</title>
     <link rel="canonical" href="https://www.pcxind.com/" />

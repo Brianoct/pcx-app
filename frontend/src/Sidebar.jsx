@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import logo from './assets/PCX.png';
+import { askInstall, setInstallLater, useInstall } from './installApp';
 import NavIcon from './NavIcon';
 import { NAV_ICON_BY_PATH } from './navConfig';
 import { badgeText, badgeTitle, isShortMenu, navBadge } from './navSearch';
@@ -10,6 +11,7 @@ import { canUseSandbox, isSandboxActive, setSandboxActive } from './sandbox';
 function UserMenu({ displayName, roleName, commission, onLogout, onNavigate }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const { kind: installable } = useInstall();
   const root = useRef(null);
   const button = useRef(null);
   const initial = String(displayName || '?').trim().charAt(0).toUpperCase();
@@ -30,6 +32,15 @@ function UserMenu({ displayName, roleName, commission, onLogout, onNavigate }) {
     };
   }, [open]);
 
+  // Sin la ventana del navegador, los pasos se explican en Inicio.
+  const install = async () => {
+    setOpen(false);
+    if (await askInstall()) return;
+    setInstallLater(false);
+    onNavigate?.();
+    navigate('/');
+  };
+
   return (
     <div className="sidebar-footer" ref={root}>
       {commission && <div className="sidebar-commission"><span>Mi comisión</span><strong>{commission}</strong></div>}
@@ -43,6 +54,7 @@ function UserMenu({ displayName, roleName, commission, onLogout, onNavigate }) {
               <NavIcon name="flask" /> Entrar a sandbox
             </button>
           )}
+          {installable && <button type="button" onClick={install}><NavIcon name="plus" /> Instalar la app</button>}
           <button type="button" onClick={onLogout}><NavIcon name="logout" /> Cerrar sesión</button>
         </div>
       )}

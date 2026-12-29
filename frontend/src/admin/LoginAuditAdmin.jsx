@@ -73,7 +73,8 @@ export default function LoginAuditAdmin({ token }) {
               <span>{login.device_label || 'Dispositivo sin nombre'}<small title="Dispositivo e IP">{[shortId(login.device_id), login.ip].filter(Boolean).join(' · ')}</small></span>
               <span className="ad-soft">{when(login.created_at)}</span>
               <span className="ad-tags">
-                {!login.success && <em className="is-bad">Fallido</em>}
+                {!login.success && !login.user_id && <em>No es del equipo</em>}
+                {!login.success && login.user_id && <em className="is-bad">Fallido</em>}
                 {login.is_shared_device && <em className="is-bad">Compartido</em>}
                 {login.is_new_device && <em className="is-warn">Nuevo</em>}
               </span>

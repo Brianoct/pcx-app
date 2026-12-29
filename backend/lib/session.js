@@ -24,9 +24,15 @@ const passwordChangeMark = (now = Date.now()) => new Date(Math.floor(now / 1000)
 const isSessionCurrent = (decoded, changedAt) => !changedAt || Number(decoded?.iat || 0) * 1000 >= new Date(changedAt).getTime();
 
 const cleanEmail = (value) => (typeof value === 'string' ? value.trim().toLowerCase().slice(0, 255) : '');
+// ju•••@gmail.com: se ve que alguien probó, no quién.
+const maskEmail = (value) => {
+  const email = cleanEmail(value);
+  const at = email.indexOf('@');
+  return `${email.slice(0, at > 3 ? 2 : 1)}•••${at >= 0 ? email.slice(at) : ''}`;
+};
 // Los intentos se cuentan por persona, no por oficina: todos salen a internet
 // con la misma dirección y uno que olvidó su clave dejaba a todos afuera.
 const loginAttemptKey = (req) => `${ipKeyGenerator(req.ip || '')}|${cleanEmail(req.body?.email)}`;
 const waitMinutes = (resetTime, now = Date.now()) => Math.max(1, Math.ceil((new Date(resetTime).getTime() - now) / 60000) || 1);
 
-module.exports = { SESSION_ENDED, cleanEmail, isSessionCurrent, loginAttemptKey, passwordChangeMark, signSession, waitMinutes };
+module.exports = { SESSION_ENDED, cleanEmail, isSessionCurrent, loginAttemptKey, maskEmail, passwordChangeMark, signSession, waitMinutes };

@@ -2,6 +2,7 @@
 // página de convocatorias ("Trabaja con nosotros").
 import { Link } from 'react-router-dom';
 import PublicNav from './PublicNav';
+import TeamLink from './TeamLink';
 
 const WHATSAPP_NUMBER = '59169618264';
 const WHATSAPP_MESSAGE = 'Hola PCX, quiero conocer sus productos de organización.';
@@ -38,7 +39,7 @@ const HORARIO = [
 export default function ContactPage() {
   return (
     <div className="public-page">
-      <PublicNav showLogin={false} />
+      <PublicNav />
 
       <main className="public-main">
         <p className="landing-eyebrow">Contacto</p>
@@ -105,8 +106,7 @@ export default function ContactPage() {
         <span>PCX · Hecho en Bolivia</span>
         <span className="landing-footer-dot">·</span>
         <span>Cochabamba · Santa Cruz</span>
-        <span className="landing-footer-dot">·</span>
-        <Link to="/login" className="landing-footer-login">Ingresar</Link>
+        <TeamLink className="landing-footer-login" before={<span className="landing-footer-dot">·</span>} />
       </footer>
     </div>
   );

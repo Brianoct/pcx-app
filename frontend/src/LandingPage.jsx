@@ -15,6 +15,7 @@ import { getCampaign, getEndedOffer, getEndedOffers } from './cyberMonday';
 import { getHolidays, giftPromoTitle, holidayPromo } from './holidays';
 import { GiftPromo, HolidayGreeting, HolidayTop } from './HolidayHome';
 import { track } from './siteTrack';
+import TeamLink from './TeamLink';
 import SiteShop from './SiteShop';
 import { boardCalendar, guideRowFits, lineDef, lineLabel, newShopEnabled, promoBoard } from './siteShop';
 
@@ -489,7 +490,7 @@ export function LandingContent({ content, preview = false }) {
     <div className={`lp ${holiday ? 'is-fiestas' : ''} ${campaign.live && campaign.key === 'nav' ? 'is-navidad' : ''} ${campaign.live && campaign.key === 'anio' ? 'is-navidad is-anio' : ''} ${newShop ? 'is-shop' : ''}`}>
       {/* La oferta con título propio ya va en la cartelera: sin franja repetida. */}
       {!board?.offer && <CampaignStrip campaign={campaign} />}
-      <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel={newShop && cartUnits > 0 ? `Ver mi cotización (${cartUnits})` : 'Cotizar por WhatsApp'} showLogin={false} onCtaClick={onNavCta} />
+      <PublicNav dark links={navLinks} whatsappUrl={whatsappUrl} ctaLabel={newShop && cartUnits > 0 ? `Ver mi cotización (${cartUnits})` : 'Cotizar por WhatsApp'} onCtaClick={onNavCta} />
       <main>
         {newShop ? (
           <SiteShop content={content} section={quote} preview={preview} campaign={campaign} board={board} gift={gift} openQuoteTick={openQuoteTick} onCartChange={setCartUnits} onLineChange={onLineChange} />
@@ -525,7 +526,7 @@ export function LandingContent({ content, preview = false }) {
           <Link to="/contacto">Contacto</Link>
           <Link to="/carreras">Trabaja con nosotros</Link>
           <a href="/privacidad/">Privacidad</a>
-          <Link to="/login" className="lp-footer-login">Ingresar</Link>
+          <TeamLink className="lp-footer-login" />
         </nav>
       </footer>
     </div>

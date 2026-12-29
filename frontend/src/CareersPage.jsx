@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiRequest } from './apiClient';
 import PublicNav from './PublicNav';
+import TeamLink from './TeamLink';
 
 // Las postulaciones van directo al WhatsApp de Brian (no al de ventas).
 const WHATSAPP_NUMBER = '59167405778';
@@ -27,7 +28,7 @@ export default function CareersPage() {
 
   return (
     <div className="public-page">
-      <PublicNav showLogin={false} />
+      <PublicNav />
 
       <main className="public-main">
         <p className="landing-eyebrow">Trabaja con nosotros</p>
@@ -88,8 +89,7 @@ export default function CareersPage() {
         <span>PCX · Hecho en Bolivia</span>
         <span className="landing-footer-dot">·</span>
         <span>Cochabamba · Santa Cruz</span>
-        <span className="landing-footer-dot">·</span>
-        <Link to="/login" className="landing-footer-login">Ingresar</Link>
+        <TeamLink className="landing-footer-login" before={<span className="landing-footer-dot">·</span>} />
       </footer>
     </div>
   );

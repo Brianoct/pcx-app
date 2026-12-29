@@ -5,6 +5,7 @@ import { areaForRole, formatCampaignDate } from './campaignShared';
 import { waLink } from './crmRules';
 import { boliviaNow, longDate } from './dayPlanRules';
 import { ageText } from './historyRow';
+import InstallCard from './home/InstallCard';
 import MarketingMonth from './home/MarketingMonth';
 import MyDay from './home/MyDay';
 import SalesMonth from './home/SalesMonth';
@@ -102,6 +103,7 @@ export default function Home({ token, user, role, access, features }) {
         <h1>Hola, {firstName(user)}</h1>
         <p>{longDate(today)}</p>
       </header>
+      <InstallCard />
       {allowsAny(access, ['campanas_live', 'admin']) && <CampaignLine token={token} />}
 
       {!summary && (failed ? (
