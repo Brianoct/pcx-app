@@ -2,8 +2,15 @@ const { normalizeText } = require('./rbac');
 const { applyComboColorChoices } = require('./productVariants');
 const { createHttpError } = require('./util');
 
-const QUOTE_STATUSES = ['Cotizado', 'Confirmado', 'Pagado', 'Embalado', 'Enviado'];
+// «Confirmado» ya no se usa: no se puede elegir. Una cotización antigua que
+// siga en ese estado se puede editar y avanzar (ver isAllowedStatus).
+const QUOTE_STATUSES = ['Cotizado', 'Pagado', 'Embalado', 'Enviado'];
+const RETIRED_QUOTE_STATUSES = ['Confirmado'];
+const isAllowedStatus = (next, current = null) => QUOTE_STATUSES.includes(next)
+  || (RETIRED_QUOTE_STATUSES.includes(next) && next === current);
 
+// Estados con el inventario ya descontado. «Confirmado» sigue aquí para que
+// borrar o devolver una cotización antigua reponga su inventario.
 const FINALIZED_QUOTE_STATUSES = ['Confirmado', 'Pagado', 'Embalado', 'Enviado'];
 
 const QUOTE_PAYMENT_METHODS = ['QR', 'Efectivo', 'Mixto'];
@@ -453,6 +460,7 @@ module.exports = {
   QUOTE_PAYMENT_METHODS,
   QUOTE_SAVE_IDEMPOTENCY_TTL_MS,
   QUOTE_STATUSES,
+  isAllowedStatus,
   beginQuoteSave,
   deductStockForQuote,
   effectiveGiftItems,

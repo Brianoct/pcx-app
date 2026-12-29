@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { activeFilterChips, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
-import { FilterChips, ScopedSearch } from './QuoteFilters';
+import { FilterChips, FilterMenu, FilterSelect, ScopedSearch } from './QuoteFilters';
+import { statusFilterOptions, statusOptionsFor } from './quoteStatus';
 import jsPDF from 'jspdf';
 import logo from './assets/logo.png';
 import { buildAccessForUser, canAccessPanel, normalizeRole } from './roleAccess';
@@ -34,6 +35,9 @@ if (typeof window !== 'undefined') {
 
 const ALERT_SOUND_PREF_KEY = 'pcx.pedidosAlertSound';
 const PEDIDOS_POLL_MS = 30000;
+
+// Pedidos empieza donde termina la cotización: no ofrece volver a «Cotizado».
+const PEDIDO_STATUS_OPTIONS = ['Pagado', 'Embalado', 'Enviado'];
 
 function PedidosPanel({ token, role, access, onStatusUpdated }) {
   const toast = useToast();
@@ -279,15 +283,17 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
     setCurrentPage(1);
   }, [searchTerm, searchScope, statusFilter, vendorFilter, warehouseFilter, showSent, pedidos]);
 
-  const clearFilters = () => {
-    setSearchTerm('');
+  const clearMenuFilters = () => {
+    setShowSent(false);
     setStatusFilter('');
     setVendorFilter('');
     setWarehouseFilter('');
   };
   const filterChips = activeFilterChips({ search: searchTerm, scope: searchScope, vendor: vendorFilter, status: statusFilter, warehouse: warehouseFilter });
+  // La búsqueda ya se ve en su caja: no se repite como etiqueta.
+  const menuChips = [...filterChips.filter((chip) => chip.key !== 'search'), ...(showSent ? [{ key: 'sent', label: 'Con enviados' }] : [])];
   const removeFilter = (key) => {
-    if (key === 'search') setSearchTerm('');
+    if (key === 'sent') setShowSent(false);
     if (key === 'vendor') setVendorFilter('');
     if (key === 'status') setStatusFilter('');
     if (key === 'warehouse') setWarehouseFilter('');
@@ -611,57 +617,23 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
 
       {/* Filter Bar - exact same style as QuoteHistory */}
       <div className="filter-bar">
-        <ScopedSearch term={searchTerm} scope={searchScope} onTerm={setSearchTerm} onScope={setSearchScope} />
-
-        <select
-          className="filter-select"
-          value={vendorFilter}
-          onChange={(e) => setVendorFilter(e.target.value)}
-        >
-          <option value="">Todos los vendedores</option>
-          {vendorOptions.map((vendorName) => (
-            <option key={vendorName} value={vendorName}>
-              {vendorName}
-            </option>
-          ))}
-        </select>
-
-        <select
-          className="filter-select"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="">Todos los estados</option>
-          <option value="Confirmado">Confirmado</option>
-          <option value="Pagado">Pagado</option>
-          <option value="Embalado">Embalado</option>
-          <option value="Enviado">Enviado</option>
-        </select>
-
-        {canFilterByWarehouse && (
-          <select
-            className="filter-select"
-            value={warehouseFilter}
-            onChange={(e) => setWarehouseFilter(e.target.value)}
-          >
-            <option value="">Todos los almacenes</option>
-            <option value="Santa Cruz">Santa Cruz</option>
-            <option value="Cochabamba">Cochabamba</option>
-          </select>
-        )}
-
-        <button
-          className="btn btn-danger"
-          onClick={clearFilters}
-        >
-          Limpiar filtros
-        </button>
-        <label className="pedidos-show-sent" title="Los pedidos enviados ya no son trabajo pendiente; márcalo para verlos">
-          <input type="checkbox" checked={showSent} onChange={(e) => setShowSent(e.target.checked)} />
-          Mostrar enviados
-        </label>
+        <ScopedSearch
+          term={searchTerm} scope={searchScope} onTerm={setSearchTerm} onScope={setSearchScope}
+          count={filterChips.length > 0 ? `${filteredPedidos.length} de ${pedidos.length}` : ''}
+        />
+        <FilterMenu active={menuChips.length} onClear={clearMenuFilters}>
+          <FilterSelect label="Vendedor" value={vendorFilter} onChange={setVendorFilter} options={[{ key: '', label: 'Todos' }, ...vendorOptions.map((v) => ({ key: v, label: v }))]} />
+          <FilterSelect label="Estado" value={statusFilter} onChange={setStatusFilter} options={[{ key: '', label: 'Todos' }, ...statusFilterOptions(pedidos, PEDIDO_STATUS_OPTIONS).map((v) => ({ key: v, label: v }))]} />
+          {canFilterByWarehouse && (
+            <FilterSelect label="Almacén" value={warehouseFilter} onChange={setWarehouseFilter} options={[{ key: '', label: 'Todos' }, { key: 'Santa Cruz', label: 'Santa Cruz' }, { key: 'Cochabamba', label: 'Cochabamba' }]} />
+          )}
+          <label className="pedidos-show-sent" title="Los pedidos enviados ya no son trabajo pendiente; márcalo para verlos">
+            <input type="checkbox" checked={showSent} onChange={(e) => setShowSent(e.target.checked)} />
+            Mostrar enviados
+          </label>
+        </FilterMenu>
       </div>
-      <FilterChips chips={filterChips} shown={filteredPedidos.length} total={pedidos.length} onRemove={removeFilter} onClear={clearFilters} />
+      <FilterChips chips={menuChips} onRemove={removeFilter} />
 
       {totalPedidos === 0 ? (
         <p style={{ textAlign: 'center', color: '#78716c' }}>No hay pedidos pendientes que coincidan con la búsqueda.</p>
@@ -721,22 +693,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
                       onChange={(e) => handleStatusChange(quote.id, e.target.value)}
                       disabled={updatingId === quote.id}
                     >
-                      {canManageStatus ? (
-                        <>
-                          <option value="Confirmado">Confirmado</option>
-                          <option value="Pagado">Pagado</option>
-                          <option value="Embalado">Embalado</option>
-                          <option value="Enviado">Enviado</option>
-                        </>
-                      ) : (
-                        <>
-                          <option value="Cotizado">Cotizado</option>
-                          <option value="Confirmado">Confirmado</option>
-                          <option value="Pagado">Pagado</option>
-                          <option value="Embalado">Embalado</option>
-                          <option value="Enviado">Enviado</option>
-                        </>
-                      )}
+                      {statusOptionsFor(quote.status, canManageStatus ? PEDIDO_STATUS_OPTIONS : undefined).map((item) => <option key={item} value={item}>{item}</option>)}
                     </select>
                     {actionButtons(quote, true)}
                   </div>
@@ -820,22 +777,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
                             cursor: updatingId === quote.id ? 'not-allowed' : 'pointer'
                           }}
                         >
-                          {canManageStatus ? (
-                            <>
-                              <option value="Confirmado">Confirmado</option>
-                              <option value="Pagado">Pagado</option>
-                              <option value="Embalado">Embalado</option>
-                              <option value="Enviado">Enviado</option>
-                            </>
-                          ) : (
-                            <>
-                              <option value="Cotizado">Cotizado</option>
-                              <option value="Confirmado">Confirmado</option>
-                              <option value="Pagado">Pagado</option>
-                              <option value="Embalado">Embalado</option>
-                              <option value="Enviado">Enviado</option>
-                            </>
-                          )}
+                          {statusOptionsFor(quote.status, canManageStatus ? PEDIDO_STATUS_OPTIONS : undefined).map((item) => <option key={item} value={item}>{item}</option>)}
                         </select>
                       </td>
                       <td className="pedidos-td center pedidos-td-date">

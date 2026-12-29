@@ -92,7 +92,7 @@ export default function CampaignStatsCard({ token }) {
             ))}
           </div>
           <p className="dashboard-muted cs-note">
-            Cuenta las cotizaciones creadas en esas fechas que quedaron confirmadas, pagadas, embaladas o enviadas. Arriba por día, abajo por vendedor.
+            Cuenta las cotizaciones creadas en esas fechas que quedaron pagadas, embaladas o enviadas. Arriba por día, abajo por vendedor.
           </p>
         </>
       )}

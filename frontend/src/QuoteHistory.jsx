@@ -9,8 +9,8 @@ import { useOutbox } from './OutboxProvider';
 import { useToast } from './ui/toastContext';
 import { useNavigate } from 'react-router-dom';
 import { ORIGIN_OPTIONS, activeFilterChips, inDateRange, matchesOrigin, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
-import { DateRange, FilterChips, ScopedSearch } from './QuoteFilters';
-const QUOTE_STATUS_OPTIONS = ['Cotizado', 'Confirmado', 'Pagado', 'Embalado', 'Enviado'];
+import { DateRange, FilterChips, FilterMenu, FilterSelect, ScopedSearch } from './QuoteFilters';
+import { statusFilterOptions, statusOptionsFor } from './quoteStatus';
 const STORE_OPTIONS = ['Cochabamba', 'Santa Cruz'];
 const DEPARTMENT_OPTIONS = ['Beni', 'Chuquisaca', 'Cochabamba', 'La Paz', 'Oruro', 'Pando', 'Potosí', 'Santa Cruz', 'Tarija'];
 const PAYMENT_METHOD_OPTIONS = [
@@ -244,18 +244,17 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     return unique;
   }, [quotes]);
 
-  const clearFilters = () => {
-    setSearchTerm('');
+  const clearMenuFilters = () => {
     setStatusFilter('');
     setVendorFilter('');
-    setReviewOnly(false);
     setOriginFilter('');
     setDateFrom('');
     setDateTo('');
   };
   const filterChips = activeFilterChips({ search: searchTerm, scope: searchScope, vendor: vendorFilter, status: statusFilter, origin: originFilter, from: dateFrom, to: dateTo, review: reviewOnly });
+  // La búsqueda ya se ve en su caja: no se repite como etiqueta.
+  const menuChips = filterChips.filter((chip) => chip.key !== 'search');
   const removeFilter = (key) => {
-    if (key === 'search') setSearchTerm('');
     if (key === 'vendor') setVendorFilter('');
     if (key === 'status') setStatusFilter('');
     if (key === 'origin') setOriginFilter('');
@@ -1406,56 +1405,30 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     <div className="container">
       {/* Filter Bar */}
       <div className="filter-bar">
-        <ScopedSearch term={searchTerm} scope={searchScope} onTerm={setSearchTerm} onScope={setSearchScope} />
-
-        <select
-          className="filter-select"
-          value={vendorFilter}
-          onChange={(e) => setVendorFilter(e.target.value)}
-        >
-          <option value="">Todos los vendedores</option>
-          {vendorOptions.map((vendorName) => (
-            <option key={vendorName} value={vendorName}>
-              {vendorName}
-            </option>
-          ))}
-        </select>
-
-        <select
-          className="filter-select"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="">Todos los estados</option>
-          <option value="Cotizado">Cotizado</option>
-          <option value="Confirmado">Confirmado</option>
-          <option value="Pagado">Pagado</option>
-          <option value="Embalado">Embalado</option>
-          <option value="Enviado">Enviado</option>
-        </select>
-
-        <select className="filter-select" value={originFilter} onChange={(e) => setOriginFilter(e.target.value)} aria-label="Origen">
-          {ORIGIN_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-        </select>
-        <DateRange from={dateFrom} to={dateTo} onFrom={setDateFrom} onTo={setDateTo} />
-
-        <button
-          className="btn btn-danger"
-          onClick={clearFilters}
-        >
-          Limpiar filtros
-        </button>
-        <button
-          type="button"
-          className={`btn history-review-filter ${reviewOnly ? 'is-on' : ''}`}
-          aria-pressed={reviewOnly}
-          onClick={() => setReviewOnly((v) => !v)}
-          title="Ver solo las cotizaciones marcadas para revisar"
-        >
-          🚩 Para revisar{reviewCount > 0 ? ` (${reviewCount})` : ''}
-        </button>
+        <ScopedSearch
+          term={searchTerm} scope={searchScope} onTerm={setSearchTerm} onScope={setSearchScope}
+          count={filterChips.length > 0 ? `${filteredQuotes.length} de ${quotes.length}` : ''}
+        />
+        <FilterMenu active={menuChips.filter((c) => c.key !== 'review').length} onClear={clearMenuFilters}>
+          <FilterSelect label="Vendedor" value={vendorFilter} onChange={setVendorFilter} options={[{ key: '', label: 'Todos' }, ...vendorOptions.map((v) => ({ key: v, label: v }))]} />
+          <FilterSelect label="Estado" value={statusFilter} onChange={setStatusFilter} options={[{ key: '', label: 'Todos' }, ...statusFilterOptions(quotes).map((v) => ({ key: v, label: v }))]} />
+          <FilterSelect label="Origen" value={originFilter} onChange={setOriginFilter} options={ORIGIN_OPTIONS} />
+          <DateRange from={dateFrom} to={dateTo} onFrom={setDateFrom} onTo={setDateTo} />
+        </FilterMenu>
+        {(reviewCount > 0 || reviewOnly) && (
+          <button
+            type="button"
+            className={`history-review-filter ${reviewOnly ? 'is-on' : ''}`}
+            aria-pressed={reviewOnly}
+            onClick={() => setReviewOnly((v) => !v)}
+            title="Ver solo las cotizaciones marcadas para revisar"
+            aria-label={`Para revisar: ${reviewCount}`}
+          >
+            🚩 {reviewCount}
+          </button>
+        )}
       </div>
-      <FilterChips chips={filterChips} shown={filteredQuotes.length} total={quotes.length} onRemove={removeFilter} onClear={clearFilters} />
+      <FilterChips chips={menuChips} onRemove={removeFilter} />
 
       {totalQuotes === 0 ? (
         <p style={{ textAlign: 'center', color: '#78716c' }}>
@@ -1543,11 +1516,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
                       value={quote.status}
                       onChange={(e) => updateStatus(quote.id, e.target.value)}
                     >
-                      <option value="Cotizado">Cotizado</option>
-                      <option value="Confirmado">Confirmado</option>
-                      <option value="Pagado">Pagado</option>
-                      <option value="Embalado">Embalado</option>
-                      <option value="Enviado">Enviado</option>
+                      {statusOptionsFor(quote.status).map((item) => <option key={item} value={item}>{item}</option>)}
                     </select>
                     <select
                       className="mobile-select"
@@ -1780,11 +1749,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
                             cursor: 'pointer'
                           }}
                         >
-                          <option value="Cotizado">Cotizado</option>
-                          <option value="Confirmado">Confirmado</option>
-                          <option value="Pagado">Pagado</option>
-                          <option value="Embalado">Embalado</option>
-                          <option value="Enviado">Enviado</option>
+                          {statusOptionsFor(quote.status).map((item) => <option key={item} value={item}>{item}</option>)}
                         </select>
                       </td>
                       <td className="history-td center history-td-date">
@@ -1999,7 +1964,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
                   value={editingQuote.status}
                   onChange={(e) => onEditField('status', e.target.value)}
                 >
-                  {QUOTE_STATUS_OPTIONS.map((item) => (
+                  {statusOptionsFor(editingQuote.status).map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}
                 </select>

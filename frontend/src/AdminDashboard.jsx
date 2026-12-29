@@ -226,10 +226,9 @@ function AdminDashboard({ token }) {
   const mixTotal = customerMix ? Number(customerMix.new_total) + Number(customerMix.repeat_total) : 0;
   const repeatPct = mixTotal > 0 ? (Number(customerMix.repeat_total) / mixTotal) * 100 : 0;
 
-  // Backend counts are already cumulative (Pagado implies Confirmado, etc.).
+  // Backend counts are already cumulative (Enviado implies Pagado, etc.).
   const funnelSteps = funnel ? [
     { label: 'Cotizaciones', value: Number(funnel.total || 0) },
-    { label: 'Confirmadas o más', value: Number(funnel.confirmado || 0) },
     { label: 'Pagadas o más', value: Number(funnel.pagado || 0) },
     { label: 'Enviadas', value: Number(funnel.enviado || 0) }
   ] : [];

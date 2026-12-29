@@ -2,7 +2,7 @@ const express = require('express');
 const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
 const { getPedidosAccessScope } = require('../lib/inventory');
-const { FINALIZED_QUOTE_STATUSES, QUOTE_PAYMENT_ALLOWED_STATUSES, QUOTE_PAYMENT_METHODS, QUOTE_SAVE_IDEMPOTENCY_TTL_MS, QUOTE_STATUSES, beginQuoteSave, deductStockForQuote, effectiveGiftItems, getQuoteSaveIdempotencyCacheKey, giftItemsFingerprint, lineItemsFingerprint, normalizeDeliveryFields, normalizeGiftItems, normalizeQuotePaymentMethod, parseAndNormalizeQuoteRows, quoteSaveIdempotencyCache, resolveComboComponents, resolveGiftItemsForQuote, resolveGiftSelectionForQuote } = require('../lib/quotes');
+const { FINALIZED_QUOTE_STATUSES, QUOTE_PAYMENT_ALLOWED_STATUSES, QUOTE_PAYMENT_METHODS, QUOTE_SAVE_IDEMPOTENCY_TTL_MS, QUOTE_STATUSES, isAllowedStatus, beginQuoteSave, deductStockForQuote, effectiveGiftItems, getQuoteSaveIdempotencyCacheKey, giftItemsFingerprint, lineItemsFingerprint, normalizeDeliveryFields, normalizeGiftItems, normalizeQuotePaymentMethod, parseAndNormalizeQuoteRows, quoteSaveIdempotencyCache, resolveComboComponents, resolveGiftItemsForQuote, resolveGiftSelectionForQuote } = require('../lib/quotes');
 const { ROLE_KEYS, canAccessPanel, normalizeRole, normalizeText, sanitizePanelAccess } = require('../lib/rbac');
 const { findCustomerOwnerByPhone, markCustomerWonByPhone, upsertCustomerFromQuote } = require('../lib/customers');
 const { applySegmentationFromQuote, parseQuoteSegmentation } = require('../lib/segmentacion');
@@ -901,7 +901,7 @@ router.get('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
 // ─── UPDATE quote status (deduct stock only from Cotizado → other) ──────────
 router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
   const { status } = req.body;
-  const validStatuses = ['Cotizado', 'Confirmado', 'Pagado', 'Embalado', 'Enviado'];
+  const validStatuses = QUOTE_STATUSES;
   const userContext = await loadUserContext(req.user.id);
   if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
   const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
@@ -1132,9 +1132,6 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
   }
 
   const normalizedStatus = String(status || 'Cotizado').trim();
-  if (!QUOTE_STATUSES.includes(normalizedStatus)) {
-    return res.status(400).json({ error: `Estado inválido. Usa: ${QUOTE_STATUSES.join(', ')}` });
-  }
 
   let lineItemsWithDisplay;
   let subtotalValue;
@@ -1183,6 +1180,9 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
     );
 
     const oldStatus = String(currentQuote.status || 'Cotizado');
+    if (!isAllowedStatus(normalizedStatus, oldStatus)) {
+      throw createHttpError(400, `Estado inválido. Usa: ${QUOTE_STATUSES.join(', ')}`);
+    }
     const oldStore = currentQuote.store_location;
     const oldLineItems = Array.isArray(currentQuote.line_items) ? currentQuote.line_items : [];
     // Un combo editado sin componentes (p. ej. desde una pantalla antigua)
