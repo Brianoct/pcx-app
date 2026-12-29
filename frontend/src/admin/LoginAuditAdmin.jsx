@@ -1,185 +1,88 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../apiClient';
+import { LOGIN_VIEWS, loginView } from './adminRules';
 
-// Auditoría de accesos: quién entró, cuándo, desde qué dispositivo y desde qué
-// IP. La alerta principal es "dispositivo compartido": un mismo teléfono que
-// inicia sesión en 2+ cuentas — la señal típica de que alguien vende con la
-// cuenta de un compañero.
-const shortDeviceId = (deviceId) => (deviceId ? deviceId.slice(0, 8) : '—');
-
-const formatDateTime = (value) => {
+const PAGE = 30;
+const shortId = (id) => (id ? id.slice(0, 8) : '');
+const when = (value) => {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleString('es-BO', {
-    day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
-  });
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('es-BO', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 };
 
-const flagChipStyle = (background, color) => ({
-  display: 'inline-block',
-  padding: '2px 8px',
-  borderRadius: '999px',
-  fontSize: '11px',
-  fontWeight: 700,
-  background,
-  color,
-  whiteSpace: 'nowrap'
-});
-
-function LoginAuditAdmin({ token }) {
+// La señal que importa: un mismo teléfono entrando a varias cuentas suele ser
+// alguien vendiendo con la cuenta de un compañero.
+export default function LoginAuditAdmin({ token }) {
   const [days, setDays] = useState(30);
-  const [userFilter, setUserFilter] = useState('');
+  const [userId, setUserId] = useState('');
+  const [view, setView] = useState('todos');
+  const [limit, setLimit] = useState(PAGE);
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
-    const loadHistory = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const params = new URLSearchParams({ days: String(days) });
-        if (userFilter) params.set('user_id', userFilter);
-        const res = await apiRequest(`/api/admin/login-history?${params.toString()}`, { token });
-        if (active) setData(res);
-      } catch (err) {
-        if (active) setError(err.message);
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    loadHistory();
+    const params = new URLSearchParams({ days: String(days) });
+    if (userId) params.set('user_id', userId);
+    apiRequest(`/api/admin/login-history?${params}`, { token })
+      .then((res) => { if (active) { setData(res); setError(''); } })
+      .catch((err) => { if (active) setError(err.message || 'No se pudo cargar'); });
     return () => { active = false; };
-  }, [token, days, userFilter]);
+  }, [token, days, userId]);
 
-  const sharedDevices = data?.shared_devices || [];
-  const logins = data?.logins || [];
+  if (error) return <p className="stk-empty">{error}</p>;
+  if (!data) return <p className="ad-loading">Cargando accesos…</p>;
+  const shared = data.shared_devices || [];
+  const rows = loginView(data.logins, view);
 
   return (
-    <div className="card">
-      <h3 style={{ marginBottom: '6px' }}>Accesos — historial de inicios de sesión</h3>
-      <p style={{ color: '#78716c', fontSize: '13px', marginBottom: '14px' }}>
-        Cada inicio de sesión registra el dispositivo, la IP y un identificador único por
-        teléfono/navegador. Si un mismo dispositivo entra a varias cuentas, aparece la alerta
-        «Compartido».
-      </p>
-
-      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} className="filter-select">
-          <option value={7}>Últimos 7 días</option>
-          <option value={30}>Últimos 30 días</option>
-          <option value={90}>Últimos 90 días</option>
+    <>
+      <div className="ad-toolbar">
+        <select value={userId} onChange={(event) => { setUserId(event.target.value); setLimit(PAGE); }} aria-label="Persona">
+          <option value="">Todo el equipo</option>
+          {(data.users || []).map((user) => <option key={user.id} value={user.id}>{user.display_name}</option>)}
         </select>
-        <select value={userFilter} onChange={(e) => setUserFilter(e.target.value)} className="filter-select">
-          <option value="">Todos los usuarios</option>
-          {(data?.users || []).map((u) => (
-            <option key={u.id} value={u.id}>{u.display_name}</option>
+        <select value={days} onChange={(event) => { setDays(Number(event.target.value)); setLimit(PAGE); }} aria-label="Período">
+          <option value={7}>7 días</option>
+          <option value={30}>30 días</option>
+          <option value={90}>90 días</option>
+        </select>
+        <div className="seg" role="group" aria-label="Mostrar">
+          {LOGIN_VIEWS.map((option) => (
+            <button key={option.key} type="button" aria-pressed={view === option.key} onClick={() => { setView(option.key); setLimit(PAGE); }}>
+              {option.label}{option.key === 'fallidos' && data.failed_attempts > 0 ? ` ${data.failed_attempts}` : ''}
+            </button>
           ))}
-        </select>
-        {data && (
-          <span style={{ alignSelf: 'center', color: '#78716c', fontSize: '13px' }}>
-            {logins.length} accesos · {data.failed_attempts} intentos fallidos
-          </span>
-        )}
+        </div>
       </div>
-
-      {error && (
-        <div style={{
-          marginBottom: '12px', padding: '10px 12px', borderRadius: '8px',
-          background: 'rgba(254,226,226,0.35)', border: '1px solid #ef4444', color: '#b91c1c'
-        }}>
-          Error: {error}
-        </div>
-      )}
-
-      {sharedDevices.length > 0 && (
-        <div style={{
-          marginBottom: '16px', padding: '12px 14px', borderRadius: '10px',
-          background: 'rgba(254,226,226,0.45)', border: '1px solid #ef4444'
-        }}>
-          <strong style={{ color: '#b91c1c', display: 'block', marginBottom: '6px' }}>
-            Dispositivos usados por más de una cuenta
-          </strong>
-          {sharedDevices.map((device) => (
-            <div key={device.device_id} style={{ fontSize: '13px', color: '#7f1d1d', marginBottom: '4px' }}>
-              <strong>{device.device_label || 'Dispositivo'}</strong>
-              {' '}(id {shortDeviceId(device.device_id)}) entró a:{' '}
-              <strong>{device.emails.join(', ')}</strong>
-              {' '}· {device.login_count} accesos · último {formatDateTime(device.last_seen)}
-            </div>
+      {shared.length > 0 ? (
+        <section className="ad-card is-alert">
+          <h3>{shared.length === 1 ? 'Un dispositivo entró' : `${shared.length} dispositivos entraron`} a más de una cuenta</h3>
+          {shared.map((device) => (
+            <p key={device.device_id}>
+              <strong>{device.device_label || 'Dispositivo'}</strong> entró a {device.emails.join(', ')}. <small>{device.login_count} accesos, el último {when(device.last_seen)}. Dispositivo {shortId(device.device_id)}.</small>
+            </p>
           ))}
-        </div>
-      )}
-      {!loading && sharedDevices.length === 0 && !error && (
-        <div style={{
-          marginBottom: '16px', padding: '10px 12px', borderRadius: '10px',
-          background: 'rgba(220,252,231,0.5)', border: '1px solid #16a34a',
-          color: '#166534', fontSize: '13px'
-        }}>
-          Sin alertas: ningún dispositivo entró a más de una cuenta en el período.
-        </div>
-      )}
-
-      {loading ? (
-        <p style={{ color: '#78716c' }}>Cargando accesos...</p>
-      ) : logins.length === 0 ? (
-        <p style={{ color: '#78716c' }}>
-          Sin accesos registrados en el período. El historial empieza a llenarse con los
-          próximos inicios de sesión.
-        </p>
-      ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table className="table" style={{ minWidth: '760px' }}>
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Usuario</th>
-                <th>Dispositivo</th>
-                <th>ID disp.</th>
-                <th>IP</th>
-                <th>Estado</th>
-                <th>Alertas</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logins.map((login) => (
-                <tr key={login.id}>
-                  <td style={{ whiteSpace: 'nowrap' }}>{formatDateTime(login.created_at)}</td>
-                  <td>
-                    <strong>{login.display_name}</strong>
-                    {login.role && (
-                      <span style={{ color: '#78716c', fontSize: '12px' }}> · {login.role}</span>
-                    )}
-                  </td>
-                  <td>{login.device_label || '—'}</td>
-                  <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{shortDeviceId(login.device_id)}</td>
-                  <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>{login.ip || '—'}</td>
-                  <td>
-                    {login.success ? (
-                      <span style={flagChipStyle('rgba(220,252,231,0.8)', '#166534')}>OK</span>
-                    ) : (
-                      <span style={flagChipStyle('rgba(254,226,226,0.8)', '#b91c1c')}>Fallido</span>
-                    )}
-                  </td>
-                  <td>
-                    <span style={{ display: 'inline-flex', gap: '4px', flexWrap: 'wrap' }}>
-                      {login.is_shared_device && (
-                        <span style={flagChipStyle('#fee2e2', '#b91c1c')}>Compartido</span>
-                      )}
-                      {login.is_new_device && (
-                        <span style={flagChipStyle('#fef3c7', '#92400e')}>Nuevo disp.</span>
-                      )}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+        </section>
+      ) : <p className="ad-note is-ok">Ningún dispositivo entró a más de una cuenta en estos días.</p>}
+      <ul className="ad-list">
+        {rows.slice(0, limit).map((login) => (
+          <li key={login.id}>
+            <div className="ad-row ad-row-login">
+              <span className="ad-name"><strong>{login.display_name}</strong><small>{login.role}</small></span>
+              <span>{login.device_label || 'Dispositivo sin nombre'}<small title="Dispositivo e IP">{[shortId(login.device_id), login.ip].filter(Boolean).join(' · ')}</small></span>
+              <span className="ad-soft">{when(login.created_at)}</span>
+              <span className="ad-tags">
+                {!login.success && <em className="is-bad">Fallido</em>}
+                {login.is_shared_device && <em className="is-bad">Compartido</em>}
+                {login.is_new_device && <em className="is-warn">Nuevo</em>}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {rows.length === 0 && <p className="stk-empty">Nada que mostrar con estos filtros.</p>}
+      {rows.length > limit && <button type="button" className="crm-second-btn ad-more" onClick={() => setLimit(limit + 100)}>Ver más ({rows.length - limit})</button>}
+    </>
   );
 }
-
-export default LoginAuditAdmin;

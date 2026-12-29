@@ -54,6 +54,13 @@ router.put('/api/role-access-defaults', authenticateToken, requireRole(['admin']
   }
 });
 
+// Lo que ve un puesto: la plantilla guardada en Permisos por rol; si no hay, la de fábrica.
+const loadRoleAccess = async (role) => {
+  const { rows } = await pool.query('SELECT role, panel_access FROM role_panel_defaults');
+  const saved = rows.find((row) => normalizeRole(row.role) === normalizeRole(role));
+  return sanitizePanelAccess(saved?.panel_access, role);
+};
+
 router.post('/api/users', authenticateToken, requireRole(['admin']), async (req, res) => {
   const { email, password, role, city, phone, panel_access, display_name } = req.body;
   if (!email || !password || !role) return res.status(400).json({ error: 'Faltan campos requeridos' });
@@ -63,10 +70,10 @@ router.post('/api/users', authenticateToken, requireRole(['admin']), async (req,
     return res.status(400).json({ error: 'Teléfono debe tener exactamente 8 dígitos numéricos' });
   }
 
-  const effectivePanelAccess = sanitizePanelAccess(panel_access, role);
   const safeDisplayName = normalizeDisplayName(display_name, { required: false });
 
   try {
+    const effectivePanelAccess = panel_access ? sanitizePanelAccess(panel_access, role) : await loadRoleAccess(role);
     const hashedPass = await bcrypt.hash(password, 10);
     await pool.query(
       'INSERT INTO users (email, password_hash, role, city, phone, panel_access, display_name) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)',
@@ -95,16 +102,20 @@ router.patch('/api/users/:id', authenticateToken, requireRole(['admin']), async 
   const cityValue = city === '' ? null : city;
   const phoneValue = phone === '' ? null : phone;
   const displayNameValue = displayNameProvided ? normalizeDisplayName(display_name, { required: false, fieldLabel: 'Nombre visible' }) : null;
-  const panelAccessValue = panelAccessProvided ? JSON.stringify(sanitizePanelAccess(panel_access, role)) : null;
 
   try {
     const currentResult = await pool.query(
-      'SELECT display_name, email FROM users WHERE id = $1',
+      'SELECT display_name, email, role FROM users WHERE id = $1',
       [req.params.id]
     );
     if (currentResult.rowCount === 0) {
       return res.status(404).json({ error: 'Usuario no encontrado' });
     }
+    // Al cambiar de puesto sin permisos propios, toma la plantilla del puesto nuevo.
+    const roleChanged = normalizeRole(currentResult.rows[0].role) !== normalizeRole(role);
+    let panelAccessValue = null;
+    if (panelAccessProvided) panelAccessValue = JSON.stringify(sanitizePanelAccess(panel_access, role));
+    else if (roleChanged) panelAccessValue = JSON.stringify(await loadRoleAccess(role));
     const previousDisplayName = resolveUserDisplayName(currentResult.rows[0], '');
     const nextDisplayName = displayNameProvided
       ? resolveUserDisplayName({ display_name: displayNameValue, email: currentResult.rows[0].email }, previousDisplayName)
@@ -127,7 +138,7 @@ router.patch('/api/users/:id', authenticateToken, requireRole(['admin']), async 
         phoneValue,
         displayNameProvided,
         displayNameValue,
-        panelAccessProvided,
+        panelAccessValue !== null,
         panelAccessValue,
         req.params.id
       ]

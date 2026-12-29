@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import jsPDF from 'jspdf';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest, API_BASE } from '../apiClient';
-import { useOutbox } from '../OutboxProvider';
+import RowMenu from '../RowMenu';
+import AdminSheet, { Field, Search } from './AdminSheet';
+import useAdminSave from './useAdminSave';
+import { matchesText, productForm, productPayload } from './adminRules';
 
 // Lista de precios en PDF: SKU, producto y precio FACTURADO de todo el
 // catálogo activo, con los precios vigentes del sistema. Pensada para el
@@ -124,753 +127,256 @@ const downscaleImage = (file, { maxDim = 800, quality = 0.82 } = {}) => new Prom
   reader.readAsDataURL(file);
 });
 
-function ProductCatalogAdmin({ token }) {
-  const { enqueueWrite } = useOutbox();
+const money = (value) => Number(value || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const LINES = { acero: 'Acero', armonia: 'Armonía' };
+const VIEWS = [
+  { key: 'activos', label: 'Activos', test: (row) => row.is_active },
+  { key: 'sinfoto', label: 'Sin foto', test: (row) => row.is_active && !row.image_url },
+  { key: 'inactivos', label: 'Inactivos', test: (row) => !row.is_active }
+];
+
+function ProductSheet({ row, token, onClose, onSaved, onImage }) {
+  const { save, saving, toast } = useAdminSave(token);
   const navigate = useNavigate();
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
-  const [newProduct, setNewProduct] = useState({
-    sku: '',
-    name: '',
-    description: '',
-    sf: '',
-    cf: '',
-    product_line: 'acero',
-    product_type: '',
-    material: 'metal'
-  });
-  const [imageBusySku, setImageBusySku] = useState('');
-  const [productSearch, setProductSearch] = useState('');
-  // Product enrichment CSV round-trip
-  const [importCsvText, setImportCsvText] = useState('');
-  const [importFileName, setImportFileName] = useState('');
-  const [importPreview, setImportPreview] = useState(null);
-  const [importBusy, setImportBusy] = useState(false);
-  const [updateNames, setUpdateNames] = useState(false);
-  const [syncDescription, setSyncDescription] = useState(false);
-  const [enrichMsg, setEnrichMsg] = useState('');
-  const inactiveProducts = products.filter((row) => !row.is_active);
-  const visibleProducts = (() => {
-    const q = productSearch.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter((row) => (
-      String(row.sku || '').toLowerCase().includes(q)
-      || String(row.name || '').toLowerCase().includes(q)
-    ));
-  })();
+  const [form, setForm] = useState(() => productForm(row));
+  const [dirty, setDirty] = useState(false);
+  const [image, setImage] = useState(row.image_url || null);
+  const [imageBusy, setImageBusy] = useState(false);
+  const isNew = !row.sku;
+  const path = `/api/product-catalog/${encodeURIComponent(row.sku || '')}`;
+  const set = (key) => (event) => { setForm((prev) => ({ ...prev, [key]: key === 'sku' ? event.target.value.toUpperCase() : event.target.value })); setDirty(true); };
 
-  const loadProducts = async () => {
-    setLoading(true);
-    setMessage('');
-    try {
-      const data = await apiRequest('/api/product-catalog?include_inactive=1', { token });
-      setProducts(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
+  const send = async (active, done) => {
+    let body;
+    try { body = productPayload(form); } catch (err) { toast.error(err.message); return false; }
+    const res = await save(isNew
+      ? { path: '/api/product-catalog', method: 'POST', body: { ...body, sku: form.sku.trim() }, label: `Producto ${form.sku}`, done }
+      : { path, body: { ...body, is_active: active }, label: `Producto ${row.sku}`, done });
+    if (res) onSaved();
+    return Boolean(res);
   };
-
-  useEffect(() => {
-    loadProducts();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
-
-  const onRowField = (sku, field, value) => {
-    setProducts((prev) => prev.map((row) => (
-      row.sku === sku ? { ...row, [field]: value } : row
-    )));
-    setMessage('');
+  const submit = async () => { if (await send(isNew || row.is_active, 'Producto guardado')) onClose(); };
+  // Desactivar pasa por su propia ruta: el servidor no lo permite si el producto está en un combo.
+  const deactivate = async () => {
+    if (!window.confirm(`¿Desactivar ${row.name}? Deja de aparecer al cotizar.`)) return;
+    const res = await save({ path, method: 'DELETE', label: `Desactivar ${row.sku}`, done: 'Producto desactivado' });
+    if (res) { onSaved(); onClose(); }
   };
-
-  const createProduct = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    setMessage('');
-    try {
-      const payload = {
-        sku: String(newProduct.sku || '').toUpperCase().trim(),
-        name: String(newProduct.name || '').trim(),
-        description: String(newProduct.description || '').trim(),
-        sf: Number(newProduct.sf || 0),
-        cf: Number(newProduct.cf || 0),
-        product_line: newProduct.product_line || null,
-        product_type: newProduct.product_type || null,
-        material: newProduct.material || null
-      };
-      if (!payload.sku || !payload.name) {
-        throw new Error('SKU y nombre son requeridos');
-      }
-      if (!Number.isFinite(payload.sf) || payload.sf < 0 || !Number.isFinite(payload.cf) || payload.cf < 0) {
-        throw new Error('Precios SF/CF inválidos');
-      }
-
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Crear producto ${payload.sku}`,
-          path: '/api/product-catalog',
-          options: {
-            method: 'POST',
-            body: payload,
-            retries: 0
-          },
-          meta: { sku: payload.sku, name: payload.name }
-        });
-        setProducts((prev) => [...prev, {
-          sku: payload.sku,
-          name: payload.name,
-          sf: payload.sf,
-          cf: payload.cf,
-          is_active: true
-        }]);
-        setMessage('Sin conexión: producto en cola para sincronizar.');
-      } else {
-        await apiRequest('/api/product-catalog', {
-          method: 'POST',
-          token,
-          body: payload
-        });
-        setMessage('Producto agregado.');
-      }
-      setNewProduct({
-        sku: '',
-        name: '',
-        description: '',
-        sf: '',
-        cf: '',
-        product_line: 'acero',
-        product_type: '',
-        material: 'metal'
-      });
-      if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
-        await loadProducts();
-      }
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const saveProduct = async (row) => {
-    setSaving(true);
-    setMessage('');
-    try {
-      const payload = {
-        name: String(row.name || '').trim(),
-        description: String(row.description || '').trim(),
-        sf: Number(row.sf ?? row.sf_price ?? 0),
-        cf: Number(row.cf ?? row.cf_price ?? 0),
-        is_active: Boolean(row.is_active),
-        product_line: row.product_line || null,
-        product_type: row.product_type || null,
-        material: row.material || null
-      };
-      if (!payload.name) throw new Error('Nombre requerido');
-      if (!Number.isFinite(payload.sf) || payload.sf < 0 || !Number.isFinite(payload.cf) || payload.cf < 0) {
-        throw new Error('Precios SF/CF inválidos');
-      }
-
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Editar producto ${row.sku}`,
-          path: `/api/product-catalog/${encodeURIComponent(row.sku)}`,
-          options: {
-            method: 'PATCH',
-            body: payload,
-            retries: 0
-          },
-          meta: { sku: row.sku }
-        });
-        setProducts((prev) => prev.map((item) => (
-          item.sku === row.sku ? { ...item, ...payload } : item
-        )));
-        setMessage(`Sin conexión: cambios de ${row.sku} en cola para sincronizar.`);
-      } else {
-        await apiRequest(`/api/product-catalog/${encodeURIComponent(row.sku)}`, {
-          method: 'PATCH',
-          token,
-          body: payload
-        });
-        setMessage(`Producto ${row.sku} actualizado.`);
-        await loadProducts();
-      }
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const deleteProduct = async (row) => {
-    if (!window.confirm(`¿Desactivar producto ${row.sku}?`)) return;
-    setSaving(true);
-    setMessage('');
-    try {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Desactivar producto ${row.sku}`,
-          path: `/api/product-catalog/${encodeURIComponent(row.sku)}`,
-          options: {
-            method: 'DELETE',
-            retries: 0
-          },
-          meta: { sku: row.sku }
-        });
-        setProducts((prev) => prev.map((item) => (
-          item.sku === row.sku ? { ...item, is_active: false } : item
-        )));
-        setMessage(`Sin conexión: desactivación de ${row.sku} en cola para sincronizar.`);
-      } else {
-        await apiRequest(`/api/product-catalog/${encodeURIComponent(row.sku)}`, {
-          method: 'DELETE',
-          token
-        });
-        setMessage(`Producto ${row.sku} desactivado.`);
-        await loadProducts();
-      }
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const uploadProductImage = async (row, file) => {
-    if (!file) return;
-    setImageBusySku(row.sku);
-    setMessage('');
-    try {
-      const dataUrl = await downscaleImage(file);
-      const res = await apiRequest(`/api/product-catalog/${encodeURIComponent(row.sku)}/image`, {
-        method: 'POST',
-        token,
-        body: { data_url: dataUrl },
-        timeoutMs: 30000,
-        retries: 0
-      });
-      setProducts((prev) => prev.map((item) => (
-        item.sku === row.sku ? { ...item, image_url: res.image_url } : item
-      )));
-      setMessage(`Imagen de ${row.sku} actualizada.`);
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setImageBusySku('');
-    }
-  };
-
-  const removeProductImage = async (row) => {
-    if (!window.confirm(`¿Quitar la imagen de ${row.sku}?`)) return;
-    setImageBusySku(row.sku);
-    setMessage('');
-    try {
-      await apiRequest(`/api/product-catalog/${encodeURIComponent(row.sku)}/image`, {
-        method: 'DELETE',
-        token,
-        retries: 0
-      });
-      setProducts((prev) => prev.map((item) => (
-        item.sku === row.sku ? { ...item, image_url: null } : item
-      )));
-      setMessage(`Imagen de ${row.sku} eliminada.`);
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setImageBusySku('');
-    }
-  };
-
-  // Ruta, equipos y materiales con cantidades viven en Estructura; desde
-  // aquí se abre esa pestaña con el producto ya seleccionado.
-  const openStructure = (row) => {
-    if (!row?.sku) return;
+  const reactivate = async () => { if (await send(true, 'Producto reactivado')) onClose(); };
+  const openCost = () => {
+    if (dirty && !window.confirm('Hay cambios sin guardar. ¿Ir a Estructura igual?')) return;
     navigate(`/admin?tab=estructura&sku=${encodeURIComponent(row.sku)}`);
   };
 
-  const downloadEnrichmentCsv = async () => {
-    setEnrichMsg('');
+  const changeImage = async (file) => {
+    if (!file && !window.confirm(`¿Quitar la foto de ${row.name}?`)) return;
+    setImageBusy(true);
     try {
-      const csv = await apiRequest('/api/product-catalog/export', { token, timeoutMs: 30000 });
-      const blob = new Blob([typeof csv === 'string' ? csv : ''], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'products-enrichment.csv';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      const res = await apiRequest(`${path}/image`, file
+        ? { method: 'POST', token, body: { data_url: await downscaleImage(file) }, timeoutMs: 30000, retries: 0 }
+        : { method: 'DELETE', token, retries: 0 });
+      const next = file ? res.image_url : null;
+      setImage(next);
+      onImage(row.sku, next);
+      toast.success(file ? 'Foto guardada' : 'Foto quitada');
     } catch (err) {
-      setEnrichMsg(`Error al descargar: ${err.message}`);
-    }
-  };
-
-  const previewImport = async (text, useUpdateNames = updateNames) => {
-    setImportBusy(true);
-    setEnrichMsg('');
-    setImportPreview(null);
-    try {
-      const res = await apiRequest('/api/product-catalog/import', {
-        method: 'POST',
-        token,
-        body: { csv: text, commit: false, update_names: useUpdateNames, sync_description: syncDescription },
-        timeoutMs: 30000,
-        retries: 0
-      });
-      setImportPreview(res);
-    } catch (err) {
-      setEnrichMsg(`Error al analizar el CSV: ${err.message}`);
+      toast.error(err.message || 'No se pudo cambiar la foto');
     } finally {
-      setImportBusy(false);
-    }
-  };
-
-  const onEnrichmentFile = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setImportFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result || '');
-      setImportCsvText(text);
-      previewImport(text);
-    };
-    reader.onerror = () => setEnrichMsg('No se pudo leer el archivo.');
-    reader.readAsText(file);
-  };
-
-  const applyImport = async () => {
-    if (!importCsvText) return;
-    setImportBusy(true);
-    setEnrichMsg('');
-    try {
-      const res = await apiRequest('/api/product-catalog/import', {
-        method: 'POST',
-        token,
-        body: { csv: importCsvText, commit: true, update_names: updateNames, sync_description: syncDescription },
-        timeoutMs: 60000,
-        retries: 0
-      });
-      setImportPreview(res);
-      setEnrichMsg(`Aplicado: ${res.counts.to_update} producto(s) actualizado(s).`);
-      await loadProducts();
-    } catch (err) {
-      setEnrichMsg(`Error al aplicar: ${err.message}`);
-    } finally {
-      setImportBusy(false);
+      setImageBusy(false);
     }
   };
 
   return (
-    <div style={{ display: 'grid', gap: '16px' }}>
-      <div className="card">
-        <h3 style={{ marginBottom: '8px' }}>Lista de precios (PDF)</h3>
-        <p style={{ color: '#555', fontSize: '0.9em', marginBottom: '12px' }}>
-          Descarga el catálogo activo con SKU, producto y precio FACTURADO vigente — listo para
-          registrar los productos en Impuestos (SIAT). Vuelve a descargarla cada vez que cambien
-          los precios para que la factura siempre cuadre con la proforma.
-        </p>
-        <button
-          type="button"
-          disabled={loading || products.filter((row) => row.is_active).length === 0}
-          onClick={() => {
-            const count = downloadPriceListPdf(products);
-            setMessage(count > 0
-              ? `Lista de precios descargada: ${count} productos activos.`
-              : 'No hay productos activos para listar.');
-          }}
-        >
-          Descargar lista de precios (PDF)
-        </button>
-      </div>
-
-      <div className="card">
-        <h3 style={{ marginBottom: '8px' }}>Detalles de productos (CSV)</h3>
-        <p style={{ color: '#555', fontSize: '0.9em', marginBottom: '12px' }}>
-          Descarga el catálogo completo, completa los detalles (línea, color, medidas, materiales,
-          compatibilidad, etc.) en Excel o Google Sheets, y vuelve a subir el archivo. La vista previa
-          muestra los cambios antes de aplicarlos.
-        </p>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <button type="button" onClick={downloadEnrichmentCsv} disabled={importBusy}>Descargar CSV</button>
-          <label style={{ padding: '8px 12px', background: '#eef2ff', borderRadius: '8px', cursor: 'pointer' }}>
-            Elegir CSV para importar
-            <input type="file" accept=".csv,text/csv" onChange={onEnrichmentFile} style={{ display: 'none' }} />
-          </label>
-          {importFileName && <span style={{ color: '#555', fontSize: '0.85em' }}>{importFileName}</span>}
-        </div>
-        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '10px', fontSize: '0.9em' }}>
-          <label style={{ cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={updateNames}
-              onChange={(e) => { setUpdateNames(e.target.checked); if (importCsvText) previewImport(importCsvText, e.target.checked); }}
-            />{' '}Actualizar nombres desde el CSV
-          </label>
-          <label style={{ cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={syncDescription}
-              onChange={(e) => setSyncDescription(e.target.checked)}
-            />{' '}Copiar descripción larga al menú
-          </label>
-        </div>
-        {importBusy && <p style={{ color: '#555', marginTop: '10px' }}>Procesando…</p>}
-        {enrichMsg && <p style={{ marginTop: '10px' }}>{enrichMsg}</p>}
-        {importPreview && (
-          <div style={{ marginTop: '10px', fontSize: '0.9em' }}>
-            <p>
-              {importPreview.applied ? '✅ Aplicado. ' : 'Vista previa (sin aplicar). '}
-              {importPreview.counts.to_update} a actualizar · {importPreview.counts.skipped} sin cambios · {importPreview.counts.unknown} SKU desconocidos.
-            </p>
-            {importPreview.unknown?.length > 0 && (
-              <p style={{ color: '#b45309' }}>Desconocidos (omitidos): {importPreview.unknown.join(', ')}</p>
-            )}
-            {(importPreview.warnings || []).map((w, i) => (
-              <p key={`w-${i}`} style={{ color: '#b45309' }}>⚠ {w}</p>
-            ))}
-            {!importPreview.applied && importPreview.counts.to_update > 0 && (
-              <button type="button" onClick={applyImport} disabled={importBusy} style={{ marginTop: '6px' }}>
-                Aplicar {importPreview.counts.to_update} cambio(s)
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-      <div className="card">
-        <h3 style={{ marginBottom: '12px' }}>Agregar producto al cotizador</h3>
-        <form onSubmit={createProduct} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
-          <input
-            placeholder="SKU"
-            value={newProduct.sku}
-            onChange={(e) => setNewProduct((prev) => ({ ...prev, sku: e.target.value.toUpperCase() }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            placeholder="Nombre"
-            value={newProduct.name}
-            onChange={(e) => setNewProduct((prev) => ({ ...prev, name: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <textarea
-            placeholder="Descripción (uso / para qué sirve — ayuda a la IA)"
-            value={newProduct.description}
-            onChange={(e) => setNewProduct((prev) => ({ ...prev, description: e.target.value }))}
-            className="form-input form-input--inline"
-            rows={2}
-            style={{ gridColumn: '1 / -1', resize: 'vertical' }}
-          />
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder="Precio SF"
-            value={newProduct.sf}
-            onChange={(e) => setNewProduct((prev) => ({ ...prev, sf: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder="Precio CF"
-            value={newProduct.cf}
-            onChange={(e) => setNewProduct((prev) => ({ ...prev, cf: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <select
-            value={newProduct.product_line}
-            onChange={(e) => setNewProduct((prev) => ({ ...prev, product_line: e.target.value }))}
-            className="form-select form-input--inline"
-            title="Línea"
-          >
-            <option value="acero">Línea: Acero</option>
-            <option value="armonia">Línea: Armonía</option>
-          </select>
-          <select
-            value={newProduct.product_type}
-            onChange={(e) => setNewProduct((prev) => ({ ...prev, product_type: e.target.value }))}
-            className="form-select form-input--inline"
-            title="Tipo"
-          >
-            <option value="">Tipo: automático</option>
-            <option value="tablero">Tipo: Tablero</option>
-            <option value="accesorio">Tipo: Accesorio</option>
-            <option value="combo">Tipo: Combo</option>
-          </select>
-          <select
-            value={newProduct.material}
-            onChange={(e) => setNewProduct((prev) => ({ ...prev, material: e.target.value }))}
-            className="form-select form-input--inline"
-            title="Material"
-          >
-            <option value="metal">Material: Metal</option>
-            <option value="plastico">Material: Plástico</option>
-            <option value="mixto">Material: Mixto</option>
-          </select>
-          <button
-            type="submit"
-            disabled={saving}
-            style={{ border: 'none', borderRadius: '8px', background: '#3b82f6', color: 'white', fontWeight: 700, cursor: saving ? 'not-allowed' : 'pointer' }}
-          >
-            {saving ? 'Guardando...' : 'Agregar'}
-          </button>
-
-          <p style={{ gridColumn: '1 / -1', margin: 0, color: '#78716c', fontSize: '0.82rem' }}>
-            La ruta de procesos, los equipos y los materiales con cantidades se cargan después en <strong>Estructura</strong> (botón «Estructura» en cada producto).
-          </p>
-        </form>
-      </div>
-
-      {message && (
-        <div style={{
-          padding: '10px 12px',
-          borderRadius: '8px',
-          background: message.startsWith('Error') ? 'rgba(254,226,226,0.35)' : 'rgba(6,78,59,0.35)',
-          border: message.startsWith('Error') ? '1px solid #ef4444' : '1px solid #047857',
-          color: message.startsWith('Error') ? '#b91c1c' : '#047857'
-        }}>
-          {message}
-        </div>
-      )}
-
-      <div className="card">
-        <div className="pcat-table-head">
-          <h3 style={{ margin: 0 }}>Productos del cotizador</h3>
-          <input
-            type="search"
-            className="form-input pcat-search"
-            placeholder="Buscar por SKU o nombre…"
-            value={productSearch}
-            onChange={(e) => setProductSearch(e.target.value)}
-          />
-        </div>
-        {loading ? (
-          <p style={{ color: '#78716c' }}>Cargando productos...</p>
-        ) : visibleProducts.length === 0 ? (
-          <p style={{ color: '#78716c' }}>Sin productos.</p>
-        ) : (
-          <div className="pcat-list">
-            {visibleProducts.map((row) => (
-              <div key={row.sku} className={`pcat-item ${row.is_active ? '' : 'is-inactive'}`}>
-                <div className="pcat-item-media">
-                  <div className="pcat-thumb">
-                    {row.image_url
-                      ? <img src={resolveImageUrl(row.image_url)} alt={row.name || row.sku} loading="lazy" />
-                      : <span className="pcat-thumb-empty">Sin foto</span>}
-                  </div>
-                  <div className="pcat-image-actions">
-                    <label className={`pcat-upload-btn ${imageBusySku === row.sku ? 'is-busy' : ''}`}>
-                      {imageBusySku === row.sku ? '…' : (row.image_url ? 'Cambiar' : 'Subir')}
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        disabled={imageBusySku === row.sku}
-                        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) uploadProductImage(row, f); }}
-                        style={{ display: 'none' }}
-                      />
-                    </label>
-                    {row.image_url && (
-                      <button
-                        type="button"
-                        className="pcat-remove-btn"
-                        disabled={imageBusySku === row.sku}
-                        onClick={() => removeProductImage(row)}
-                      >
-                        Quitar
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="pcat-item-fields">
-                  <div className="pcat-item-topline">
-                    <span className="pcat-sku">{row.sku}</span>
-                    <label className="pcat-switch-inline" title={row.is_active ? 'Activo' : 'Inactivo'}>
-                      <span className="pcat-switch">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(row.is_active)}
-                          onChange={(e) => onRowField(row.sku, 'is_active', e.target.checked)}
-                        />
-                        <span className="pcat-switch-track" />
-                      </span>
-                      {row.is_active ? 'Activo' : 'Inactivo'}
-                    </label>
-                  </div>
-
-                  <label className="pcat-field">
-                    <span>Nombre</span>
-                    <input
-                      value={row.name || ''}
-                      onChange={(e) => onRowField(row.sku, 'name', e.target.value)}
-                      className="form-input"
-                    />
-                  </label>
-
-                  <label className="pcat-field">
-                    <span>Descripción <em>(uso / para qué sirve)</em></span>
-                    <textarea
-                      value={row.description || ''}
-                      onChange={(e) => onRowField(row.sku, 'description', e.target.value)}
-                      className="form-input pcat-desc"
-                      rows={2}
-                      placeholder="Uso / para qué sirve — ayuda a la IA"
-                    />
-                  </label>
-
-                  <div className="pcat-price-row">
-                    <label className="pcat-field pcat-field--price">
-                      <span>Precio SF</span>
-                      <input
-                        type="number" min="0" step="0.01"
-                        value={Number(row.sf ?? row.sf_price ?? 0)}
-                        onChange={(e) => onRowField(row.sku, 'sf', e.target.value)}
-                        className="form-input"
-                      />
-                    </label>
-                    <label className="pcat-field pcat-field--price">
-                      <span>Precio CF</span>
-                      <input
-                        type="number" min="0" step="0.01"
-                        value={Number(row.cf ?? row.cf_price ?? 0)}
-                        onChange={(e) => onRowField(row.sku, 'cf', e.target.value)}
-                        className="form-input"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="pcat-price-row">
-                    <label className="pcat-field pcat-field--price">
-                      <span>Línea</span>
-                      <select
-                        value={row.product_line || ''}
-                        onChange={(e) => onRowField(row.sku, 'product_line', e.target.value)}
-                        className="form-select"
-                      >
-                        <option value="">—</option>
-                        <option value="acero">Acero</option>
-                        <option value="armonia">Armonía</option>
-                      </select>
-                    </label>
-                    <label className="pcat-field pcat-field--price">
-                      <span>Tipo</span>
-                      <select
-                        value={row.product_type || ''}
-                        onChange={(e) => onRowField(row.sku, 'product_type', e.target.value)}
-                        className="form-select"
-                      >
-                        <option value="">—</option>
-                        <option value="tablero">Tablero</option>
-                        <option value="accesorio">Accesorio</option>
-                        <option value="combo">Combo</option>
-                      </select>
-                    </label>
-                    <label className="pcat-field pcat-field--price">
-                      <span>Material</span>
-                      <select
-                        value={row.material || ''}
-                        onChange={(e) => onRowField(row.sku, 'material', e.target.value)}
-                        className="form-select"
-                      >
-                        <option value="">—</option>
-                        <option value="metal">Metal</option>
-                        <option value="plastico">Plástico</option>
-                        <option value="mixto">Mixto</option>
-                      </select>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="pcat-actions">
-                  <button
-                    type="button"
-                    className="pcat-action pcat-action--save"
-                    onClick={() => saveProduct(row)}
-                    disabled={saving}
-                  >
-                    Guardar
-                  </button>
-                  <button
-                    type="button"
-                    className="pcat-action pcat-action--config"
-                    onClick={() => openStructure(row)}
-                    disabled={saving}
-                    title="Ruta de procesos, minutos, equipos y materiales con cantidades"
-                  >
-                    Estructura
-                  </button>
-                  <button
-                    type="button"
-                    className="pcat-action pcat-action--danger"
-                    onClick={() => deleteProduct(row)}
-                    disabled={saving || !row.is_active}
-                  >
-                    Desactivar
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {inactiveProducts.length > 0 && (
-        <div className="card">
-          <h4 style={{ marginBottom: '8px' }}>Productos inactivos</h4>
-          <p style={{ marginBottom: '10px', color: '#78716c' }}>
-            Reactiva un producto marcando <strong>Activo</strong> y guardando.
-          </p>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="table" style={{ minWidth: '860px' }}>
-              <thead>
-                <tr>
-                  <th>SKU</th>
-                  <th>Nombre</th>
-                  <th style={{ textAlign: 'right' }}>SF</th>
-                  <th style={{ textAlign: 'right' }}>CF</th>
-                  <th>Activo</th>
-                  <th>Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {inactiveProducts.map((row) => (
-                  <tr key={`inactive-${row.sku}`}>
-                    <td>{row.sku}</td>
-                    <td>{row.name}</td>
-                    <td style={{ textAlign: 'right' }}>{Number(row.sf ?? row.sf_price ?? 0).toFixed(2)}</td>
-                    <td style={{ textAlign: 'right' }}>{Number(row.cf ?? row.cf_price ?? 0).toFixed(2)}</td>
-                    <td>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(row.is_active)}
-                        onChange={(e) => onRowField(row.sku, 'is_active', e.target.checked)}
-                      />
-                    </td>
-                    <td>
-                      <button
-                        onClick={() => saveProduct({ ...row, is_active: true })}
-                        disabled={saving}
-                        style={{ padding: '8px 10px', borderRadius: '8px', border: 'none', background: '#047857', color: 'white', cursor: saving ? 'not-allowed' : 'pointer' }}
-                      >
-                        Reactivar
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <AdminSheet
+      title={isNew ? 'Nuevo producto' : row.name} subtitle={isNew ? null : row.sku} dirty={dirty} onClose={onClose} onSubmit={submit}
+      footer={<>
+        <button type="submit" className="btn btn-primary crm-main-btn" disabled={saving}>{saving ? 'Guardando…' : isNew ? 'Agregar producto' : 'Guardar'}</button>
+        {!isNew && (row.is_active
+          ? <button type="button" className="crm-second-btn is-danger" disabled={saving} onClick={deactivate}>Desactivar</button>
+          : <button type="button" className="crm-second-btn" disabled={saving} onClick={reactivate}>Reactivar</button>)}
+      </>}
+    >
+      {!isNew && (
+        <div className="ad-photo">
+          {image ? <img src={resolveImageUrl(image)} alt={row.name} /> : <span>Sin foto</span>}
+          <div>
+            <label className="crm-second-btn">
+              {imageBusy ? 'Subiendo…' : image ? 'Cambiar foto' : 'Subir foto'}
+              <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={imageBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) changeImage(file); }} />
+            </label>
+            {image && <button type="button" className="stk-link" disabled={imageBusy} onClick={() => changeImage(null)}>Quitar</button>}
+            <button type="button" className="stk-link" onClick={openCost}>Ver estructura y costo</button>
           </div>
         </div>
       )}
-
-    </div>
+      <div className="ad-fields">
+        {isNew && <Field label="SKU" wide><input type="text" required value={form.sku} onChange={set('sku')} /></Field>}
+        <Field label="Nombre" wide><input type="text" required value={form.name} onChange={set('name')} /></Field>
+        <Field label="Precio sin factura (Bs)"><input type="number" required min="0" step="0.01" value={form.sf} onChange={set('sf')} /></Field>
+        <Field label="Precio con factura (Bs)"><input type="number" required min="0" step="0.01" value={form.cf} onChange={set('cf')} /></Field>
+        <Field label="Para qué sirve" hint="La IA lo usa para recomendar" wide><textarea rows={3} value={form.description} onChange={set('description')} /></Field>
+        <Field label="Línea">
+          <select value={form.product_line} onChange={set('product_line')}><option value="">Sin línea</option><option value="acero">Acero</option><option value="armonia">Armonía</option></select>
+        </Field>
+        <Field label="Tipo">
+          <select value={form.product_type} onChange={set('product_type')}><option value="">Automático</option><option value="tablero">Tablero</option><option value="accesorio">Accesorio</option><option value="combo">Combo</option></select>
+        </Field>
+        <Field label="Material">
+          <select value={form.material} onChange={set('material')}><option value="">Sin material</option><option value="metal">Metal</option><option value="plastico">Plástico</option><option value="mixto">Mixto</option></select>
+        </Field>
+      </div>
+    </AdminSheet>
   );
 }
 
-export default ProductCatalogAdmin;
+// Detalles de todo el catálogo en un archivo: se baja, se completa y se vuelve a subir.
+function CsvSheet({ token, onClose, onApplied }) {
+  const [csv, setCsv] = useState('');
+  const [fileName, setFileName] = useState('');
+  const [names, setNames] = useState(false);
+  const [descriptions, setDescriptions] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const run = async (task) => {
+    setBusy(true);
+    setError('');
+    try { await task(); } catch (err) { setError(err.message || 'No se pudo procesar'); } finally { setBusy(false); }
+  };
+  const download = () => run(async () => {
+    const data = await apiRequest('/api/product-catalog/export', { token, timeoutMs: 30000 });
+    const url = URL.createObjectURL(new Blob([typeof data === 'string' ? data : ''], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'products-enrichment.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  });
+  const send = (text, options, commit) => run(async () => {
+    if (!commit) setPreview(null);
+    const res = await apiRequest('/api/product-catalog/import', {
+      method: 'POST', token, timeoutMs: 60000, retries: 0,
+      body: { csv: text, commit, update_names: options.names, sync_description: options.descriptions }
+    });
+    setPreview(res);
+    if (commit) onApplied();
+  });
+  const readFile = async (file) => {
+    setFileName(file.name);
+    const text = await file.text();
+    setCsv(text);
+    send(text, { names, descriptions }, false);
+  };
+  const option = (change) => {
+    const next = { names, descriptions, ...change };
+    setNames(next.names);
+    setDescriptions(next.descriptions);
+    if (csv) send(csv, next, false);
+  };
+
+  return (
+    <AdminSheet
+      title="Detalles en CSV" subtitle="Medidas, color, materiales y compatibilidad de todo el catálogo" onClose={onClose}
+      onSubmit={() => send(csv, { names, descriptions }, true)}
+      footer={preview && !preview.applied && preview.counts.to_update > 0
+        ? <button type="submit" className="btn btn-primary crm-main-btn" disabled={busy}>Aplicar {preview.counts.to_update} {preview.counts.to_update === 1 ? 'cambio' : 'cambios'}</button> : null}
+    >
+      <ol className="ad-steps">
+        <li>Descarga el archivo y complétalo en Excel o Google Sheets.<button type="button" className="crm-second-btn" disabled={busy} onClick={download}>Descargar CSV</button></li>
+        <li>
+          Súbelo de nuevo. Primero verás qué cambiaría.
+          <label className="crm-second-btn">Elegir archivo<input type="file" accept=".csv,text/csv" hidden onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) readFile(file); }} /></label>
+          {fileName && <small>{fileName}</small>}
+        </li>
+      </ol>
+      <label className="ad-check"><input type="checkbox" checked={names} onChange={(event) => option({ names: event.target.checked })} />Cambiar también los nombres</label>
+      <label className="ad-check"><input type="checkbox" checked={descriptions} onChange={(event) => option({ descriptions: event.target.checked })} />Copiar la descripción larga al menú</label>
+      {busy && <p className="ad-note">Procesando…</p>}
+      {error && <p className="ad-note is-warn">{error}</p>}
+      {preview && (
+        <div className={`ad-note ${preview.applied ? 'is-ok' : ''}`}>
+          {preview.applied ? 'Aplicado. ' : 'Todavía no se aplicó nada. '}{preview.counts.to_update} con cambios, {preview.counts.skipped} iguales, {preview.counts.unknown} SKU desconocidos.
+          {preview.unknown?.length > 0 && <p>Se omiten: {preview.unknown.join(', ')}</p>}
+          {(preview.warnings || []).map((warning) => <p key={warning}>{warning}</p>)}
+        </div>
+      )}
+    </AdminSheet>
+  );
+}
+
+export default function ProductCatalogAdmin({ token }) {
+  const { toast } = useAdminSave(token);
+  const [products, setProducts] = useState(null);
+  const [query, setQuery] = useState('');
+  const [view, setView] = useState('activos');
+  const [line, setLine] = useState('');
+  const [open, setOpen] = useState(null);
+  const [csvOpen, setCsvOpen] = useState(false);
+
+  const load = useCallback(() => apiRequest('/api/product-catalog?include_inactive=1', { token })
+    .then((data) => setProducts(Array.isArray(data) ? data : []))
+    .catch((err) => { toast.error(err.message || 'No se pudieron cargar los productos'); setProducts((prev) => prev || []); }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [token]);
+  useEffect(() => { load(); }, [load]);
+
+  const count = (item) => (products || []).filter(item.test).length;
+  const rows = useMemo(() => {
+    const { test } = VIEWS.find((item) => item.key === view);
+    return (products || []).filter((row) => test(row) && (!line || row.product_line === line) && matchesText(row, query, ['sku', 'name']));
+  }, [products, view, line, query]);
+
+  const priceList = () => {
+    const total = downloadPriceListPdf(products);
+    if (total > 0) toast.success(`Lista de precios con ${total} productos`); else toast.error('No hay productos activos para listar');
+  };
+
+  if (!products) return <p className="ad-loading">Cargando productos…</p>;
+  return (
+    <>
+      <div className="ad-toolbar">
+        <Search value={query} onChange={setQuery} placeholder="Buscar por nombre o SKU" />
+        <select value={line} onChange={(event) => setLine(event.target.value)} aria-label="Línea">
+          <option value="">Las dos líneas</option>
+          {Object.entries(LINES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+        <div className="seg" role="group" aria-label="Mostrar">
+          {VIEWS.filter((item) => item.key === 'activos' || item.key === view || count(item) > 0).map((item) => (
+            <button key={item.key} type="button" aria-pressed={view === item.key} onClick={() => setView(item.key)}>{item.label} {count(item)}</button>
+          ))}
+        </div>
+        <button type="button" className="btn btn-primary ad-add" onClick={() => setOpen({})}>Agregar producto</button>
+        <RowMenu
+          label="Más acciones del catálogo"
+          items={[
+            { key: 'pdf', icon: '', label: 'Lista de precios en PDF', onClick: priceList },
+            { key: 'csv', icon: '', label: 'Detalles en CSV', onClick: () => setCsvOpen(true) }
+          ]}
+        />
+      </div>
+      <ul className="ad-list">
+        {rows.map((row) => (
+          <li key={row.sku}>
+            <button type="button" className="ad-row ad-row-product" onClick={() => setOpen(row)}>
+              {row.image_url ? <img src={resolveImageUrl(row.image_url)} alt="" loading="lazy" /> : <span className="ad-nophoto">Sin foto</span>}
+              <span className="ad-name"><strong>{row.name}</strong><small>{[row.sku, LINES[row.product_line]].filter(Boolean).join(' · ')}</small></span>
+              <b className="ad-amount">{money(row.sf ?? row.sf_price)}<small>sin factura</small></b>
+              <b className="ad-amount">{money(row.cf ?? row.cf_price)}<small>con factura</small></b>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {rows.length === 0 && <p className="stk-empty">Ningún producto coincide.</p>}
+      {open && (
+        <ProductSheet
+          key={open.sku || 'nuevo'} row={open} token={token} onClose={() => setOpen(null)} onSaved={load}
+          onImage={(sku, url) => setProducts((prev) => prev.map((item) => (item.sku === sku ? { ...item, image_url: url } : item)))}
+        />
+      )}
+      {csvOpen && <CsvSheet token={token} onClose={() => setCsvOpen(false)} onApplied={load} />}
+    </>
+  );
+}

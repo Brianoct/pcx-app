@@ -33,7 +33,7 @@ export default function CampaignStatsCard({ token }) {
   return (
     <section className="card dashboard-card ls-card cs-card">
       <div className="dashboard-card-head">
-        <h3>🏷️ Black Friday y Cyber Monday</h3>
+        <h3>Black Friday y Cyber Monday</h3>
       </div>
 
       {state.loading ? (

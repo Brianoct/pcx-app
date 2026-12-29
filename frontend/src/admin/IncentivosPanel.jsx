@@ -100,14 +100,8 @@ function IncentivosPanel({ token }) {
 
   return (
     <div className="card incent-page">
-      <div className="incent-banner">
-        <strong>Simulación.</strong> Nada de esto se paga ni aparece para el equipo. Muestra cuánto
-        habría ganado cada persona de ventas con estas reglas, para ajustarlas antes de decidir.
-      </div>
-
       <div className="payroll-head">
         <div>
-          <h3 style={{ margin: 0 }}>Incentivos por esfuerzo</h3>
           <p className="incent-sub">
             Cada regla mide algo que la app registra sola. Quien pasa el umbral suma puntos a su
             comisión del mes sobre sus ventas cobradas. La comisión base no baja nunca.

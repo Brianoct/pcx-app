@@ -153,12 +153,8 @@ export default function PlanningAdmin({ token }) {
   return (
     <div className="plan-admin">
       <div className="plan-head">
-        <div>
-          <h3 className="plan-title">Planificación estratégica</h3>
-          <p className="plan-sub">Programa (área) → Operación → Misión → Tarea · las tareas van al Plan del día</p>
-        </div>
         <button type="button" className="btn btn-primary" onClick={() => setShowOpForm((v) => !v)}>
-          {showOpForm ? 'Cancelar' : '+ Nueva operación'}
+          {showOpForm ? 'Cancelar' : 'Nueva operación'}
         </button>
       </div>
 
@@ -252,7 +248,7 @@ export default function PlanningAdmin({ token }) {
               return (
                 <section key={area} className="plan-area card">
                   <div className="plan-area-head">
-                    <span className="plan-area-name">{meta.icon} {meta.label}</span>
+                    <span className="plan-area-name">{meta.label}</span>
                     <button
                       type="button" className="btn btn-secondary plan-mini-btn"
                       onClick={() => setMissionForms((prev) => ({

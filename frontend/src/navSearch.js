@@ -27,10 +27,21 @@ const HINTS = {
   '/sitio-web': ['pagina web', 'landing', 'marketing'],
   '/gastos': ['finanzas', 'egresos'],
   '/comprar': ['proveedor', 'materiales', 'finanzas'],
-  '/admin': ['usuarios', 'permisos', 'productos', 'precios'],
   '/dashboard': ['ventas', 'rentabilidad', 'reportes', 'margen'],
   '/perfil': ['contrasena', 'mi cuenta', 'foto'],
-  '/admin?tab=estructura': ['costeo', 'materiales', 'equipos', 'costos']
+  '/admin?tab=usuarios': ['personal', 'empleados', 'turnos', 'admin'],
+  '/admin?tab=permisos': ['roles', 'accesos', 'admin'],
+  '/admin?tab=pagos': ['sueldos', 'nomina', 'cierre de mes', 'admin'],
+  '/admin?tab=comisiones': ['porcentajes', 'admin'],
+  '/admin?tab=accesos': ['logins', 'dispositivos', 'seguridad'],
+  '/admin?tab=convocatorias': ['empleo', 'puestos', 'carreras'],
+  '/admin?tab=productos': ['precios', 'catalogo', 'fotos', 'sku'],
+  '/admin?tab=estructura': ['costeo', 'ruta', 'margen'],
+  '/admin?tab=materiales': ['insumos', 'costos'],
+  '/admin?tab=equipos': ['maquinas', 'costos'],
+  '/admin?tab=paneles': ['metas', 'reparto', 'llamadas'],
+  '/admin?tab=programas': ['operaciones', 'misiones'],
+  '/admin?tab=destinos': ['municipios', 'provincias']
 };
 
 const wordStarts = (text, query) => text.startsWith(query) || text.split(' ').some((word) => word.startsWith(query));

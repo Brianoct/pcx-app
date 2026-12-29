@@ -44,7 +44,7 @@ const COLOR_SUFFIXES = { AM: 'Amarillo', AP: 'Azul Petroleo', PL: 'Plomo', BL: '
 const VARIANT_SKU_REGEX = /^([A-Z0-9]*?\d)(AM|AP|PL|BL|N|R|C|B)$/;
 
 // Muestra real de cada código de color (swatches del tablero). Mantener en
-// sinc con COLOR_SUFFIXES y con COLOR_SWATCH en AdminDashboard.jsx.
+// sinc con COLOR_SUFFIXES.
 export const COLOR_SWATCH = {
   AM: '#facc15', // Amarillo
   AP: '#0e7490', // Azul Petroleo

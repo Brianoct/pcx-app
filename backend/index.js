@@ -29,8 +29,6 @@ const routers = [
   require('./routes/catalogAdmin'),
   require('./routes/production'),
   require('./routes/adminStats'),
-  require('./routes/rentabilidad'),
-  require('./routes/lineStats'),
   require('./routes/campaignStats'),
   require('./routes/siteStats'),
   require('./routes/siteQuotes'),

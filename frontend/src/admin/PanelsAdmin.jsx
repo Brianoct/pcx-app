@@ -1,61 +1,23 @@
-// Admin → Paneles: activa el Inicio especializado de cada área y configura
-// las metas de ventas que alimentan el Panel de Ventas.
+// Admin → Metas y funciones: metas de ventas y qué partes de la app están encendidas.
 import { useEffect, useState } from 'react';
 import { apiRequest } from '../apiClient';
 import { useToast } from '../ui/toastContext';
+import { Switch } from './AdminSheet';
 
-const PANELS = [
-  {
-    key: 'panel_ventas',
-    label: 'Panel de Ventas',
-    icon: '💼',
-    detail: 'Suma al Inicio de ventas las metas, el embudo y los clientes nuevos. Activa también la página Clientes, con sus seguimientos.',
-    available: true
-  },
-  {
-    key: 'panel_marketing',
-    label: 'Panel de Marketing',
-    icon: '📣',
-    detail: 'Suma al Inicio de Marketing la agenda, las campañas, los cupones, el embudo y las ventas por departamento. Activa también la página Clientes para Marketing.',
-    available: true
-  },
-  { key: 'panel_produccion', label: 'Panel de Producción', icon: '🏭', detail: 'Próximamente.', available: false },
-  { key: 'panel_almacen', label: 'Panel de Almacén', icon: '📦', detail: 'Próximamente.', available: false },
-  {
-    key: 'whatsapp_inbox_lider',
-    label: 'WhatsApp: líder de ventas',
-    icon: '💬',
-    detail: 'Da acceso a la bandeja de WhatsApp al líder de ventas, como un vendedor más: solo ve y responde sus conversaciones asignadas. Ver todo, repartir y reasignar es solo de Admin (Admin → Ventas IA).',
-    available: true
-  },
-  {
-    key: 'whatsapp_inbox_ventas',
-    label: 'WhatsApp: vendedores',
-    icon: '📱',
-    detail: 'Cada vendedor ve y responde solo sus conversaciones asignadas desde Ventas → WhatsApp (habilita también al líder, con el mismo alcance).',
-    available: true
-  },
-  {
-    key: 'whatsapp_auto_assign',
-    label: 'WhatsApp: reparto automático',
-    icon: '🔀',
-    detail: 'Apagado: los mensajes entran pero las conversaciones quedan sin asignar (solo monitoreo; se puede asignar a mano). Encendido: cada conversación sin asignar que reciba un mensaje va al vendedor de cartera del cliente o, si no tiene, al siguiente vendedor por turno. Las ya asignadas no cambian.',
-    available: true
-  },
-  {
-    key: 'site_quote_auto_assign',
-    label: 'Sitio web: reparto automático',
-    icon: '🌐',
-    detail: 'Encendido: cada cotización que un cliente hace en el sitio se guarda ya con vendedor: quien atiende a ese cliente o, si es nuevo, el siguiente por turno (el mismo turno de WhatsApp). Apagado: quedan sin vendedor y Admin las asigna desde Historial. No cambia las ya guardadas.',
-    available: true
-  },
-  {
-    key: 'whatsapp_calls',
-    label: 'WhatsApp: llamadas en la bandeja',
-    icon: '📞',
-    detail: 'Encendido: el botón de llamada del chat llama desde el navegador y las llamadas de clientes suenan en la bandeja de quien atiende el chat (o de Admin si nadie lo atiende). Apagado: el botón abre el WhatsApp del teléfono, como antes. Requiere que Meta tenga las llamadas activadas en el número.',
-    available: true
-  }
+const FEATURES = [
+  { title: 'Clientes nuevos', rows: [
+    { key: 'site_quote_auto_assign', label: 'Repartir las cotizaciones del sitio', detail: 'Cada una llega ya con vendedor: quien atiende a ese cliente o, si es nuevo, el siguiente por turno. Apagado, las asigna Admin en Historial.' },
+    { key: 'whatsapp_auto_assign', label: 'Repartir las conversaciones de WhatsApp', detail: 'Igual que el sitio y con el mismo turno. Apagado, entran sin asignar. Las ya asignadas no cambian.' }
+  ] },
+  { title: 'WhatsApp en la app', rows: [
+    { key: 'whatsapp_inbox_ventas', label: 'Los vendedores usan la bandeja', detail: 'Cada uno ve y responde solo lo suyo. Incluye a Ventas Líder. Ver todo y reasignar es solo de Admin.' },
+    { key: 'whatsapp_inbox_lider', label: 'Solo Ventas Líder usa la bandeja', detail: 'Con el mismo alcance que un vendedor. No hace falta si ya la usan los vendedores.' },
+    { key: 'whatsapp_calls', label: 'Llamar desde la bandeja', detail: 'Las llamadas salen y suenan en la app; si nadie atiende el chat, suenan a Admin. Apagado, se abre el WhatsApp del teléfono. Meta debe tener las llamadas activadas en el número.' }
+  ] },
+  { title: 'Inicio y Clientes', rows: [
+    { key: 'panel_ventas', label: 'Ventas', detail: 'Su Inicio muestra metas, embudo y clientes nuevos, y se abre la página Clientes con sus seguimientos.' },
+    { key: 'panel_marketing', label: 'Marketing', detail: 'Su Inicio muestra agenda, campañas, cupones y ventas por departamento, y se abre la página Clientes.' }
+  ] }
 ];
 
 const GOAL_FIELDS = [
@@ -92,7 +54,7 @@ export default function PanelsAdmin({ token }) {
   }, [token]);
 
   const toggle = async (panel) => {
-    if (!panel.available || busy) return;
+    if (busy) return;
     setBusy(true);
     try {
       const data = await apiRequest('/api/admin/features', {
@@ -130,67 +92,36 @@ export default function PanelsAdmin({ token }) {
     }
   };
 
-  if (!features) return <p className="dashboard-muted">Cargando paneles…</p>;
+  if (!features) return <p className="ad-loading">Cargando…</p>;
+  const dirty = goals && GOAL_FIELDS.some((field) => String(goalDraft[field.key] ?? '') !== String(goals[field.key] ?? ''));
 
   return (
-    <div className="panels-admin">
-      <h3 className="panels-title">Paneles por área</h3>
-      <p className="panels-sub">
-        Cada área puede tener su propio Inicio con la información que le importa. Actívalos aquí; el Inicio genérico sigue disponible para el resto.
-      </p>
-
-      <div className="panels-grid">
-        {PANELS.map((panel) => {
-          const on = Boolean(features[panel.key]);
-          return (
-            <div key={panel.key} className={`panels-card ${!panel.available ? 'is-soon' : ''} ${on ? 'is-on' : ''}`}>
-              <div className="panels-card-head">
-                <span className="panels-card-name">{panel.icon} {panel.label}</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  className={`panels-switch ${on ? 'is-on' : ''}`}
-                  disabled={!panel.available || busy}
-                  onClick={() => toggle(panel)}
-                >
-                  <span className="panels-switch-knob" />
-                </button>
-              </div>
-              <p className="panels-card-detail">{panel.detail}</p>
-              {panel.available && (
-                <span className={`panels-state ${on ? 'is-on' : ''}`}>{on ? 'Activado' : 'Desactivado'}</span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
+    <>
       {goals && (
-        <div className="panels-goals card">
-          <div className="panels-goals-head">
-            <div>
-              <h4>Metas de ventas</h4>
-              <p className="panels-sub">Alimentan el Panel de Ventas: cumplimiento por vendedor y del equipo.</p>
-            </div>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={saveGoals}>Guardar metas</button>
-          </div>
-          <div className="panels-goals-grid">
+        <form className="ad-card" onSubmit={(event) => { event.preventDefault(); saveGoals(); }}>
+          <h3>Metas de cada mes</h3>
+          <div className="ad-fields is-three">
             {GOAL_FIELDS.map((field) => (
-              <label key={field.key} className="panels-goal-field">
-                {field.label}
-                <input
-                  type="number"
-                  min="0"
-                  step={field.step}
-                  value={goalDraft[field.key] ?? ''}
-                  onChange={(e) => setGoalDraft({ ...goalDraft, [field.key]: e.target.value })}
-                />
+              <label key={field.key} className="ad-field">
+                <span>{field.label}</span>
+                <input type="number" min="0" step={field.step} value={goalDraft[field.key] ?? ''} onChange={(event) => setGoalDraft({ ...goalDraft, [field.key]: event.target.value })} />
               </label>
             ))}
           </div>
-        </div>
+          {dirty && <button type="submit" className="btn btn-primary ad-add" disabled={busy}>Guardar metas</button>}
+        </form>
       )}
-    </div>
+      {FEATURES.map((group) => (
+        <section key={group.title} className="ad-card">
+          <h3>{group.title}</h3>
+          {group.rows.map((feature) => (
+            <div key={feature.key} className="ad-setting">
+              <span>{feature.label}<small>{feature.detail}</small></span>
+              <Switch on={Boolean(features[feature.key])} label={feature.label} disabled={busy} onChange={() => toggle(feature)} />
+            </div>
+          ))}
+        </section>
+      ))}
+    </>
   );
 }

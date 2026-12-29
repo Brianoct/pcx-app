@@ -108,41 +108,13 @@ function GeoDestinosAdmin({ token }) {
 
   return (
     <div className="geo-admin">
-      <div className="geo-admin-head">
-        <div>
-          <h3>Destinos de envío</h3>
-          <p className="geo-admin-sub">Catálogo: departamento → provincia → municipio.</p>
-        </div>
-        <button type="button" className="geo-admin-refresh" onClick={loadSummary} disabled={loading}>
-          {loading ? 'Actualizando…' : 'Actualizar'}
-        </button>
-      </div>
-
       {error && <p className="geo-admin-alert geo-admin-alert-error">{error}</p>}
       {message && <p className="geo-admin-alert geo-admin-alert-ok">{message}</p>}
 
-      <div className="geo-admin-cards">
-        <div className="geo-admin-card">
-          <strong>{counts.total ?? '—'}</strong>
-          <span>Cotizaciones totales</span>
-        </div>
-        <div className="geo-admin-card geo-admin-card-ok">
-          <strong>{counts.clasificado ?? '—'}</strong>
-          <span>Con municipio del catálogo</span>
-        </div>
-        <div className="geo-admin-card geo-admin-card-warn">
-          <strong>{counts.pendiente ?? '—'}</strong>
-          <span>Pendientes con texto libre</span>
-        </div>
-        <div className="geo-admin-card">
-          <strong>{counts.solo_departamento ?? '—'}</strong>
-          <span>Solo departamento</span>
-        </div>
-        <div className="geo-admin-card">
-          <strong>{counts.sin_destino ?? '—'}</strong>
-          <span>Sin destino registrado</span>
-        </div>
-      </div>
+      <p className="geo-admin-sum">
+        <strong>{counts.clasificado ?? 0}</strong> de {counts.total ?? 0} cotizaciones tienen municipio. Faltan <strong>{counts.pendiente ?? 0}</strong> con texto escrito a mano;
+        {' '}{counts.solo_departamento ?? 0} solo tienen departamento y {counts.sin_destino ?? 0} no tienen destino.
+      </p>
 
       <div className="geo-admin-run">
         <div>
@@ -167,7 +139,7 @@ function GeoDestinosAdmin({ token }) {
       <div className="geo-admin-unmatched">
         <h4>Textos sin clasificar {unmatched.length > 0 && <span className="geo-admin-count">{unmatched.length}</span>}</h4>
         {unmatched.length === 0 ? (
-          <p className="geo-admin-status">🎉 No quedan textos de destino sin clasificar.</p>
+          <p className="geo-admin-status">No quedan destinos sin clasificar.</p>
         ) : (
           <ul className="geo-admin-list">
             {unmatched.map((item) => {
@@ -182,7 +154,7 @@ function GeoDestinosAdmin({ token }) {
                   <div className="geo-admin-assign">
                     {row.selected ? (
                       <span className="geo-admin-chip">
-                        📍 {row.selected.municipio} · Prov. {row.selected.provincia} · {row.selected.departamento}
+                        {row.selected.municipio} · Prov. {row.selected.provincia} · {row.selected.departamento}
                         <button
                           type="button"
                           aria-label="Quitar selección"
