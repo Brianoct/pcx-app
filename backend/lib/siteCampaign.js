@@ -6,7 +6,9 @@
 // Navidad 2026: 15 % en todos los productos, del domingo 20 al miércoles 23
 // de diciembre inclusive, hora de Bolivia (UTC−4). Mientras dura reemplaza a
 // la promo de regalo en el sitio: no se suman.
-const { asPlan, loadPlannedDiscounts } = require('./campaignPlan');
+// campaignPlan usa la base: se carga al leer las programadas. Así las fechas
+// de aquí se comparan con las del sitio en una prueba que no la necesita.
+const planned = () => require('./campaignPlan');
 
 const SITE_CAMPAIGNS = [
   {
@@ -36,10 +38,10 @@ const SITE_CAMPAIGNS = [
 
 // Todas: las del código y las programadas en la app. Se leen en cada pedido,
 // así un cambio vale al instante y el modo práctica usa las suyas.
-const loadSiteCampaigns = async (db) => [...SITE_CAMPAIGNS, ...(await loadPlannedDiscounts(db))];
+const loadSiteCampaigns = async (db) => [...SITE_CAMPAIGNS, ...(await planned().loadPlannedDiscounts(db))];
 
 // Las del código que todavía no terminaron, para no programar otra encima.
-const builtInPlans = (now = Date.now()) => SITE_CAMPAIGNS.filter((c) => now < c.endsAt).map(asPlan);
+const builtInPlans = (now = Date.now()) => SITE_CAMPAIGNS.filter((c) => now < c.endsAt).map(planned().asPlan);
 
 // Campaña vigente en ese instante para el pedido que arma el cliente, o null.
 // `teamOnly`: descuento solo para cotizaciones del equipo.
