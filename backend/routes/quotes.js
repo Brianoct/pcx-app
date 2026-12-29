@@ -12,7 +12,7 @@ const { resolveGeoDestination } = require('../lib/geo');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, getUserDisplayName } = require('../lib/util');
 const { SITE_VENDOR, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
-const { flagWrongNumber, unflagWrongNumber } = require('../lib/sitePhoneCheck');
+const { flagWrongNumber, returnTurnForQuote, unflagWrongNumber } = require('../lib/sitePhoneCheck');
 const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
 
 const router = express.Router();
@@ -1474,12 +1474,19 @@ router.delete('/api/quotes/:id', authenticateToken, async (req, res) => {
     );
     // Comisión: borrar una venta cobrada la revierte en el mes abierto.
     await syncCommissionLedger(client, quoteId, { deleted: true });
+    // Pedido del sitio que llegó por turno y se borra sin vender: el turno
+    // vuelve a quien lo gastó, para que no lo pierda por un pedido eliminado.
+    const turnRow = await client.query(
+      'SELECT user_id, status, origen_detalle, shipping_notes, phone_status FROM quotes WHERE id = $1',
+      [quoteId]
+    );
+    const turnReturned = await returnTurnForQuote(client, turnRow.rows[0]);
     await client.query('DELETE FROM quotes WHERE id = $1', [quoteId]);
     for (const row of affectedCodesRes.rows) {
       await refreshCodeAggregate(client, row.code_id);
     }
     await client.query('COMMIT');
-    return res.json({ message: 'Cotización eliminada', id: quoteId });
+    return res.json({ message: 'Cotización eliminada', id: quoteId, turn_returned: turnReturned });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error(err);
