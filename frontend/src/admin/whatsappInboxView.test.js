@@ -93,4 +93,14 @@ describe('bandeja de WhatsApp: plantillas', () => {
     expect(templateReady({ supported: true, variables: { header: [], body: [] } }, {})).toBe(true);
     expect(templateReady(null, {})).toBe(false);
   });
+
+  it('«Por responder»: el último mensaje es del cliente', () => {
+    const list = [
+      { id: 1, last_inbound_at: '2026-12-29T10:00:00Z', last_outbound_at: null },
+      { id: 2, last_inbound_at: '2026-12-29T10:00:00Z', last_outbound_at: '2026-12-29T10:05:00Z' },
+      { id: 3, last_inbound_at: '2026-12-29T10:10:00Z', last_outbound_at: '2026-12-29T10:05:00Z' },
+      { id: 4, last_inbound_at: null, last_outbound_at: '2026-12-29T10:05:00Z' }
+    ];
+    expect(filterConversations(list, 'waiting').map((c) => c.id)).toEqual([1, 3]);
+  });
 });

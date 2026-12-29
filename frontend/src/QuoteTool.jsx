@@ -2435,6 +2435,7 @@ export default function QuoteTool({ token, user, access }) {
 
       <CustomerHub
         token={token}
+        access={myAccess}
         open={crmOpen}
         onClose={() => setCrmOpen(false)}
         onUseCustomer={applyCustomer}

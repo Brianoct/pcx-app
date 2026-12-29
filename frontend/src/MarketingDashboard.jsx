@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest } from './apiClient';
 import BoliviaSalesMap from './BoliviaSalesMap';
+import { waLink } from './crmRules';
 
 const formatBs = (value) => `${Math.round(Number(value || 0)).toLocaleString('es-BO')} Bs`;
 
@@ -282,7 +283,7 @@ export default function MarketingDashboard({ token }) {
                     {item.phone && (
                       <a
                         className="vd-followup-wa"
-                        href={`https://wa.me/${String(item.phone).replace(/\D/g, '')}`}
+                        href={waLink(item.phone)}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Abrir WhatsApp"
