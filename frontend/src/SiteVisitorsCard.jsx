@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiRequest } from './apiClient';
+import { looksAutomated } from './siteVisitors';
 
 // Visitantes del sitio público: cuántos entran, de dónde llegan y en qué
 // paso del pedido se quedan. Datos de /api/admin/site-stats.
@@ -28,22 +29,25 @@ const pctText = (part, whole) => {
 export default function SiteVisitorsCard({ token }) {
   const [days, setDays] = useState(14);
   const [result, setResult] = useState(null);
+  // Por defecto no se cuentan los visitantes ubicados en otro país.
+  const [scope, setScope] = useState('bolivia');
 
   useEffect(() => {
     let alive = true;
     // El cálculo puede tardar con muchas visitas: se espera más que lo normal
     // y no se reintenta (cada reintento volvía a lanzar el cálculo entero).
-    apiRequest(`/api/admin/site-stats?days=${days}`, { token, timeoutMs: 60000, retries: 0 })
-      .then((data) => { if (alive) setResult({ days, data }); })
-      .catch((err) => { if (alive) setResult({ days, error: err.message || 'No se pudo cargar' }); });
+    apiRequest(`/api/admin/site-stats?days=${days}&scope=${scope}`, { token, timeoutMs: 60000, retries: 0 })
+      .then((data) => { if (alive) setResult({ days, scope, data }); })
+      .catch((err) => { if (alive) setResult({ days, scope, error: err.message || 'No se pudo cargar' }); });
     return () => { alive = false; };
-  }, [token, days]);
+  }, [token, days, scope]);
 
-  const loading = !result || result.days !== days;
+  const loading = !result || result.days !== days || result.scope !== scope;
   const data = !loading ? result.data : null;
   const error = !loading ? result.error : '';
   const maxDay = data ? Math.max(1, ...data.daily.map((d) => d.visitors)) : 1;
   const top = data?.funnel?.[0]?.visitors || 0;
+  const located = data?.places ? data.places.bolivia_visitors + data.places.abroad_visitors + data.places.unknown_visitors : 0;
 
   return (
     <section className="card dashboard-card ls-card sv-card">
@@ -70,7 +74,7 @@ export default function SiteVisitorsCard({ token }) {
             <div className="ls-tile">
               <span className="ls-tile-name">Visitantes</span>
               <strong className="ls-tile-value">{data.visitors}</strong>
-              <span className="ls-tile-detail">personas distintas en {data.days} días</span>
+              <span className="ls-tile-detail">personas distintas en {data.days} días{data.scope === 'bolivia' ? ', sin contar otros países' : ', todos los países'}</span>
             </div>
             <div className="ls-tile">
               <span className="ls-tile-name">Pedidos enviados por la web</span>
@@ -156,7 +160,7 @@ export default function SiteVisitorsCard({ token }) {
           {data.places && (data.places.bolivia_visitors + data.places.abroad_visitors + data.places.unknown_visitors) > 0 && (
             <div className="sv-grid">
               <div>
-                <h4 className="sv-title">Desde Bolivia · {data.places.bolivia_visitors} visitantes ({pct(data.places.bolivia_visitors, top)}%)</h4>
+                <h4 className="sv-title">Desde Bolivia · {data.places.bolivia_visitors} visitantes ({pct(data.places.bolivia_visitors, located)}%)</h4>
                 {data.places.departments.length === 0 ? (
                   <p className="dashboard-muted">Sin visitas desde Bolivia en este periodo.</p>
                 ) : (
@@ -176,7 +180,15 @@ export default function SiteVisitorsCard({ token }) {
                 )}
               </div>
               <div>
-                <h4 className="sv-title">Fuera de Bolivia · {data.places.abroad_visitors} visitantes ({pct(data.places.abroad_visitors, top)}%)</h4>
+                <h4 className="sv-title">Fuera de Bolivia · {data.places.abroad_visitors} visitantes ({pct(data.places.abroad_visitors, located)}%)</h4>
+                {data.places.abroad_visitors > 0 && (
+                  <p className="sv-inline sv-cities">
+                    {scope === 'bolivia' ? 'No están contados en los números de arriba. ' : 'Están contados en los números de arriba. '}
+                    <button type="button" className="sv-link" onClick={() => setScope(scope === 'bolivia' ? 'all' : 'bolivia')}>
+                      {scope === 'bolivia' ? 'Incluirlos' : 'Dejarlos fuera'}
+                    </button>
+                  </p>
+                )}
                 {data.places.countries.length === 0 ? (
                   <p className="dashboard-muted">Sin visitas desde otros países en este periodo.</p>
                 ) : (
@@ -185,6 +197,12 @@ export default function SiteVisitorsCard({ token }) {
                       <li key={c.country}>
                         <div className="sv-funnel-row"><span>{countryName(c.country)}</span><strong>{c.visitors} <em>{pct(c.visitors, data.places.abroad_visitors)}%</em></strong></div>
                         <div className="sv-bar is-soft"><span style={{ width: `${pct(c.visitors, data.places.abroad_visitors)}%` }} /></div>
+                        {Number.isFinite(c.engaged) && (
+                          <p className={`sv-origin ${looksAutomated(c) ? 'is-bot' : ''}`}>
+                            {pct(c.direct, c.visitors)}% sin origen · {pct(c.desktop, c.visitors)}% en computadora · {c.engaged === 0 ? 'nadie avanzó en el pedido' : `${c.engaged} ${c.engaged === 1 ? 'avanzó' : 'avanzaron'} en el pedido`}
+                            {looksAutomated(c) && <strong> · Parece tráfico automático</strong>}
+                          </p>
+                        )}
                       </li>
                     ))}
                   </ul>

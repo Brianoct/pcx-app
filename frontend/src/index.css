@@ -13525,3 +13525,8 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .shop-locate { display: grid; gap: 6px; margin-top: 8px; justify-items: start; }
 .shop-locate small { color: #57534e; font-size: 0.82rem; line-height: 1.35; }
 .shop-total-ship b { font-size: 1rem; }
+
+/* Visitantes del sitio: vista de Bolivia y señales de tráfico automático */
+.sv-link { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 600; color: #1d4ed8; cursor: pointer; text-decoration: underline; }
+.sv-origin { margin: 4px 0 0; font-size: 0.76rem; color: #6b6a66; line-height: 1.4; }
+.sv-origin.is-bot strong { color: #b45309; }
