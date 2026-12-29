@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { checkSendLimit, windowState, runWebhookEvent, retryWebhookEvents } = require('../lib/whatsappSafeguards');
+const { requireInboxAdmin } = require('../lib/whatsapp');
+const { ROLE_KEYS } = require('../lib/rbac');
 
 test('ventana de 24 horas: abierta hasta 24 h después del último mensaje del cliente', () => {
   const now = new Date('2027-01-05T12:00:00Z');
@@ -56,4 +58,16 @@ test('cola del webhook: el reintento procesa lo pendiente y limpia lo viejo', as
     assert.match(db.calls[0].sql, /attempts < \$1/);
     assert.match(db.calls[db.calls.length - 1].sql, /DELETE FROM whatsapp_webhook_events/);
   } finally { pool.query = real; }
+});
+
+test('respuestas rápidas: solo Admin las cambia', () => {
+  const run = (role) => {
+    const out = { next: false, status: null };
+    const res = { status: (code) => { out.status = code; return res; }, json: () => res };
+    requireInboxAdmin({ inboxAccess: role ? { role } : undefined }, res, () => { out.next = true; });
+    return out;
+  };
+  assert.deepEqual(run(ROLE_KEYS.admin), { next: true, status: null });
+  assert.deepEqual(run('ventas'), { next: false, status: 403 });
+  assert.deepEqual(run(null), { next: false, status: 403 });
 });

@@ -3,7 +3,7 @@ const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
 const { resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, parseJsonInput, parseOptionalBoolean } = require('../lib/util');
-const { WHATSAPP_CALLBACK_NO_ID, WHATSAPP_CALLBACK_YES_ID, WHATSAPP_MEDIA_UPLOAD_MAX_BYTES, WHATSAPP_PIPELINE_STAGES, WHATSAPP_VERIFY_TOKEN, assignConversationRoundRobin, buildOutboundWhatsAppPayload, fetchWhatsAppMediaBinary, fetchWhatsAppMediaMeta, guessWhatsAppMessageTypeFromMime, loadEligibleWhatsAppSalesUsers, normalizeWhatsAppFollowupStatus, normalizeWhatsAppPhone, normalizeWhatsAppPipelineStage, notifyWhatsAppInboxRealtime, processInboundWhatsAppMessage, processWhatsAppAppStateSync, processWhatsAppHistorySync, processWhatsAppMessageEchoes, processWhatsAppStatusUpdates, requireWhatsAppInboxAccess, sendWhatsAppMessage, uploadMediaToWhatsApp, verifyWhatsAppWebhookSignature, whatsappMediaUpload } = require('../lib/whatsapp');
+const { WHATSAPP_CALLBACK_NO_ID, WHATSAPP_CALLBACK_YES_ID, WHATSAPP_MEDIA_UPLOAD_MAX_BYTES, WHATSAPP_PIPELINE_STAGES, WHATSAPP_VERIFY_TOKEN, assignConversationRoundRobin, buildOutboundWhatsAppPayload, fetchWhatsAppMediaBinary, fetchWhatsAppMediaMeta, guessWhatsAppMessageTypeFromMime, loadEligibleWhatsAppSalesUsers, normalizeWhatsAppFollowupStatus, normalizeWhatsAppPhone, normalizeWhatsAppPipelineStage, notifyWhatsAppInboxRealtime, processInboundWhatsAppMessage, processWhatsAppAppStateSync, processWhatsAppHistorySync, processWhatsAppMessageEchoes, processWhatsAppStatusUpdates, requireInboxAdmin, requireWhatsAppInboxAccess, sendWhatsAppMessage, uploadMediaToWhatsApp, verifyWhatsAppWebhookSignature, whatsappMediaUpload } = require('../lib/whatsapp');
 
 const { ROLE_KEYS } = require('../lib/rbac');
 const { assertCanSend, loadWindowState, retryWebhookEvents, runWebhookEvent, storeWebhookEvent } = require('../lib/whatsappSafeguards');
@@ -428,7 +428,7 @@ router.get('/api/whatsapp/inbox/shortcuts', authenticateToken, requireWhatsAppIn
   }
 });
 
-router.post('/api/whatsapp/inbox/shortcuts', authenticateToken, requireWhatsAppInboxAccess, async (req, res) => {
+router.post('/api/whatsapp/inbox/shortcuts', authenticateToken, requireWhatsAppInboxAccess, requireInboxAdmin, async (req, res) => {
   try {
     const title = String(req.body?.title || '').trim();
     const replyType = String(req.body?.reply_type || 'text').trim().toLowerCase();
@@ -492,7 +492,7 @@ router.post('/api/whatsapp/inbox/shortcuts', authenticateToken, requireWhatsAppI
   }
 });
 
-router.patch('/api/whatsapp/inbox/shortcuts/:id', authenticateToken, requireWhatsAppInboxAccess, async (req, res) => {
+router.patch('/api/whatsapp/inbox/shortcuts/:id', authenticateToken, requireWhatsAppInboxAccess, requireInboxAdmin, async (req, res) => {
   try {
     const shortcutId = Number.parseInt(req.params.id, 10);
     if (!Number.isInteger(shortcutId) || shortcutId <= 0) return res.status(400).json({ error: 'ID inválido' });
