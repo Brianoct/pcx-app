@@ -113,11 +113,15 @@ export const mediaTypeForFile = (file = {}) => {
 
 export const FILTERS = [
   { key: 'all', label: 'Todos' },
-  { key: 'unread', label: 'No leídos' },
+  { key: 'unread', label: 'Sin leer' },
+  { key: 'waiting', label: 'Por responder' },
   { key: 'unassigned', label: 'Sin asignar', adminOnly: true }
 ];
+// El último mensaje es del cliente: alguien tiene que contestar.
+export const isWaiting = (c = {}) => Boolean(c.last_inbound_at) && (!c.last_outbound_at || new Date(c.last_inbound_at) > new Date(c.last_outbound_at));
 export const filterConversations = (conversations = [], filter = 'all') => {
   if (filter === 'unread') return conversations.filter((c) => Number(c.unread_count) > 0);
+  if (filter === 'waiting') return conversations.filter(isWaiting);
   if (filter === 'unassigned') return conversations.filter((c) => !c.assigned_user_id);
   return conversations;
 };

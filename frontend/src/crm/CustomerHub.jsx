@@ -1,29 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../apiClient';
+import { canAccessPanel } from '../roleAccess';
+import NavIcon from '../NavIcon';
+import { ORIGENES, USOS } from '../segmentacion';
+import {
+  LINE_LABEL, STAGES, agoLabel, boliviaDay, followUpInfo, followUpPresets, formatBs, isDue, localPhone, shortDay, stageLabel, startQuote, waLink
+} from '../crmRules';
+import LostReasonDialog from './LostReasonDialog';
 
-// Reusable CRM module. Used by Cotizar today; designed to drop into Ventas IA
-// unchanged (import CustomerHub + CustomerSearchField and pass the same props).
-
-const PIPELINE_STAGES = [
-  { value: 'contactado', label: 'Contactado' },
-  { value: 'cotizado', label: 'Cotizado' },
-  { value: 'negociando', label: 'Negociando' },
-  { value: 'cliente', label: 'Ganado (cliente)' },
-  { value: 'perdido', label: 'Perdido' },
-  { value: 'inactivo', label: 'Inactivo' }
-];
-const STAGE_LABEL = Object.fromEntries(PIPELINE_STAGES.map((s) => [s.value, s.label]));
-
-const money = (value) => `${Number(value || 0).toFixed(0)} Bs`;
-const shortDate = (value) => {
-  if (!value) return '';
-  try {
-    return new Date(value).toLocaleDateString('es-BO', { day: '2-digit', month: 'short', year: '2-digit' });
-  } catch {
-    return '';
-  }
-};
-const isDue = (customer) => Boolean(customer?.follow_up_at) && customer.follow_up_at <= new Date().toISOString().slice(0, 10);
+// Ficha del cliente y buscador de clientes. La usan Clientes, Embudo, Cotizar
+// y la bandeja de WhatsApp.
 
 // ─── Autocomplete input: type a name, pick an existing customer ──────────────
 export function CustomerSearchField({ token, value, onChange, onPick, placeholder, maxLength, className, inputRef, onEnter, ariaLabel, inputId }) {
@@ -117,13 +103,19 @@ export function CustomerSearchField({ token, value, onChange, onPick, placeholde
   );
 }
 
-// ─── Full hub: list + ficha + seguimiento + pipeline + notas ─────────────────
-export default function CustomerHub({ token, open, onClose, onUseCustomer, initialCustomerId = null }) {
+// ─── Panel lateral: buscador de clientes + ficha ─────────────────────────────
+const EMPTY_CLIENT = { name: '', phone: '', ciudad: '', segmento: '', origen: '' };
+const DATA_FIELDS = ['name', 'phone', 'ciudad', 'department', 'provincia', 'address', 'email', 'segmento', 'origen'];
+const dataOf = (customer = {}) => Object.fromEntries(DATA_FIELDS.map((key) => [key, customer[key] || '']));
+
+// `initialCustomerId`: abre directo esa ficha. `create`: abre el alta, con esos
+// datos ya escritos. `onUseCustomer`: Cotizar elige un cliente de la lista.
+// `onQuote`: qué hacer con «Cotizar» (la bandeja lo liga al chat).
+export default function CustomerHub({ token, access = null, open, onClose, onUseCustomer, onQuote, initialCustomerId = null, create = null }) {
   const [customers, setCustomers] = useState([]);
   const [followUpsDue, setFollowUpsDue] = useState(0);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
-  const [stageFilter, setStageFilter] = useState('');
   const [dueOnly, setDueOnly] = useState(false);
   const [detail, setDetail] = useState(null); // { customer, notes, quotes }
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -131,12 +123,57 @@ export default function CustomerHub({ token, open, onClose, onUseCustomer, initi
   const [noteText, setNoteText] = useState('');
   const [msg, setMsg] = useState('');
   const [creating, setCreating] = useState(false);
-  const [newCustomer, setNewCustomer] = useState({ name: '', phone: '' });
+  const [newCustomer, setNewCustomer] = useState(EMPTY_CLIENT);
   const [sellers, setSellers] = useState([]);
+  const [form, setForm] = useState(null);
+  const [reason, setReason] = useState('');
+  const [losing, setLosing] = useState(false);
+  const sheetRef = useRef(null);
+  const wanted = useRef(null);
 
-  // Sellers list for the "Atiende" (cartera) selector.
+  const customer = detail?.customer || null;
+  const readOnly = detail?.scope === 'read';
+  const canQuote = Boolean(access) && canAccessPanel(access, 'cotizar');
+  const canSeeHistory = Boolean(access) && (canAccessPanel(access, 'historial_global') || canAccessPanel(access, 'historial_individual'));
+  const single = initialCustomerId !== null || Boolean(create);
+  const dirty = Boolean(form && customer) && JSON.stringify(form) !== JSON.stringify(dataOf(customer));
+
+  const openDetail = useCallback(async (customerId) => {
+    wanted.current = customerId;
+    setLoadingDetail(true);
+    setMsg('');
+    try {
+      const data = await apiRequest(`/api/customers/${customerId}`, { token });
+      if (wanted.current !== customerId) return;
+      setDetail(data);
+      setForm(dataOf(data.customer));
+      setReason(data.customer.follow_up_note || '');
+      setNoteText('');
+      setCreating(false);
+    } catch (err) {
+      if (wanted.current === customerId) setMsg(err.message || 'No se pudo cargar el cliente');
+    } finally {
+      if (wanted.current === customerId) setLoadingDetail(false);
+    }
+  }, [token]);
+
+  // Cada vez que se abre empieza limpio: nada de la ficha anterior.
+  const createKey = create ? JSON.stringify(create) : '';
   useEffect(() => {
-    if (!open) return;
+    if (!open) { wanted.current = null; return; }
+    setDetail(null);
+    setMsg('');
+    setNoteText('');
+    setLoadingDetail(false);
+    setCreating(Boolean(createKey));
+    setNewCustomer({ ...EMPTY_CLIENT, ...(createKey ? JSON.parse(createKey) : {}) });
+    if (initialCustomerId !== null) openDetail(initialCustomerId);
+    sheetRef.current?.focus();
+  }, [open, initialCustomerId, createKey, openDetail]);
+
+  // Vendedores para «Atiende».
+  useEffect(() => {
+    if (!open) return undefined;
     let active = true;
     apiRequest('/api/sellers/assignable', { token })
       .then((rows) => { if (active) setSellers(Array.isArray(rows) ? rows : []); })
@@ -144,79 +181,52 @@ export default function CustomerHub({ token, open, onClose, onUseCustomer, initi
     return () => { active = false; };
   }, [open, token]);
 
-  // Open straight on a customer's ficha (e.g. recognized WhatsApp number).
+  const listing = open && !single;
   useEffect(() => {
-    if (open && initialCustomerId) openDetail(initialCustomerId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialCustomerId]);
+    if (!listing) return undefined;
+    let active = true;
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (search.trim()) params.set('search', search.trim());
+        if (dueOnly) params.set('due', '1');
+        const data = await apiRequest(`/api/customers?${params.toString()}`, { token });
+        if (!active) return;
+        setCustomers(Array.isArray(data?.customers) ? data.customers : []);
+        setFollowUpsDue(Number(data?.follow_ups_due || 0));
+      } catch (err) {
+        if (active) setMsg(err.message || 'No se pudieron cargar clientes');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }, search ? 250 : 0);
+    return () => { active = false; clearTimeout(timer); };
+  }, [listing, search, dueOnly, token]);
 
-  const loadList = async () => {
-    setLoading(true);
-    setMsg('');
-    try {
-      const params = new URLSearchParams();
-      if (search.trim()) params.set('search', search.trim());
-      if (stageFilter) params.set('stage', stageFilter);
-      if (dueOnly) params.set('due', '1');
-      const data = await apiRequest(`/api/customers?${params.toString()}`, { token });
-      setCustomers(Array.isArray(data?.customers) ? data.customers : []);
-      setFollowUpsDue(Number(data?.follow_ups_due || 0));
-    } catch (err) {
-      setMsg(err.message || 'No se pudieron cargar clientes');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const timer = setTimeout(loadList, search ? 250 : 0);
-    return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, search, stageFilter, dueOnly]);
-
-  const openDetail = async (customerId) => {
-    setLoadingDetail(true);
-    setMsg('');
-    try {
-      const data = await apiRequest(`/api/customers/${customerId}`, { token });
-      setDetail(data);
-      setNoteText('');
-    } catch (err) {
-      setMsg(err.message || 'No se pudo cargar el cliente');
-    } finally {
-      setLoadingDetail(false);
-    }
-  };
-
-  const patchCustomer = async (fields, { refreshList = false } = {}) => {
-    if (!detail?.customer?.id) return;
+  const patchCustomer = async (fields) => {
+    if (!customer?.id) return false;
     setSaving(true);
     setMsg('');
     try {
-      const data = await apiRequest(`/api/customers/${detail.customer.id}`, {
-        method: 'PATCH',
-        token,
-        body: fields
-      });
+      const data = await apiRequest(`/api/customers/${customer.id}`, { method: 'PATCH', token, body: fields });
       setDetail((prev) => (prev ? { ...prev, customer: { ...prev.customer, ...data.customer } } : prev));
-      if (refreshList) await loadList();
+      setCustomers((prev) => prev.map((c) => (c.id === customer.id ? { ...c, ...data.customer } : c)));
+      return true;
     } catch (err) {
       setMsg(err.message || 'No se pudo guardar');
+      return false;
     } finally {
       setSaving(false);
     }
   };
 
   const addNote = async () => {
-    if (!detail?.customer?.id || !noteText.trim()) return;
+    if (!customer?.id || !noteText.trim()) return;
     setSaving(true);
+    setMsg('');
     try {
-      const data = await apiRequest(`/api/customers/${detail.customer.id}/notes`, {
-        method: 'POST',
-        token,
-        body: { note: noteText.trim() }
-      });
+      const data = await apiRequest(`/api/customers/${customer.id}/notes`, { method: 'POST', token, body: { note: noteText.trim() } });
       setDetail((prev) => (prev ? { ...prev, notes: [data.note, ...prev.notes] } : prev));
       setNoteText('');
     } catch (err) {
@@ -226,292 +236,241 @@ export default function CustomerHub({ token, open, onClose, onUseCustomer, initi
     }
   };
 
-  const createCustomer = async () => {
-    if (!newCustomer.name.trim()) {
-      setMsg('El nombre es requerido');
-      return;
-    }
+  const createCustomer = async (event) => {
+    event.preventDefault();
+    if (!newCustomer.name.trim()) { setMsg('Falta el nombre.'); return; }
     setSaving(true);
     setMsg('');
     try {
-      const data = await apiRequest('/api/customers', {
-        method: 'POST',
-        token,
-        body: { name: newCustomer.name.trim(), phone: newCustomer.phone.trim() || null }
-      });
-      setCreating(false);
-      setNewCustomer({ name: '', phone: '' });
-      await loadList();
+      const body = Object.fromEntries(Object.entries(newCustomer).map(([key, value]) => [key, String(value || '').trim() || null]));
+      const data = await apiRequest('/api/customers', { method: 'POST', token, body });
       await openDetail(data.customer.id);
     } catch (err) {
-      setMsg(err.message || 'No se pudo crear el cliente');
+      // Ese celular ya tiene ficha: se abre en vez de dejar un error.
+      const existing = Number(err?.payload?.customer_id || 0);
+      if (existing) { await openDetail(existing); setMsg('Ese celular ya era de este cliente. Esta es su ficha.'); } else setMsg(err.message || 'No se pudo crear el cliente');
     } finally {
       setSaving(false);
     }
   };
 
-  const editField = (key) => (e) => {
-    const value = e.target.value;
-    setDetail((prev) => (prev ? { ...prev, customer: { ...prev.customer, [key]: value } } : prev));
+  // Datos escritos y sin guardar: pregunta antes de cerrar.
+  const leave = (next) => {
+    if ((dirty || noteText.trim()) && !window.confirm('Hay datos sin guardar en esta ficha. ¿Salir sin guardar?')) return;
+    next();
   };
-
-  const saveFicha = () => patchCustomer({
-    name: detail.customer.name,
-    phone: detail.customer.phone,
-    email: detail.customer.email,
-    department: detail.customer.department,
-    provincia: detail.customer.provincia,
-    address: detail.customer.address,
-    follow_up_at: detail.customer.follow_up_at || null,
-    follow_up_note: detail.customer.follow_up_note
-  }, { refreshList: true });
-
-  const stageCounts = useMemo(() => {
-    const counts = {};
-    for (const customer of customers) {
-      counts[customer.pipeline_stage] = (counts[customer.pipeline_stage] || 0) + 1;
-    }
-    return counts;
-  }, [customers]);
+  const close = () => leave(onClose);
+  const closeRef = useRef(close);
+  useEffect(() => { closeRef.current = close; });
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape') closeRef.current(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
 
   if (!open) return null;
 
+  const setStage = (stage) => {
+    if (stage === customer.pipeline_stage) return;
+    if (stage === 'perdido') setLosing(true); else patchCustomer({ pipeline_stage: stage });
+  };
+  const setFollowUp = (day) => patchCustomer({ follow_up_at: day || null, follow_up_note: day ? (reason.trim() || null) : null }).then((ok) => { if (ok && !day) setReason(''); });
+  const saveReason = () => { if (reason.trim() !== (customer.follow_up_note || '')) patchCustomer({ follow_up_note: reason.trim() || null }); };
+  const quote = () => leave(() => {
+    if (onUseCustomer) { onUseCustomer(customer); onClose(); return; }
+    if (onQuote) { onQuote(customer); return; }
+    onClose();
+    startQuote({ customerName: customer.name, customerPhone: customer.phone || '' });
+  });
+  const editForm = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
+  const editNew = (key) => (event) => setNewCustomer((prev) => ({ ...prev, [key]: event.target.value }));
+  const today = boliviaDay();
+  const title = customer ? customer.name : creating ? 'Nuevo cliente' : single ? 'Cliente' : 'Clientes';
+  const chat = customer ? waLink(customer.phone) : '';
+
   return (
-    <div className="crm-overlay" onClick={onClose}>
-      <div className="crm-sheet" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+    <div className="crm-overlay" onClick={close}>
+      <div className="crm-sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={sheetRef} onClick={(event) => event.stopPropagation()}>
         <div className="crm-head">
+          {!single && (customer || creating) && (
+            <button type="button" className="crm-round" onClick={() => leave(() => { wanted.current = null; setDetail(null); setCreating(false); setMsg(''); })} aria-label="Volver a la lista"><span className="crm-back-arrow"><NavIcon name="chevron" size={18} /></span></button>
+          )}
           <div className="crm-head-title">
-            {detail ? (
-              <button type="button" className="crm-back" onClick={() => { setDetail(null); loadList(); }}>←</button>
-            ) : null}
-            <h3>{detail ? detail.customer.name : 'Clientes'}</h3>
-            {!detail && followUpsDue > 0 && (
-              <span className="crm-due-badge">{followUpsDue} seguimiento{followUpsDue > 1 ? 's' : ''}</span>
-            )}
+            <h3>{title}</h3>
+            {customer && <p>{[customer.phone, customer.ciudad || customer.provincia || customer.department].filter(Boolean).join(' · ') || 'Sin celular'}</p>}
           </div>
-          <button type="button" className="crm-close" onClick={onClose} aria-label="Cerrar">✕</button>
+          <button type="button" className="crm-round" onClick={close} aria-label="Cerrar"><NavIcon name="close" size={18} /></button>
         </div>
 
-        {msg && <div className="crm-msg">{msg}</div>}
+        {msg && <div className="crm-msg" role="status">{msg}</div>}
 
-        {!detail ? (
-          <>
-            <div className="crm-toolbar">
-              <input
-                type="text"
-                className="crm-search"
-                placeholder="Buscar por nombre o teléfono…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <button type="button" className="btn btn-secondary" onClick={() => { setCreating((v) => !v); setMsg(''); }}>
-                {creating ? 'Cancelar' : '+ Nuevo'}
-              </button>
-            </div>
-
-            {creating && (
-              <div className="crm-new-form">
-                <input
-                  type="text"
-                  className="crm-search"
-                  placeholder="Nombre *"
-                  value={newCustomer.name}
-                  onChange={(e) => setNewCustomer((prev) => ({ ...prev, name: e.target.value }))}
-                />
-                <input
-                  type="text"
-                  className="crm-search"
-                  placeholder="Teléfono"
-                  value={newCustomer.phone}
-                  onChange={(e) => setNewCustomer((prev) => ({ ...prev, phone: e.target.value }))}
-                />
-                <button type="button" className="btn btn-primary" disabled={saving} onClick={createCustomer}>
-                  {saving ? 'Creando…' : 'Crear cliente'}
-                </button>
-              </div>
-            )}
-
-            <div className="crm-stage-filter">
-              <button
-                type="button"
-                className={`crm-stage-pill ${stageFilter === '' && !dueOnly ? 'is-active' : ''}`}
-                onClick={() => { setStageFilter(''); setDueOnly(false); }}
-              >
-                Todos
-              </button>
-              <button
-                type="button"
-                className={`crm-stage-pill is-due ${dueOnly ? 'is-active' : ''}`}
-                onClick={() => { setDueOnly((v) => !v); setStageFilter(''); }}
-              >
-                Seguimientos {followUpsDue > 0 ? `(${followUpsDue})` : ''}
-              </button>
-              {PIPELINE_STAGES.map((stage) => (
-                <button
-                  key={stage.value}
-                  type="button"
-                  className={`crm-stage-pill ${stageFilter === stage.value ? 'is-active' : ''}`}
-                  onClick={() => { setStageFilter((prev) => (prev === stage.value ? '' : stage.value)); setDueOnly(false); }}
-                >
-                  {stage.label}{stageCounts[stage.value] ? ` ${stageCounts[stage.value]}` : ''}
-                </button>
-              ))}
-            </div>
-
-            <div className="crm-list">
-              {loading ? (
-                <div className="crm-empty">Cargando clientes…</div>
-              ) : customers.length === 0 ? (
-                <div className="crm-empty">Sin clientes que coincidan.</div>
-              ) : customers.map((customer) => (
-                <button key={customer.id} type="button" className="crm-row" onClick={() => openDetail(customer.id)}>
-                  <div className="crm-row-main">
-                    <span className="crm-row-name">{customer.name}</span>
-                    <span className="crm-row-meta">
-                      {customer.phone || 's/tel'}
-                      {customer.quotes_count > 0 && ` · ${customer.quotes_count} cotiz. · ${money(customer.total_spent)}`}
-                      {customer.owner_name && ` · Atiende: ${customer.owner_name}`}
-                    </span>
-                  </div>
-                  <div className="crm-row-side">
-                    {isDue(customer) && <span className="crm-chip is-due">Seguimiento</span>}
-                    <span className={`crm-chip stage-${customer.pipeline_stage}`}>{STAGE_LABEL[customer.pipeline_stage] || customer.pipeline_stage}</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </>
+        {creating ? (
+          <form className="crm-body crm-new-form" onSubmit={createCustomer}>
+            <label>Nombre o taller<input type="text" maxLength={160} value={newCustomer.name} onChange={editNew('name')} autoFocus={!newCustomer.name} /></label>
+            <label>Celular<input type="tel" inputMode="tel" maxLength={40} value={newCustomer.phone} onChange={editNew('phone')} /></label>
+            <label>Ciudad<input type="text" maxLength={120} value={newCustomer.ciudad} onChange={editNew('ciudad')} /></label>
+            <label>¿Dónde usa el tablero?
+              <select value={newCustomer.segmento} onChange={editNew('segmento')}><option value="">Sin dato</option>{USOS.map((u) => <option key={u.key} value={u.key}>{u.label}</option>)}</select>
+            </label>
+            <label>¿Cómo nos conoció?
+              <select value={newCustomer.origen} onChange={editNew('origen')}><option value="">Sin dato</option>{ORIGENES.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>
+            </label>
+            <button type="submit" className="btn btn-primary crm-main-btn" disabled={saving || !newCustomer.name.trim()}>{saving ? 'Guardando…' : 'Guardar cliente'}</button>
+          </form>
         ) : loadingDetail ? (
           <div className="crm-empty">Cargando ficha…</div>
-        ) : (
-          <div className="crm-detail">
-            {onUseCustomer && (
-              <button
-                type="button"
-                className="btn btn-primary crm-use-btn"
-                onClick={() => { onUseCustomer(detail.customer); onClose(); }}
-              >
-                Usar en cotización
-              </button>
+        ) : customer ? (
+          <div className="crm-body">
+            <div className="crm-actions">
+              {(onUseCustomer || onQuote || canQuote) && !readOnly && (
+                <button type="button" className="btn btn-primary crm-main-btn" onClick={quote}><NavIcon name="quote" size={17} />{onUseCustomer ? 'Usar en la cotización' : 'Cotizar'}</button>
+              )}
+              {chat && <a className="crm-second-btn" href={chat} target="_blank" rel="noopener noreferrer"><NavIcon name="chat" size={17} />WhatsApp</a>}
+            </div>
+
+            <dl className="crm-stats">
+              <div><dt>Comprado</dt><dd>{formatBs(customer.total_spent)}</dd></div>
+              <div><dt>Compras</dt><dd>{customer.paid_count || 0}</dd></div>
+              <div><dt>Última</dt><dd>{agoLabel(customer.last_paid_at) || 'Ninguna'}</dd></div>
+              <div><dt>Líneas</dt><dd>{(customer.lines_bought || []).map((line) => LINE_LABEL[line]).join(' y ') || 'Ninguna'}</dd></div>
+            </dl>
+
+            {readOnly ? (
+              <section className="crm-section"><h4>Etapa</h4><p className="crm-text">{stageLabel(customer.pipeline_stage)}{customer.owner_name ? ` · Atiende ${customer.owner_name}` : ''}</p></section>
+            ) : (
+              <>
+                <section className="crm-section">
+                  <h4>Seguimiento <span className={`crm-follow-state is-${followUpInfo(customer.follow_up_at, today).kind}`}>{customer.follow_up_at ? followUpInfo(customer.follow_up_at, today).label : 'Sin fecha'}</span></h4>
+                  <div className="crm-pills">
+                    {followUpPresets(today).map((preset) => (
+                      <button key={preset.key} type="button" className={customer.follow_up_at === preset.day ? 'is-active' : ''} aria-pressed={customer.follow_up_at === preset.day} onClick={() => setFollowUp(preset.day)}>{preset.label}</button>
+                    ))}
+                    <input type="date" aria-label="Otra fecha de seguimiento" value={customer.follow_up_at || ''} onChange={(event) => { if (event.target.value) setFollowUp(event.target.value); }} />
+                    {customer.follow_up_at && <button type="button" className="is-done" disabled={saving} onClick={() => setFollowUp('')}><NavIcon name="check" size={14} />Ya lo contacté</button>}
+                  </div>
+                  <input
+                    type="text" className="crm-input" maxLength={300} placeholder="Para qué (ej. confirmar la medida)" aria-label="Motivo del seguimiento"
+                    value={reason} onChange={(event) => setReason(event.target.value)} onBlur={saveReason}
+                    onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                  />
+                </section>
+                <section className="crm-section">
+                  <h4>Etapa</h4>
+                  <div className="crm-pills">
+                    {STAGES.map((stage) => (
+                      <button key={stage.key} type="button" disabled={saving} className={customer.pipeline_stage === stage.key ? 'is-active' : ''} aria-pressed={customer.pipeline_stage === stage.key} onClick={() => setStage(stage.key)}>{stage.label}</button>
+                    ))}
+                  </div>
+                  {customer.pipeline_stage === 'perdido' && customer.lost_reason && <p className="crm-text">Motivo: {customer.lost_reason}</p>}
+                </section>
+              </>
             )}
 
-            <div className="crm-section-label">Atiende (cartera)</div>
-            <select
-              className="crm-search"
-              value={detail.customer.assigned_user_id || ''}
-              disabled={saving || !detail.can_change_owner}
-              onChange={(e) => patchCustomer({ assigned_user_id: e.target.value ? Number(e.target.value) : null }, { refreshList: true })}
-            >
-              <option value="">Sin asignar</option>
-              {sellers.map((seller) => (
-                <option key={seller.id} value={seller.id}>
-                  {seller.display_name || String(seller.email || '').split('@')[0]}
-                </option>
-              ))}
-            </select>
-            <p className="crm-owner-hint">
-              Las nuevas ventas, pedidos web y chats de este cliente se asignan automáticamente a su vendedor.
-              {!detail.can_change_owner && ' Solo Admin puede cambiarlo.'}
-            </p>
-
-            <div className="crm-section-label">Etapa</div>
-            <div className="crm-stage-filter">
-              {PIPELINE_STAGES.map((stage) => (
-                <button
-                  key={stage.value}
-                  type="button"
-                  disabled={saving}
-                  className={`crm-stage-pill ${detail.customer.pipeline_stage === stage.value ? 'is-active' : ''}`}
-                  onClick={() => patchCustomer({ pipeline_stage: stage.value })}
-                >
-                  {stage.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="crm-section-label">Datos</div>
-            <div className="crm-ficha-grid">
-              <label>Nombre<input value={detail.customer.name || ''} onChange={editField('name')} /></label>
-              <label>Teléfono<input value={detail.customer.phone || ''} onChange={editField('phone')} /></label>
-              <label>Departamento<input value={detail.customer.department || ''} onChange={editField('department')} /></label>
-              <label>Provincia<input value={detail.customer.provincia || ''} onChange={editField('provincia')} /></label>
-              <label>Email<input value={detail.customer.email || ''} onChange={editField('email')} /></label>
-              <label>Dirección<input value={detail.customer.address || ''} onChange={editField('address')} /></label>
-            </div>
-
-            <div className="crm-section-label">Seguimiento</div>
-            <div className="crm-followup">
-              <input
-                type="date"
-                value={detail.customer.follow_up_at || ''}
-                onChange={editField('follow_up_at')}
-              />
-              <input
-                type="text"
-                placeholder="Motivo (ej: recotizar tablero)"
-                value={detail.customer.follow_up_note || ''}
-                onChange={editField('follow_up_note')}
-              />
-              {(detail.customer.follow_up_at || detail.customer.follow_up_note) && (
-                <button
-                  type="button"
-                  className="btn btn-secondary crm-followup-clear"
-                  disabled={saving}
-                  onClick={() => {
-                    setDetail((prev) => (prev
-                      ? { ...prev, customer: { ...prev.customer, follow_up_at: '', follow_up_note: '' } }
-                      : prev));
-                    patchCustomer({ follow_up_at: null, follow_up_note: null }, { refreshList: true });
-                  }}
-                >
-                  Quitar
-                </button>
+            <section className="crm-section">
+              <h4>Notas</h4>
+              {!readOnly && (
+                <div className="crm-note-add">
+                  <textarea
+                    rows={2} maxLength={1000} placeholder="Qué hablaron, qué pidió…" aria-label="Nota nueva" value={noteText}
+                    onChange={(event) => setNoteText(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); addNote(); } }}
+                  />
+                  <button type="button" className="crm-second-btn" disabled={saving || !noteText.trim()} onClick={addNote}>Agregar</button>
+                </div>
               )}
-            </div>
-
-            <button type="button" className="btn btn-secondary crm-save-btn" disabled={saving} onClick={saveFicha}>
-              {saving ? 'Guardando…' : 'Guardar ficha'}
-            </button>
-
-            <div className="crm-section-label">Notas</div>
-            <div className="crm-note-add">
-              <textarea
-                rows={2}
-                placeholder="Ej: prefiere entregas los viernes…"
-                value={noteText}
-                onChange={(e) => setNoteText(e.target.value)}
-              />
-              <button type="button" className="btn btn-secondary" disabled={saving || !noteText.trim()} onClick={addNote}>Agregar</button>
-            </div>
-            <div className="crm-notes">
-              {detail.notes.length === 0 ? (
-                <div className="crm-empty">Sin notas todavía.</div>
-              ) : detail.notes.map((note) => (
+              {detail.notes.length === 0 && readOnly && <p className="crm-text">Sin notas.</p>}
+              {detail.notes.map((note) => (
                 <div key={note.id} className="crm-note">
-                  <div className="crm-note-text">{note.note}</div>
-                  <div className="crm-note-meta">{note.author || '—'} · {shortDate(note.created_at)}</div>
+                  <div>{note.note}</div>
+                  <small>{[note.author, agoLabel(note.created_at, today)].filter(Boolean).join(' · ')}</small>
                 </div>
               ))}
-            </div>
+            </section>
 
-            <div className="crm-section-label">
-              Historial ({detail.quotes.length}{detail.customer.quotes_count > detail.quotes.length ? ` de ${detail.customer.quotes_count}` : ''})
-            </div>
-            <div className="crm-quotes">
-              {detail.quotes.length === 0 ? (
-                <div className="crm-empty">Sin cotizaciones registradas.</div>
-              ) : detail.quotes.map((quote) => (
-                <div key={quote.id} className="crm-quote-row">
-                  <span className="crm-quote-id">#{quote.id}</span>
-                  <span className="crm-quote-date">{shortDate(quote.created_at)}</span>
-                  <span className={`crm-chip status-${String(quote.status || '').toLowerCase()}`}>{quote.status}</span>
-                  <span className="crm-quote-total">{money(quote.total)}</span>
+            <section className="crm-section">
+              <h4>Cotizaciones <span className="crm-count">{customer.quotes_count ?? detail.quotes.length}</span></h4>
+              {detail.quotes.length === 0 && <p className="crm-text">Todavía no tiene.</p>}
+              {detail.quotes.map((row) => {
+                const cells = (
+                  <>
+                    <strong>N.º {row.id}</strong>
+                    <span className={`crm-status is-${String(row.status || '').toLowerCase()}`}>{row.status}</span>
+                    <small>{agoLabel(row.created_at, today)}</small>
+                    <b>{formatBs(row.total)}</b>
+                  </>
+                );
+                return canSeeHistory
+                  ? <a key={row.id} className="crm-quote" href={`#/history?n=${row.id}`} onClick={(event) => { event.preventDefault(); leave(() => { onClose(); window.location.hash = `#/history?n=${row.id}`; }); }}>{cells}</a>
+                  : <div key={row.id} className="crm-quote">{cells}</div>;
+              })}
+            </section>
+
+            {!readOnly && form && (
+              <section className="crm-section">
+                <h4>Datos</h4>
+                <div className="crm-ficha-grid">
+                  <label>Nombre<input maxLength={160} value={form.name} onChange={editForm('name')} /></label>
+                  <label>Celular<input maxLength={40} inputMode="tel" value={form.phone} onChange={editForm('phone')} /></label>
+                  <label>Dónde usa el tablero
+                    <select value={form.segmento} onChange={editForm('segmento')}><option value="">Sin dato</option>{USOS.map((u) => <option key={u.key} value={u.key}>{u.label}</option>)}</select>
+                  </label>
+                  <label>Cómo nos conoció
+                    <select value={form.origen} onChange={editForm('origen')}><option value="">Sin dato</option>{ORIGENES.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>
+                  </label>
+                  <label>Ciudad<input maxLength={120} value={form.ciudad} onChange={editForm('ciudad')} /></label>
+                  <label>Departamento<input maxLength={120} value={form.department} onChange={editForm('department')} /></label>
+                  <label>Provincia<input maxLength={120} value={form.provincia} onChange={editForm('provincia')} /></label>
+                  <label>Dirección<input maxLength={240} value={form.address} onChange={editForm('address')} /></label>
+                  <label>Correo<input maxLength={160} type="email" value={form.email} onChange={editForm('email')} /></label>
+                  <label>Atiende
+                    <select value={customer.assigned_user_id || ''} disabled={saving || !detail.can_change_owner} onChange={(event) => patchCustomer({ assigned_user_id: event.target.value ? Number(event.target.value) : null })}>
+                      <option value="">Sin asignar</option>
+                      {customer.assigned_user_id && !sellers.some((s) => s.id === customer.assigned_user_id) && <option value={customer.assigned_user_id}>{customer.owner_name || 'Otro usuario'}</option>}
+                      {sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.display_name || String(seller.email || '').split('@')[0]}</option>)}
+                    </select>
+                  </label>
                 </div>
-              ))}
+                <p className="crm-text is-hint">Las próximas ventas, pedidos web y chats de este cliente van a quien lo atiende.{!detail.can_change_owner && ' Solo Admin puede cambiarlo.'}</p>
+              </section>
+            )}
+            {dirty && (
+              <div className="crm-savebar">
+                <button type="button" className="crm-second-btn" disabled={saving} onClick={() => setForm(dataOf(customer))}>Descartar</button>
+                <button type="button" className="btn btn-primary crm-main-btn" disabled={saving || !form.name.trim()} onClick={async () => {
+                  // Solo lo que cambió: guardar el celular no confirma un segmento sugerido.
+                  const before = dataOf(customer);
+                  const changed = Object.fromEntries(Object.entries(form).filter(([key, value]) => value !== before[key]).map(([key, value]) => [key, value.trim() || null]));
+                  if (await patchCustomer(changed)) setForm((prev) => Object.fromEntries(Object.entries(prev).map(([key, value]) => [key, value.trim()])));
+                }}>{saving ? 'Guardando…' : 'Guardar datos'}</button>
+              </div>
+            )}
+          </div>
+        ) : single ? null : (
+          <div className="crm-body">
+            <div className="crm-toolbar">
+              <label className="stk-search crm-search"><NavIcon name="search" size={18} /><input type="search" placeholder="Buscar nombre o celular" aria-label="Buscar cliente" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></label>
+              <button type="button" className="crm-second-btn" onClick={() => { setNewCustomer({ ...EMPTY_CLIENT, ...(/\d{7}/.test(search.replace(/\D/g, '')) ? { phone: localPhone(search) } : { name: search.trim() }) }); setMsg(''); setCreating(true); }}><NavIcon name="plus" size={16} />Nuevo</button>
+            </div>
+            {followUpsDue > 0 && <div className="crm-pills"><button type="button" className={dueOnly ? 'is-active' : ''} aria-pressed={dueOnly} onClick={() => setDueOnly((prev) => !prev)}>Con seguimiento para hoy ({followUpsDue})</button></div>}
+            <div className="crm-list">
+              {loading && customers.length === 0 ? <div className="crm-empty">Cargando clientes…</div>
+                : customers.length === 0 ? <div className="crm-empty">Ningún cliente coincide.</div>
+                  : customers.map((item) => (
+                    <div key={item.id} className="crm-row">
+                      <button type="button" className="crm-row-main" onClick={() => (onUseCustomer ? (onUseCustomer(item), onClose()) : openDetail(item.id))}>
+                        <strong>{item.name}</strong>
+                        <small>{[item.phone || 'Sin celular', item.quotes_count > 0 && `${item.quotes_count} cotiz.`, item.total_spent > 0 && formatBs(item.total_spent), item.owner_name && `Atiende ${item.owner_name}`].filter(Boolean).join(' · ')}</small>
+                      </button>
+                      {isDue(item.follow_up_at, today) && <span className="crm-follow-state is-late" title={item.follow_up_note || undefined}>{shortDay(item.follow_up_at)}</span>}
+                      {onUseCustomer && <button type="button" className="crm-second-btn" onClick={() => openDetail(item.id)}>Ficha</button>}
+                    </div>
+                  ))}
             </div>
           </div>
         )}
       </div>
+      {losing && <LostReasonDialog name={customer?.name || ''} onCancel={() => setLosing(false)} onPick={(picked) => { setLosing(false); patchCustomer({ pipeline_stage: 'perdido', lost_reason: picked }); }} />}
     </div>
   );
 }

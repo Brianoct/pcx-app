@@ -75,7 +75,7 @@ export const NAV_ITEMS = [
     // Para Ventas aparece cuando el admin activa el Panel de Ventas; para
     // Admin y para quien solo lee (Marketing) aparece siempre.
     visibleWhen: (access, features) => Boolean(features?.panel_ventas) || canAccessPanel(access, 'admin') || canAccessPanel(access, 'clientes_lectura'),
-    render: (ctx) => <CrmPanel token={ctx.token} user={ctx.user} />
+    render: (ctx) => <CrmPanel token={ctx.token} access={ctx.access} />
   },
   {
     path: '/whatsapp',
@@ -89,7 +89,7 @@ export const NAV_ITEMS = [
       || (Boolean(features?.whatsapp_inbox_ventas) && canAccessPanel(access, 'cotizar'))
       || (Boolean(features?.whatsapp_inbox_lider) && canAccessPanel(access, 'historial_global'))
     ),
-    render: (ctx) => <WhatsAppInbox token={ctx.token} user={ctx.user} />
+    render: (ctx) => <WhatsAppInbox token={ctx.token} access={ctx.access} />
   },
   {
     path: '/pedidos',

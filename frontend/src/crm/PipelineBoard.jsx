@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../apiClient';
 import CustomerHub from './CustomerHub';
+import LostReasonDialog from './LostReasonDialog';
+import { boliviaDay, followUpInfo, formatBs as money } from '../crmRules';
 
 // Embudo de ventas (estilo Pipedrive): cada cliente con venta abierta es un
 // trato (tarjeta) en la columna de su etapa. Arrastra para cambiar de etapa;
@@ -11,16 +13,14 @@ const STAGE_META = {
   contactado: { label: 'Contactado' },
   cotizado: { label: 'Cotizado' },
   negociando: { label: 'Negociando' },
-  cliente: { label: '✅ Ganado (mes)' },
-  perdido: { label: '❌ Perdido (mes)' }
+  cliente: { label: 'Ganado este mes' },
+  perdido: { label: 'Perdido este mes' }
 };
 const BOARD_STAGES = ['contactado', 'cotizado', 'negociando', 'cliente', 'perdido'];
-const LOST_REASONS = ['Precio', 'Sin respuesta', 'Compró a la competencia', 'Ya no necesita', 'Otro'];
 const ROT_WARN_DAYS = 7;
 const ROT_BAD_DAYS = 14;
 const MAX_CARDS_PER_COLUMN = 40;
 
-const money = (value) => `${Math.round(Number(value || 0)).toLocaleString('es-BO')} Bs`;
 const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 const OWNER_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316', '#6366f1'];
 const ownerColor = (name = '') => {
@@ -29,30 +29,21 @@ const ownerColor = (name = '') => {
   return OWNER_COLORS[hash % OWNER_COLORS.length];
 };
 
-const boliviaToday = () => new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/La_Paz', year: 'numeric', month: '2-digit', day: '2-digit'
-}).format(new Date());
-
 const followUpChip = (card, today) => {
-  if (!card.follow_up_at) return { className: 'is-none', text: '⚠ Sin siguiente paso' };
-  const note = card.follow_up_note ? ` · ${card.follow_up_note}` : '';
-  if (card.follow_up_at < today) {
-    const days = Math.round((new Date(today) - new Date(card.follow_up_at)) / 86400000);
-    return { className: 'is-overdue', text: `Vencida · hace ${days} día${days === 1 ? '' : 's'}${note}` };
-  }
-  if (card.follow_up_at === today) return { className: 'is-today', text: `Hoy${note}` };
-  const short = new Date(`${card.follow_up_at}T12:00:00`).toLocaleDateString('es-BO', { weekday: 'short', day: 'numeric' });
-  return { className: 'is-next', text: `${short}${note}` };
+  if (!card.follow_up_at) return { className: 'is-none', text: 'Sin siguiente paso' };
+  const info = followUpInfo(card.follow_up_at, today);
+  return { className: `is-${info.kind}`, text: `${info.label}${card.follow_up_note ? ` · ${card.follow_up_note}` : ''}` };
 };
 
-export default function PipelineBoard({ token }) {
+export default function PipelineBoard({ token, access }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [dragId, setDragId] = useState(null);
   const [dropStage, setDropStage] = useState(null);
   const [detailCustomerId, setDetailCustomerId] = useState(null);
-  const today = boliviaToday();
+  const [losing, setLosing] = useState(null);
+  const today = boliviaDay();
 
   const load = useCallback(() => {
     apiRequest('/api/customers/pipeline', { token })
@@ -71,17 +62,11 @@ export default function PipelineBoard({ token }) {
     return map;
   }, [data]);
 
-  const moveCard = async (card, stage) => {
+  const moveCard = async (card, stage, reason = '') => {
     if (!card || card.pipeline_stage === stage) return;
+    if (stage === 'perdido' && !reason) { setLosing(card); return; }
     const body = { pipeline_stage: stage };
-    if (stage === 'perdido') {
-      const pick = window.prompt(
-        `¿Por qué se perdió "${card.name}"?\n(${LOST_REASONS.join(' · ')})`,
-        card.lost_reason || ''
-      );
-      if (pick === null) return;
-      body.lost_reason = pick.trim() || 'Sin motivo';
-    }
+    if (stage === 'perdido') body.lost_reason = reason;
     // Optimistic move so the board feels instant during the meeting.
     setData((prev) => prev && ({
       ...prev,
@@ -166,6 +151,7 @@ export default function PipelineBoard({ token }) {
                     onDragStart={() => setDragId(card.id)}
                     onDragEnd={() => setDragId(null)}
                     onClick={() => setDetailCustomerId(card.id)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') setDetailCustomerId(card.id); }}
                     role="button"
                     tabIndex={0}
                   >
@@ -186,7 +172,7 @@ export default function PipelineBoard({ token }) {
                     </div>
                     {rot && (
                       <div className={`pipe-rot ${rot === 'rot-bad' ? 'is-bad' : ''}`}>
-                        🕐 {card.days_since_activity} días sin actividad
+                        {card.days_since_activity} días sin actividad
                       </div>
                     )}
                   </div>
@@ -201,9 +187,10 @@ export default function PipelineBoard({ token }) {
         })}
       </div>
 
-
+      {losing && <LostReasonDialog name={losing.name} onCancel={() => setLosing(null)} onPick={(reason) => { moveCard(losing, 'perdido', reason); setLosing(null); }} />}
       <CustomerHub
         token={token}
+        access={access}
         open={detailCustomerId !== null}
         onClose={() => { setDetailCustomerId(null); load(); }}
         initialCustomerId={detailCustomerId}

@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiRequest, API_BASE } from '../apiClient';
 import CustomerHub from '../crm/CustomerHub';
+import NavIcon from '../NavIcon';
+import { formatBs, localPhone, startQuote } from '../crmRules';
 import {
   FILTERS, TEMPLATE_CATEGORY_LABELS, avatarColor, bubbleText, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
   senderLabel, templatePreview, templateReady, tickFor, timeLabel, unreadTotal, withDayDividers
@@ -18,7 +20,6 @@ const ICONS = {
   hangup: 'M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85a1 1 0 0 1-1.4-.02L.29 13.08a1 1 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a1 1 0 0 1 0 1.41l-2.48 2.48a1 1 0 0 1-1.4.02 11.6 11.6 0 0 0-2.67-1.85 1 1 0 0 1-.56-.9v-3.1A15 15 0 0 0 12 9z',
   mic: 'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z',
   trash: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
-  bell: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
   plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
   more: 'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
   phone: 'M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8z',
@@ -37,10 +38,9 @@ const MEDIA_TYPES = ['image', 'video', 'audio', 'document'];
 
 // Ubicación compartida por el cliente: botón para cotizar el envío local al
 // instante (anillos de Almacén) y saltar a Cotizar con el GPS ya cargado.
-function LocationDeliveryQuote({ message, token, conversation }) {
+function LocationDeliveryQuote({ message, token, prefill, onReply }) {
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
   const loc = message?.location;
   if (!loc || !Number.isFinite(Number(loc.lat)) || !Number.isFinite(Number(loc.lng))) return null;
 
@@ -64,25 +64,7 @@ function LocationDeliveryQuote({ message, token, conversation }) {
     ? `El costo del envío hasta tu ubicación es de ${Number(result.price_bs).toFixed(0)} Bs (${result.city}, a ${result.distance_km} km). 🛵`
     : '';
 
-  const copyReply = async () => {
-    try {
-      await navigator.clipboard.writeText(replyText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch { /* clipboard bloqueado: el texto queda visible para copiar a mano */ }
-  };
-
-  const openCotizar = () => {
-    try {
-      sessionStorage.setItem('pcx.quotePrefill', JSON.stringify({
-        customerName: String(conversation?.contact_name || '').trim(),
-        customerPhone: String(conversation?.contact_phone || '').trim(),
-        conversationId: conversation?.id || null,
-        gps: `${Number(loc.lat)}, ${Number(loc.lng)}`
-      }));
-    } catch { /* sin sessionStorage: Cotizar abre vacío */ }
-    window.location.hash = '#/cotizar';
-  };
+  const openCotizar = () => startQuote({ ...prefill, gps: `${Number(loc.lat)}, ${Number(loc.lng)}` });
 
   return (
     <div className="sia-delivery">
@@ -92,11 +74,11 @@ function LocationDeliveryQuote({ message, token, conversation }) {
         target="_blank"
         rel="noopener noreferrer"
       >
-        📍 {loc.name || loc.address || `${Number(loc.lat).toFixed(5)}, ${Number(loc.lng).toFixed(5)}`}
+        <NavIcon name="pin" size={16} />{loc.name || loc.address || `${Number(loc.lat).toFixed(5)}, ${Number(loc.lng).toFixed(5)}`}
       </a>
       {!result && (
         <button type="button" className="admin-ai-pill" onClick={quoteDelivery} disabled={loading}>
-          {loading ? 'Calculando…' : '🛵 Cotizar envío'}
+          {loading ? 'Calculando…' : 'Cotizar envío'}
         </button>
       )}
       {result && (
@@ -104,17 +86,15 @@ function LocationDeliveryQuote({ message, token, conversation }) {
           {result.in_range ? (
             <>
               <span>
-                ✅ {result.city} · {result.distance_km} km → <strong>{Number(result.price_bs).toFixed(2)} Bs</strong>
+                {result.city}, a {result.distance_km} km: <strong>{Number(result.price_bs).toFixed(2)} Bs</strong>
               </span>
-              <button type="button" className="admin-ai-pill" onClick={copyReply}>
-                {copied ? '✓ Copiado' : 'Copiar respuesta'}
-              </button>
+              <button type="button" className="admin-ai-pill" onClick={() => onReply(replyText)}>Responder con el precio</button>
             </>
           ) : (
-            <span>⚠️ {result.message || 'Fuera de cobertura: cotizar manual'}</span>
+            <span>{result.message || 'Fuera de cobertura: cotizar manual'}</span>
           )}
           <button type="button" className="admin-ai-pill" onClick={openCotizar}>
-            Cotizar con este GPS →
+            Cotizar con esta ubicación
           </button>
         </div>
       )}
@@ -189,7 +169,7 @@ function MediaAttachment({ message, token }) {
 
 const money = (n) => `Bs ${Number(n || 0).toFixed(2)}`;
 
-function SalesAssistant({ token }) {
+function SalesAssistant({ token, access = null }) {
   const [conversations, setConversations] = useState([]);
   const [salesUsers, setSalesUsers] = useState([]);
   // Alcance de quien mira: 'all' (Admin) o 'assigned' (equipo de ventas). El
@@ -201,25 +181,24 @@ function SalesAssistant({ token }) {
   const [selectedId, setSelectedId] = useState(null);
   const [conversation, setConversation] = useState(null);
   const [crmOpen, setCrmOpen] = useState(false);
-  const [crmCustomerId, setCrmCustomerId] = useState(null);
   const [cartera, setCartera] = useState(null);
 
   // Cartera: recognize the incoming number against the customer book so the
   // rep sees who this is (and who attends them) without asking.
-  useEffect(() => {
-    setCartera(null);
-    const digits = String(conversation?.contact_phone || '').replace(/\D/g, '');
+  const contactPhone = conversation?.contact_phone || '';
+  const phoneRef = useRef('');
+  const loadCartera = useCallback(() => {
+    const digits = String(contactPhone).replace(/\D/g, '');
     if (digits.length < 7) return;
-    let active = true;
     apiRequest(`/api/customers?search=${encodeURIComponent(digits.slice(-8))}&limit=1`, { token })
-      .then((data) => {
-        if (!active) return;
-        const match = (data?.customers || [])[0];
-        if (match) setCartera(match);
-      })
+      .then((data) => { if (phoneRef.current === contactPhone) setCartera((data?.customers || [])[0] || null); })
       .catch(() => {});
-    return () => { active = false; };
-  }, [conversation?.contact_phone, token]);
+  }, [contactPhone, token]);
+  useEffect(() => {
+    phoneRef.current = contactPhone;
+    setCartera(null);
+    loadCartera();
+  }, [contactPhone, loadCartera]);
   const [messages, setMessages] = useState([]);
   const [loadingList, setLoadingList] = useState(false);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -301,12 +280,18 @@ function SalesAssistant({ token }) {
   const callEventRef = useRef(() => {});
   const [attaching, setAttaching] = useState(false);
   const [rootTop, setRootTop] = useState(70);
+  const [compact, setCompact] = useState(() => localStorage.getItem('pcx.wa.avisos') === 'no');
+  const draftsRef = useRef(new Map());
   const rootRef = useRef(null);
   const msgsRef = useRef(null);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
   const stickRef = useRef(true);
   const unread = unreadTotal(conversations);
+  const focusReply = (always = false) => window.setTimeout(() => {
+    const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    if (always || !touch) inputRef.current?.focus();
+  }, 0);
 
   // La bandeja ocupa el alto que queda bajo la barra superior.
   useEffect(() => {
@@ -639,10 +624,12 @@ function SalesAssistant({ token }) {
   };
 
   const openConversation = async (id) => {
+    // Lo que estaba escrito y sin enviar espera en su chat.
+    if (selectedId) { if (reply.trim()) draftsRef.current.set(selectedId, reply); else draftsRef.current.delete(selectedId); }
     activeConvRef.current = id;
     setSelectedId(id);
     setSuggestion(null);
-    setReply('');
+    setReply(draftsRef.current.get(id) || '');
     setPicked(new Map());
     setSelectedMsgIds(new Set());
     setMenuOpen(false);
@@ -656,7 +643,8 @@ function SalesAssistant({ token }) {
     } catch (err) {
       setError(err?.message || 'No se pudo abrir la conversación.');
     } finally {
-      setLoadingThread(false);
+      if (activeConvRef.current === id) setLoadingThread(false);
+      focusReply();
     }
   };
 
@@ -712,23 +700,25 @@ function SalesAssistant({ token }) {
 
   const sendReply = async () => {
     const text = reply.trim();
-    if (!selectedId || !text || sending) return;
+    const convId = selectedId;
+    if (!convId || !text || sending) return;
     stickRef.current = true;
     setSending(true);
     setError('');
     try {
-      await apiRequest(`/api/whatsapp/inbox/conversations/${selectedId}/messages`, {
+      await apiRequest(`/api/whatsapp/inbox/conversations/${convId}/messages`, {
         method: 'POST',
         token,
         body: { type: 'text', text }
       });
-      setReply('');
-      await reloadMessages(selectedId);
+      draftsRef.current.delete(convId);
+      if (activeConvRef.current === convId) { setReply(''); await reloadMessages(convId); }
       loadConversations({ silent: true });
     } catch (err) {
       setError(err?.message || 'No se pudo enviar el mensaje.');
     } finally {
       setSending(false);
+      focusReply();
     }
   };
 
@@ -740,13 +730,22 @@ function SalesAssistant({ token }) {
     sendReply();
   };
 
-  // Adjuntar una foto o un archivo desde el equipo.
-  const sendFile = async (event) => {
+  // Adjuntar una foto o un archivo desde el equipo, o pegar una captura.
+  const pickFile = (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
+    sendFile(file);
+  };
+  const onPaste = (event) => {
+    const file = [...(event.clipboardData?.files || [])][0];
+    if (!file) return;
+    event.preventDefault();
+    sendFile(file);
+  };
+  const sendFile = async (file) => {
     if (!file || !selectedId || attaching) return;
     if (file.size > 16 * 1024 * 1024) { setError('El archivo pesa más de 16 MB y WhatsApp no lo acepta.'); return; }
-    if (!window.confirm(`¿Enviar «${file.name}» al cliente por WhatsApp?`)) return;
+    if (!window.confirm(`¿Enviar «${file.name}» a ${contactTitle(conversation)} por WhatsApp?`)) return;
     const convId = selectedId;
     setAttaching(true);
     setError('');
@@ -775,16 +774,7 @@ function SalesAssistant({ token }) {
   // Abre Cotizar con el cliente del chat ya cargado. La cotización queda
   // ligada a esta conversación y su PDF se envía al chat desde Cotizar.
   const openCotizar = (items = []) => {
-    if (!conversation) return;
-    try {
-      sessionStorage.setItem('pcx.quotePrefill', JSON.stringify({
-        customerName: String(conversation.contact_name || '').trim(),
-        customerPhone: String(conversation.contact_phone || '').trim(),
-        conversationId: conversation.id || null,
-        ...(items.length > 0 ? { items } : {})
-      }));
-    } catch { /* sin sessionStorage: Cotizar abre vacío */ }
-    window.location.hash = '#/cotizar';
+    if (conversation) startQuote({ ...quotePrefill, ...(items.length > 0 ? { items } : {}) });
   };
   const togglePicked = (sku) => setPicked((prev) => {
     const next = new Map(prev);
@@ -800,10 +790,18 @@ function SalesAssistant({ token }) {
   ] : [];
 
   const scopeAll = inboxAccess.scope === 'all';
+  // Cliente conocido: su nombre y celular tal como están guardados, para que la
+  // cotización caiga en su ficha. Si no, el celular sin el 591.
+  const quotePrefill = conversation ? {
+    customerName: cartera?.name || String(conversation.contact_name || '').trim(),
+    customerPhone: cartera?.phone || localPhone(conversation.contact_phone),
+    conversationId: conversation.id || null
+  } : null;
   const shownConversations = filterConversations(conversations, filter);
+  const counts = Object.fromEntries(FILTERS.map((f) => [f.key, filterConversations(conversations, f.key).length]));
   const contactTitle = (c) => c?.contact_name || (c?.contact_phone ? `+${String(c.contact_phone).replace(/\D/g, '')}` : '') || 'Sin nombre';
   const rows = withDayDividers(messages);
-  const openCustomerCard = () => { setMenuOpen(false); setCrmCustomerId(cartera ? cartera.id : null); setCrmOpen(true); };
+  const openCustomerCard = () => { setMenuOpen(false); if (conversation) setCrmOpen(true); };
 
   return (
     <div
@@ -849,12 +847,14 @@ function SalesAssistant({ token }) {
             <Icon name="search" />
             <input type="search" value={search} placeholder="Buscar chat" onChange={(e) => setSearch(e.target.value)} aria-label="Buscar chat" />
           </label>
-          <button type="button" className="wa-pill" onClick={() => { setCrmCustomerId(null); setCrmOpen(true); }}>Clientes</button>
+          {(push === 'on' || compact) && (
+            <button type="button" className={`wa-icon-btn wa-bell-btn ${push === 'on' ? 'is-on' : ''}`} onClick={togglePush} disabled={pushBusy} aria-pressed={push === 'on'} aria-label="Avisos de mensajes nuevos"
+              title={push === 'on' ? 'Avisos activos en este equipo. Toca para desactivarlos.' : 'Activar avisos de mensajes nuevos con la aplicación cerrada'}><NavIcon name="bell" size={19} /></button>
+          )}
           <button type="button" className={`wa-icon-btn wa-new ${newOpen ? 'is-on' : ''}`} onClick={() => setNewOpen((v) => !v)} title="Chat nuevo" aria-label="Chat nuevo" aria-expanded={newOpen}><Icon name="plus" /></button>
         </div>
         {newOpen && (
           <form className="wa-new-form" onSubmit={startChat}>
-            <strong>Chat nuevo</strong>
             <input type="tel" inputMode="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Celular (ej. 70012345)" aria-label="Celular" autoFocus />
             <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nombre (opcional)" aria-label="Nombre" maxLength={120} />
             <small>El primer mensaje a un cliente que no escribió sale con una plantilla aprobada.</small>
@@ -866,27 +866,18 @@ function SalesAssistant({ token }) {
         )}
         <div className="wa-filters">
           {FILTERS.filter((f) => !f.adminOnly || scopeAll).map((f) => (
-            <button key={f.key} type="button" className={`wa-chip ${filter === f.key ? 'is-on' : ''}`} onClick={() => setFilter(f.key)}>
-              {f.label}{f.key === 'unread' && unread > 0 ? ` ${unread}` : ''}
+            <button key={f.key} type="button" className={`wa-chip ${filter === f.key ? 'is-on' : ''}`} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
+              {f.label}{f.key !== 'all' && counts[f.key] > 0 && <span>{counts[f.key]}</span>}
             </button>
           ))}
-          <span className={`wa-live ${live ? 'is-on' : ''}`} title={live ? 'Los mensajes nuevos aparecen solos' : 'Sin conexión en vivo: se actualiza cada 25 segundos'}>
-            <i />{live ? '' : 'Reconectando'}
-          </span>
         </div>
-        <div className="wa-push-row">
-          <button
-            type="button"
-            className={`wa-bell ${push === 'on' ? 'is-on' : ''}`}
-            onClick={togglePush}
-            disabled={pushBusy}
-            aria-pressed={push === 'on'}
-            title={push === 'on' ? 'Avisos activos en este equipo. Toca para desactivarlos.' : 'Recibir avisos de mensajes nuevos con la aplicación cerrada'}
-          >
-            <Icon name="bell" />{push === 'on' ? 'Avisos activos' : 'Activar avisos'}
-          </button>
-          {push !== 'on' && <small>Para enterarte de un mensaje nuevo con la aplicación cerrada.</small>}
-        </div>
+        {push !== 'on' && !compact && (
+          <div className="wa-push-row">
+            <button type="button" className="wa-bell" onClick={togglePush} disabled={pushBusy}><NavIcon name="bell" size={16} />Activar avisos de mensajes nuevos</button>
+            <button type="button" className="wa-push-close" aria-label="No mostrar esto" title="Queda en la campana de arriba" onClick={() => { setCompact(true); try { localStorage.setItem('pcx.wa.avisos', 'no'); } catch { /* sin storage */ } }}><NavIcon name="close" size={15} /></button>
+          </div>
+        )}
+        {!live && <p className="wa-live" role="status">Reconectando. Los mensajes se actualizan cada 25 segundos.</p>}
         <div className="wa-list">
           {shownConversations.length === 0 && (
             <p className="wa-empty-list">
@@ -913,7 +904,7 @@ function SalesAssistant({ token }) {
                 </span>
                 <span className="wa-item-bottom">
                   <span className="wa-item-preview">{c.last_message_preview || '—'}</span>
-                  {c.has_overdue_followup && <span className="wa-item-flag" title="Tiene un seguimiento vencido">⏰</span>}
+                  {c.has_overdue_followup && <span className="wa-item-flag" title="Tiene un seguimiento vencido"><NavIcon name="clock" size={15} /></span>}
                   {c.unread_count > 0 && <span className="wa-badge" aria-label={`${c.unread_count} sin leer`}>{c.unread_count > 99 ? '99+' : c.unread_count}</span>}
                 </span>
                 {scopeAll && (
@@ -947,11 +938,12 @@ function SalesAssistant({ token }) {
                 <strong>{conversation ? contactTitle(conversation) : 'Cargando…'}</strong>
                 <small>
                   {cartera
-                    ? `Cliente: ${cartera.name}${cartera.owner_name ? ` · Atiende ${cartera.owner_name}` : ''}`
+                    ? [cartera.quotes_count > 0 && `${cartera.quotes_count} cotiz.`, cartera.total_spent > 0 && `compró ${formatBs(cartera.total_spent)}`, cartera.owner_name && `Atiende ${cartera.owner_name}`, `+${String(conversation?.contact_phone || '').replace(/\D/g, '')}`].filter(Boolean).join(' · ')
                     : [conversation?.contact_name && conversation?.contact_phone ? `+${String(conversation.contact_phone).replace(/\D/g, '')}` : '',
                       conversation?.assigned_user_name ? `Atiende ${conversation.assigned_user_name}` : (scopeAll && conversation ? 'Sin asignar' : '')].filter(Boolean).join(' · ')}
                 </small>
               </button>
+              <button type="button" className="wa-pill wa-card-btn" onClick={openCustomerCard} disabled={!conversation} title={cartera ? 'Ver notas, cotizaciones y seguimiento' : 'Guardar este contacto como cliente'}>{cartera ? 'Ficha' : 'Guardar'}</button>
               <button type="button" className="wa-pill wa-quote" onClick={() => openCotizar()} disabled={!conversation} title="Abrir Cotizar con este cliente ya cargado">Cotizar</button>
               {conversation?.contact_phone && (
                 calls.enabled ? (
@@ -984,7 +976,7 @@ function SalesAssistant({ token }) {
                   <>
                     <div className="wa-menu-backdrop" onClick={() => setMenuOpen(false)} />
                     <div className="wa-menu" role="menu">
-                      <button type="button" role="menuitem" onClick={openCustomerCard}>Ficha del cliente</button>
+                      <button type="button" role="menuitem" onClick={openCustomerCard}>{cartera ? 'Ficha del cliente' : 'Guardar como cliente'}</button>
                       <button type="button" role="menuitem" onClick={openTemplates}>Enviar una plantilla</button>
                       {!conversation?.pending_callback && (
                         <button type="button" role="menuitem" disabled={callbackBusy || windowClosed} onClick={() => { setMenuOpen(false); requestCallback(); }}>
@@ -1016,6 +1008,16 @@ function SalesAssistant({ token }) {
               </div>
             </header>
 
+            {inboxAccess.can_assign && conversation && !conversation.assigned_user_id && (
+              <div className="wa-banner">
+                <span>Nadie atiende este chat.</span>
+                <select className="wa-assign" value="" disabled={assigning} onChange={(e) => { if (e.target.value) assignConversation(e.target.value); }} aria-label="Elegir quién atiende">
+                  <option value="">Elegir vendedor</option>
+                  {salesUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </select>
+                <button type="button" className="wa-pill" onClick={() => assignConversation('auto')} disabled={assigning}>{assigning ? 'Asignando…' : 'Dar por turno'}</button>
+              </div>
+            )}
             {conversation?.pending_callback && (
               <div className="wa-banner">
                 <span>El cliente pidió que lo llamen.</span>
@@ -1042,7 +1044,7 @@ function SalesAssistant({ token }) {
                       {sender && <span className="wa-sender">{sender}</span>}
                       <MediaAttachment message={m} token={token} />
                       {text && <div className="wa-text">{text}</div>}
-                      <LocationDeliveryQuote message={m} token={token} conversation={conversation} />
+                      <LocationDeliveryQuote message={m} token={token} prefill={quotePrefill} onReply={(text) => { setReply(text); focusReply(true); }} />
                       <span className="wa-meta">
                         {timeLabel(m.created_at)}
                         {tick && <span className={`wa-tick is-${tick.kind}`} title={tick.label} aria-label={tick.label}><Icon name={tick.kind === 'sent' ? 'check' : tick.kind === 'failed' ? 'alert' : 'checks'} /></span>}
@@ -1126,7 +1128,7 @@ function SalesAssistant({ token }) {
             )}
 
             <footer className="wa-composer">
-              <input ref={fileRef} type="file" hidden accept="image/jpeg,image/png,application/pdf,video/mp4,audio/*,.doc,.docx,.xls,.xlsx" onChange={sendFile} />
+              <input ref={fileRef} type="file" hidden accept="image/jpeg,image/png,application/pdf,video/mp4,audio/*,.doc,.docx,.xls,.xlsx" onChange={pickFile} />
               {voice === 'recording' ? (
                 <div className="wa-rec" role="status">
                   <button type="button" className="wa-icon-btn" onClick={() => stopVoice(true)} title="Descartar" aria-label="Descartar la nota de voz"><Icon name="trash" /></button>
@@ -1146,8 +1148,10 @@ function SalesAssistant({ token }) {
                   value={reply}
                   onChange={(e) => setReply(e.target.value)}
                   onKeyDown={onComposerKey}
+                  onPaste={onPaste}
                   placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : voice === 'sending' ? 'Enviando nota de voz…' : attaching ? 'Enviando archivo…' : 'Escribe un mensaje'}
-                  disabled={sending || windowClosed}
+                  readOnly={sending}
+                  disabled={windowClosed}
                   aria-label="Mensaje"
                 />
                 {aiEnabled && <button type="button" className={`wa-icon-btn wa-ai-btn ${aiOpen ? 'is-on' : ''}`} onClick={() => setAiOpen((v) => !v)} title="Sugerencias de IA" aria-label="Sugerencias de IA" aria-pressed={aiOpen}>
@@ -1209,7 +1213,7 @@ function SalesAssistant({ token }) {
                 type="button"
                 className="sia-handoff"
                 title="Pasa el borrador al compositor para que Ventas lo revise y envíe"
-                onClick={() => setReply(suggestion.reply_draft || '')}
+                onClick={() => { setReply(suggestion.reply_draft || ''); focusReply(true); }}
               >
                 Usar como respuesta
               </button>
@@ -1243,9 +1247,12 @@ function SalesAssistant({ token }) {
 
       <CustomerHub
         token={token}
+        access={access}
         open={crmOpen}
-        onClose={() => setCrmOpen(false)}
-        initialCustomerId={crmCustomerId}
+        onClose={() => { setCrmOpen(false); loadCartera(); }}
+        onQuote={() => { setCrmOpen(false); openCotizar(); }}
+        initialCustomerId={cartera ? cartera.id : null}
+        create={cartera ? null : { name: String(conversation?.contact_name || '').trim(), phone: localPhone(conversation?.contact_phone), origen: 'whatsapp' }}
       />
     </div>
   );
