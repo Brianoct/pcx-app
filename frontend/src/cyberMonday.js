@@ -119,6 +119,29 @@ export const getCampaign = (now = Date.now(), override = readOverride()) => {
   return { ...CYBER_MONDAY, key: 'cm', name: 'Cyber Monday', endsLabel: 'hasta el jueves 3 de diciembre', phase, live: phase === 'live', teaser };
 };
 
+// Campaña programada por Marketing en la app (GET /api/site/campaign), con la
+// misma forma que las de arriba. El servidor ya aplica su descuento al guardar.
+const WEEKDAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+export const campaignFromServer = (data) => {
+  const percent = Number(data?.percent);
+  const endsAt = Number(data?.ends_at);
+  if (!data?.key || !(percent > 0) || !Number.isFinite(endsAt)) return null;
+  // Último día completo, en hora de Bolivia (UTC−4).
+  const last = new Date(endsAt - 1 - 4 * 3600000);
+  const day = `${WEEKDAYS[last.getUTCDay()]} ${last.getUTCDate()}`;
+  const self = Boolean(data.self_serve_only);
+  const datesLabel = String(data.dates_label || '');
+  return {
+    key: String(data.key), name: String(data.name || 'Promoción'), phase: 'live', live: true, teaser: false,
+    selfPercent: percent, assistedPercent: self ? 0 : percent, selfServeOnly: self,
+    title: self ? `${percent}% off armando tu pedido aquí` : `${percent}% off en todos los productos`,
+    detail: self ? `${datesLabel.charAt(0).toUpperCase()}${datesLabel.slice(1)}. Arma tu pedido aquí y envíalo. Sin compra mínima.` : '',
+    until: day, calendarDates: datesLabel, datesLabel, endsLabel: `hasta el ${day} de ${MONTHS[last.getUTCMonth()]}`,
+    applied: true, replacesGift: true
+  };
+};
+
 // Ofertas de campaña que ya terminaron y dejaron su casilla en el calendario
 // de promos, de la más antigua a la más reciente: la casilla sigue diciendo
 // qué fue (15 % del 20 al 23) en vez de volver a su semana de lunes a domingo

@@ -50,7 +50,7 @@ function Result({ result }) {
       <dl className="st-result">
         <div className="is-sum"><dt>Ventas cobradas</dt><dd>{bs(result.sales)}</dd></div>
         {resultRows(result).map((row) => (
-          <div key={row.key}><dt>{row.label}</dt><dd><small>{percent(row.value, base)}%</small> − {bs(row.value)}</dd></div>
+          <div key={row.key}><dt>{row.label}</dt><dd><small>{percent(row.value, base)}%</small> {row.plus ? '+' : '−'} {bs(row.value)}</dd></div>
         ))}
         <div className={`is-total${result.total < 0 ? ' is-low' : ''}`}><dt>Resultado estimado</dt><dd><small>{percent(result.total, base)}%</small> {bs(result.total)}</dd></div>
       </dl>

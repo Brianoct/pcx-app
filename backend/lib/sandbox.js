@@ -143,12 +143,14 @@ const copyReferenceTable = async (client, table) => {
   );
   if (colsRes.rowCount === 0) return 0;
   const cols = colsRes.rows.map((r) => quoteIdent(r.column_name)).join(', ');
+  // Las campañas no se copian: combos y promos llegan sin la suya.
+  const values = colsRes.rows.map((r) => ({ campaign_id: 'NULL', follows_campaign: 'FALSE' }[r.column_name] || quoteIdent(r.column_name))).join(', ');
   const target = quoteIdent(table);
   // Algunas migraciones insertan filas por defecto (commission_settings,
   // role_panel_defaults…); los valores reales de public deben reemplazarlas.
   await client.query(`DELETE FROM sandbox.${target}`);
   const result = await client.query(
-    `INSERT INTO sandbox.${target} (${cols}) SELECT ${cols} FROM public.${target}`
+    `INSERT INTO sandbox.${target} (${cols}) SELECT ${values} FROM public.${target}`
   );
   return result.rowCount || 0;
 };

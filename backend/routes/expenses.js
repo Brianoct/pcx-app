@@ -1,9 +1,10 @@
 const express = require('express');
 const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
-const { getExpensesAccessScope, mapExpenseRow, normalizeExpensePayload } = require('../lib/expenses');
+const { getExpensesAccessScope, mapExpenseRow, normalizeExpensePayload, pendingRecurring } = require('../lib/expenses');
 const { normalizeText, sanitizePanelAccess } = require('../lib/rbac');
 const { loadUserContext } = require('../lib/users');
+const { clearFinanceCache } = require('../lib/finance');
 const { normalizeDepartmentLabel, parseBooleanLike } = require('../lib/util');
 
 const router = express.Router();
@@ -70,10 +71,17 @@ router.get('/api/expenses', authenticateToken, async (req, res) => {
       `SELECT
          e.id, e.department, e.category, e.concept, e.vendor,
          e.quantity, e.amount, e.currency, e.is_recurring, e.recurrence_period,
-         e.expense_date, e.notes, e.created_by, e.created_at, e.updated_at,
-         u.email AS created_by_email
+         e.expense_date::text AS expense_date, e.notes, e.created_by, e.created_at, e.updated_at,
+         u.email AS created_by_email, last.amount AS previous_amount
        FROM department_expenses e
        LEFT JOIN users u ON u.id = e.created_by
+       -- Uno que se repite: cuánto costó la vez anterior.
+       LEFT JOIN LATERAL (
+         SELECT p.amount FROM department_expenses p
+         WHERE e.is_recurring AND LOWER(p.department) = LOWER(e.department) AND LOWER(p.concept) = LOWER(e.concept)
+           AND p.currency = e.currency AND p.expense_date < e.expense_date
+         ORDER BY p.expense_date DESC, p.id DESC LIMIT 1
+       ) last ON TRUE
        ${whereSql}
        ORDER BY e.expense_date DESC, e.id DESC
        LIMIT 500`,
@@ -86,105 +94,27 @@ router.get('/api/expenses', authenticateToken, async (req, res) => {
   }
 });
 
-router.get('/api/expenses/variance', authenticateToken, async (req, res) => {
+// Lo que se paga siempre y todavía no está en el mes, con su último monto.
+router.get('/api/expenses/pending', authenticateToken, async (req, res) => {
   const userContext = await loadUserContext(req.user.id);
   if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
-  const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
-  const scope = getExpensesAccessScope(userContext, access);
+  const scope = getExpensesAccessScope(userContext, sanitizePanelAccess(userContext.panel_access, userContext.role));
   if (scope.error) return res.status(403).json({ error: scope.error });
-
-  const months = Number.parseInt(req.query?.months, 10);
-  const safeMonths = Number.isInteger(months) ? Math.max(1, Math.min(36, months)) : 6;
-  const limit = Number.parseInt(req.query?.limit, 10);
-  const safeLimit = Number.isInteger(limit) ? Math.max(5, Math.min(200, limit)) : 30;
-  const departmentFilter = normalizeDepartmentLabel(req.query?.department || '');
-  const startDate = new Date();
-  startDate.setMonth(startDate.getMonth() - safeMonths);
-  const startDateText = startDate.toISOString().slice(0, 10);
-
+  const month = String(req.query?.month || '');
+  if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Mes inválido' });
   try {
-    const where = ['e.is_recurring = TRUE', `e.expense_date >= $1::date`];
-    const params = [startDateText];
-
-    if (scope.isAdmin) {
-      if (departmentFilter) {
-        params.push(departmentFilter);
-        where.push(`LOWER(e.department) = LOWER($${params.length})`);
-      }
-    } else {
-      params.push(scope.department);
-      where.push(`LOWER(e.department) = LOWER($${params.length})`);
-    }
-
     const result = await pool.query(
-      `SELECT
-         e.id, e.department, e.concept, e.vendor, e.amount, e.currency,
-         e.recurrence_period, e.expense_date
+      `SELECT e.id, e.department, e.category, e.concept, e.vendor, e.quantity, e.amount, e.currency, e.is_recurring,
+              e.recurrence_period, e.expense_date::text AS expense_date, e.notes, e.created_by
        FROM department_expenses e
-       WHERE ${where.join(' AND ')}
-       ORDER BY LOWER(e.department) ASC, LOWER(e.concept) ASC, COALESCE(e.recurrence_period, '') ASC, e.expense_date DESC, e.id DESC`,
-      params
+       WHERE e.expense_date >= $1::date - INTERVAL '15 months' AND e.expense_date < $1::date + INTERVAL '1 month'
+         AND ($2::text IS NULL OR LOWER(e.department) = LOWER($2))`,
+      [`${month}-01`, scope.isAdmin ? null : scope.department]
     );
-
-    const grouped = new Map();
-    for (const row of result.rows || []) {
-      const key = [
-        normalizeText(row.department || ''),
-        normalizeText(row.concept || ''),
-        String(row.recurrence_period || '')
-      ].join('|');
-      const bucket = grouped.get(key) || [];
-      bucket.push({
-        department: row.department,
-        concept: row.concept,
-        vendor: row.vendor || null,
-        amount: Number(row.amount || 0),
-        recurrence_period: row.recurrence_period || null,
-        expense_date: row.expense_date
-      });
-      grouped.set(key, bucket);
-    }
-
-    const summary = [];
-    for (const entries of grouped.values()) {
-      if (!Array.isArray(entries) || entries.length < 2) continue;
-      const latest = entries[0];
-      const previous = entries[1];
-      const amounts = entries.map((item) => Number(item.amount || 0));
-      const sum = amounts.reduce((acc, value) => acc + value, 0);
-      const deltaAmount = Number(latest.amount || 0) - Number(previous.amount || 0);
-      const previousAmount = Number(previous.amount || 0);
-      const deltaPercent = previousAmount > 0 ? (deltaAmount / previousAmount) * 100 : null;
-      summary.push({
-        department: latest.department,
-        concept: latest.concept,
-        recurrence_period: latest.recurrence_period,
-        samples: entries.length,
-        latest_amount: Number(latest.amount || 0),
-        previous_amount: previousAmount,
-        delta_amount: deltaAmount,
-        delta_percent: deltaPercent,
-        avg_amount: sum / amounts.length,
-        min_amount: Math.min(...amounts),
-        max_amount: Math.max(...amounts),
-        latest_vendor: latest.vendor,
-        previous_vendor: previous.vendor,
-        latest_date: latest.expense_date,
-        previous_date: previous.expense_date
-      });
-    }
-
-    summary.sort((a, b) => {
-      if (b.delta_amount !== a.delta_amount) return b.delta_amount - a.delta_amount;
-      const absDiff = Math.abs(b.delta_amount) - Math.abs(a.delta_amount);
-      if (absDiff !== 0) return absDiff;
-      return String(a.concept || '').localeCompare(String(b.concept || ''), 'es');
-    });
-
-    res.json(summary.slice(0, safeLimit));
+    res.json(pendingRecurring(result.rows, month).map(mapExpenseRow));
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: 'No se pudo calcular variación de gastos recurrentes' });
+    res.status(500).json({ error: 'No se pudieron cargar los gastos pendientes' });
   }
 });
 
@@ -212,7 +142,7 @@ router.post('/api/expenses', authenticateToken, async (req, res) => {
          department, category, concept, vendor, quantity, amount, currency,
          is_recurring, recurrence_period, expense_date, notes, created_by, created_at, updated_at
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date, $11, $12, NOW(), NOW())
-       RETURNING id, department, category, concept, vendor, quantity, amount, currency, is_recurring, recurrence_period, expense_date, notes, created_by, created_at, updated_at`,
+       RETURNING id, department, category, concept, vendor, quantity, amount, currency, is_recurring, recurrence_period, expense_date::text AS expense_date, notes, created_by, created_at, updated_at`,
       [
         normalized.department,
         normalized.category,
@@ -228,6 +158,7 @@ router.post('/api/expenses', authenticateToken, async (req, res) => {
         req.user.id
       ]
     );
+    clearFinanceCache();
     res.status(201).json(mapExpenseRow({ ...result.rows[0], created_by_email: userContext.email }));
   } catch (err) {
     const statusCode = err?.statusCode || 500;
@@ -253,7 +184,7 @@ router.patch('/api/expenses/:id', authenticateToken, async (req, res) => {
 
   try {
     const existingRes = await pool.query(
-      `SELECT id, department, category, concept, vendor, quantity, amount, currency, is_recurring, recurrence_period, expense_date, notes, created_by
+      `SELECT id, department, category, concept, vendor, quantity, amount, currency, is_recurring, recurrence_period, expense_date::text AS expense_date, notes, created_by
        FROM department_expenses
        WHERE id = $1`,
       [expenseId]
@@ -323,7 +254,7 @@ router.patch('/api/expenses/:id', authenticateToken, async (req, res) => {
            notes = $11,
            updated_at = NOW()
        WHERE id = $12
-       RETURNING id, department, category, concept, vendor, quantity, amount, currency, is_recurring, recurrence_period, expense_date, notes, created_by, created_at, updated_at`,
+       RETURNING id, department, category, concept, vendor, quantity, amount, currency, is_recurring, recurrence_period, expense_date::text AS expense_date, notes, created_by, created_at, updated_at`,
       [
         nextDepartment,
         nextCategory,
@@ -341,6 +272,7 @@ router.patch('/api/expenses/:id', authenticateToken, async (req, res) => {
     );
 
     const row = result.rows[0];
+    clearFinanceCache();
     const ownerRes = await pool.query('SELECT email FROM users WHERE id = $1', [row.created_by]);
     res.json(mapExpenseRow({ ...row, created_by_email: ownerRes.rows[0]?.email || null }));
   } catch (err) {
@@ -377,6 +309,7 @@ router.delete('/api/expenses/:id', authenticateToken, async (req, res) => {
       return res.status(403).json({ error: 'No autorizado para eliminar este gasto' });
     }
     await pool.query('DELETE FROM department_expenses WHERE id = $1', [expenseId]);
+    clearFinanceCache();
     res.json({ message: 'Gasto eliminado', id: expenseId });
   } catch (err) {
     console.error(err);

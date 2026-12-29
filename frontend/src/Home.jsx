@@ -51,11 +51,11 @@ function CampaignLine({ token }) {
   const live = next.kind === 'live';
   const isToday = next.start_date === today;
   return (
-    <button type="button" className={`hm-campaign ${live && isToday ? 'is-now' : ''}`} onClick={() => navigate(live ? '/live' : '/campanas')}>
+    <button type="button" className={`hm-campaign ${live && isToday ? 'is-now' : ''}`} onClick={() => navigate(`/campanas?c=${next.id}`)}>
       <NavIcon name="megaphone" size={17} />
       <span>
         <b>{live ? (isToday ? 'Live hoy' : 'Próximo live') : 'Campaña'}: {next.name}</b>
-        {' · '}{live ? [!isToday && formatCampaignDate(next.start_date), next.live_time].filter(Boolean).join(' · ') || 'hoy' : `hasta el ${formatCampaignDate(next.end_date)}`}
+        {' · '}{live ? [!isToday && formatCampaignDate(next.start_date), next.live_time].filter(Boolean).join(' · ') || 'hoy' : (next.start_date > today ? `empieza el ${formatCampaignDate(next.start_date)}` : `hasta el ${formatCampaignDate(next.end_date)}`)}
       </span>
       <NavIcon name="chevron" size={16} />
     </button>

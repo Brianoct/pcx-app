@@ -13,7 +13,7 @@ import './index.css';
 import PublicPixels from './publicPixels';
 
 const PublicCustomerMenu = lazy(() => import('./PublicCustomerMenu'));
-const ComprasScan = lazy(() => import('./ComprasScan'));
+const ComprasScan = lazy(() => import('./finance/PurchaseScan'));
 const LandingPage = lazy(() => import('./LandingPage'));
 const ContactPage = lazy(() => import('./ContactPage'));
 const CareersPage = lazy(() => import('./CareersPage'));
@@ -94,7 +94,7 @@ function App() {
             {/* El equipo entra por pcxind.com/equipo, o por cualquier enlace de
                 la app. Una dirección que no existe lleva al inicio: ahí llegan
                 los clientes, que no tienen cuenta. */}
-            {['/login', '/equipo', '/produccion-kanban', '/comprar/scan/:token', ...NAV_ITEMS.map((item) => item.path).filter((path) => path !== '/')]
+            {['/login', '/equipo', '/produccion-kanban', '/marketing-calendario', '/live', '/comprar/scan/:token', ...NAV_ITEMS.map((item) => item.path).filter((path) => path !== '/')]
               .map((path) => <Route key={path} path={path} element={enter} />)}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
@@ -141,6 +141,9 @@ function App() {
               ))}
               {/* El Kanban y la Línea son ahora una sola página: Planta. */}
               <Route path="/produccion-kanban" element={<Navigate to="/produccion-linea" replace />} />
+              {/* Calendario y Live viven ahora en Campañas. */}
+              <Route path="/marketing-calendario" element={<Navigate to="/campanas" replace />} />
+              <Route path="/live" element={<Navigate to="/campanas" replace />} />
               <Route path="/comprar/scan/:token" element={<ComprasScan token={token} />} />
               <Route path="/catalogo/:shareToken" element={<PublicCustomerMenu />} />
               <Route path="/menu/:shareToken" element={<PublicCustomerMenu />} />

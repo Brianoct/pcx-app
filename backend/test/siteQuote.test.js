@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const siteQuote = require('../lib/siteQuote');
 const { SITE_VENDOR, validateSiteQuoteInput } = siteQuote;
-const { activeSiteCampaign } = require('../lib/siteCampaign');
+const { SITE_CAMPAIGNS, activeSiteCampaign } = require('../lib/siteCampaign');
 
 // Las pruebas no dependen del día en que corren: por defecto, una fecha sin campaña.
 const SIN_CAMPANA = Date.parse('2026-12-10T12:00:00-04:00');
-const createSiteQuote = (db, body, now = SIN_CAMPANA) => siteQuote.createSiteQuote(db, body, now);
+const createSiteQuote = (db, body, now = SIN_CAMPANA) => siteQuote.createSiteQuote(db, body, now, { campaigns: SITE_CAMPAIGNS });
 
 // Base de datos de mentira: catálogo inventado y una tabla de cotizaciones en memoria.
 const fakeDb = ({ failInsertOnce = false } = {}) => {
@@ -197,7 +197,7 @@ test('con reparto, la cotización nace con vendedor y sigue marcada como del sit
   const db = fakeDb();
   const seen = [];
   const assignOwner = async (_client, input) => { seen.push(input); return { userId: 7, vendorName: 'Carmen', reason: 'turno', reasonText: 'por turno' }; };
-  const saved = await siteQuote.createSiteQuote(db, order({ replaces: 501 }), SIN_CAMPANA, { assignOwner });
+  const saved = await siteQuote.createSiteQuote(db, order({ replaces: 501 }), SIN_CAMPANA, { assignOwner, campaigns: SITE_CAMPAIGNS });
   const row = db.state.quotes[0];
   assert.deepEqual([row.user_id, row.vendor], [7, 'Carmen']);
   assert.match(row.shipping_notes, /^Cotización hecha por el cliente en el sitio web\. Asignada automáticamente a Carmen \(por turno\)\./);
@@ -211,7 +211,7 @@ test('con reparto, la cotización nace con vendedor y sigue marcada como del sit
 test('si el reparto no asigna o falla, se guarda igual y queda sin vendedor', async () => {
   for (const assignOwner of [async () => null, async () => { throw new Error('sin turno'); }]) {
     const db = fakeDb();
-    const saved = await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner });
+    const saved = await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner, campaigns: SITE_CAMPAIGNS });
     const row = db.state.quotes[0];
     assert.deepEqual([row.user_id, row.vendor], [null, SITE_VENDOR]);
     assert.match(row.shipping_notes, /Sin vendedor asignado\./);
@@ -223,8 +223,8 @@ test('un reintento del mismo envío no vuelve a repartir', async () => {
   const db = fakeDb();
   let calls = 0;
   const assignOwner = async () => { calls += 1; return { userId: 7, vendorName: 'Carmen', reason: 'turno', reasonText: 'por turno' }; };
-  await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner });
-  const again = await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner });
+  await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner, campaigns: SITE_CAMPAIGNS });
+  const again = await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner, campaigns: SITE_CAMPAIGNS });
   assert.equal(again.duplicate, true);
   assert.equal(calls, 1);
 });
@@ -245,7 +245,7 @@ test('entrega local con ubicación: el servidor calcula el envío y lo suma al t
   const calls = [];
   const quoteDelivery = async (point) => { calls.push(point); return { in_range: true, price_bs: 25, distance_km: 4.2, label: 'Envío local Cochabamba · 4.2 km (hasta 5 km)' }; };
   // El precio que manda el navegador se ignora: solo cuenta la ubicación.
-  const saved = await siteQuote.createSiteQuote(db, order({ city: 'Cochabamba', gps: { lat: -17.3895123456, lng: -66.1568 }, delivery_fee: 1 }), SIN_CAMPANA, { quoteDelivery });
+  const saved = await siteQuote.createSiteQuote(db, order({ city: 'Cochabamba', gps: { lat: -17.3895123456, lng: -66.1568 }, delivery_fee: 1 }), SIN_CAMPANA, { quoteDelivery, campaigns: SITE_CAMPAIGNS });
   assert.deepEqual(calls, [{ lat: -17.389512, lng: -66.1568, city: 'Cochabamba' }]);
   const row = db.state.quotes[0];
   assert.equal(saved.delivery_fee, 25);
@@ -269,7 +269,7 @@ test('entrega local: fuera de cobertura, sin ubicación u otra ciudad se guarda 
   try {
     for (const [body, quoteDelivery] of cases) {
       const db = fakeDb();
-      const saved = await siteQuote.createSiteQuote(db, body, SIN_CAMPANA, { quoteDelivery });
+      const saved = await siteQuote.createSiteQuote(db, body, SIN_CAMPANA, { quoteDelivery, campaigns: SITE_CAMPAIGNS });
       assert.equal(saved.delivery_fee, null, body.request_key);
       assert.equal(saved.total, saved.subtotal, body.request_key);
       assert.match(db.state.quotes[0].shipping_notes, /El envío no está cotizado ni incluido en el total/);

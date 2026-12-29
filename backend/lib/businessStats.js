@@ -5,7 +5,7 @@
 //  · Un mes en curso se compara con los mismos días del mes anterior.
 //  · Cada producto recibe su parte de lo realmente cobrado: el descuento de la
 //    cotización se reparte entre sus líneas y el envío local queda aparte.
-//  · Resultado = ventas − costo de productos − comisiones − gastos − campañas.
+//  · Resultado = ventas + otros ingresos − costo de productos − comisiones − gastos − campañas.
 //    El costo es el de hoy en Estructura; lo que no lo tiene se avisa.
 const { pool } = require('../db');
 const { computeTeamCommissions } = require('./commissionTeam');
@@ -260,7 +260,7 @@ const loadBusinessStats = async ({ month, year, months, now } = {}, db = pool) =
   const today = toDb(period.local);
 
   const [soldRes, dailyRes, historyRes, quotesRes, prevQuotesRes, openRes, usersRes, goalsRes, expensesRes, campaignRes,
-    newCustomersRes, qualityRes, stockRes, recentRes, comboItemsRes, margins, ...commissions] = await Promise.all([
+    newCustomersRes, qualityRes, stockRes, recentRes, comboItemsRes, otherIncomeRes, margins, ...commissions] = await Promise.all([
     db.query(SOLD_ROWS, [...range, ...prevRange]),
     db.query(
       `SELECT to_char(${LOCAL_DAY}, 'YYYY-MM-DD') AS day, SUM(total) AS sales FROM commission_entries
@@ -327,6 +327,10 @@ const loadBusinessStats = async ({ month, year, months, now } = {}, db = pool) =
       [today]
     ),
     db.query('SELECT combo_id, UPPER(sku) AS sku, quantity FROM combo_items'),
+    db.query(
+      'SELECT COALESCE(SUM(amount), 0) AS amount FROM other_income WHERE income_date >= $1::date AND income_date < $2::date',
+      [period.start.toISOString().slice(0, 10), period.end.toISOString().slice(0, 10)]
+    ),
     computeRentabilidad({}),
     ...periodMonths.map((date) => computeTeamCommissions(date.getUTCMonth() + 1, date.getUTCFullYear()))
   ]);
@@ -369,6 +373,7 @@ const loadBusinessStats = async ({ month, year, months, now } = {}, db = pool) =
   const foreign = expensesRes.rows.length - inBs.length;
   const expenses = sum(inBs, 'amount');
   const campaigns = Number(campaignRes.rows[0]?.amount || 0);
+  const otherIncome = Number(otherIncomeRes.rows[0]?.amount || 0);
   const byCategory = new Map();
   for (const row of inBs) byCategory.set(row.category, (byCategory.get(row.category) || 0) + Number(row.amount || 0));
 
@@ -428,11 +433,12 @@ const loadBusinessStats = async ({ month, year, months, now } = {}, db = pool) =
     result: {
       sales: totals.sales,
       delivery: round2(soldNow.delivery),
+      other_income: round2(otherIncome),
       product_cost: round2(productCost),
       commissions: round2(commissionTotal),
       expenses: round2(expenses),
       campaigns: round2(campaigns),
-      total: round2(totals.sales - productCost - commissionTotal - expenses - campaigns),
+      total: round2(totals.sales + otherIncome - productCost - commissionTotal - expenses - campaigns),
       uncosted: { count: uncosted.length, sales: round2(sum(uncosted, 'revenue')), pct: pct(sum(uncosted, 'revenue'), totals.sales) },
       expense_groups: [...byCategory].map(([label, amount]) => ({ label, amount: round2(amount) })).sort((a, b) => b.amount - a.amount),
       overlap: round2(sum(overlapOf(inBs), 'amount')),

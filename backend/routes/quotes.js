@@ -16,6 +16,7 @@ const { flagWrongNumber, returnTurnForQuote, unflagWrongNumber } = require('../l
 const { setReviewFlag } = require('../lib/quoteReview');
 const { addPackSizes, assertChecklistDone, buildPackingItems, canSkipChecklist, isPacked, parsePackageCount } = require('../lib/packing');
 const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
+const { loadSiteCampaigns } = require('../lib/siteCampaign');
 
 const router = express.Router();
 
@@ -210,13 +211,15 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
   // Campaña de descuento del sitio vigente AHORA (hora del servidor), o null.
   let quoteCampaign;
   try {
+    const campaigns = await loadSiteCampaigns();
     const started = beginQuoteSave(idempotencyCacheKey, () => resolveQuoteCampaign({
       // Navidad y demás campañas del sitio: la cotización nueva debe traer al
       // menos ese descuento. Fuera de fecha devuelve null y nada cambia.
       subtotal: subtotalValue,
       total: totalValue,
       deliveryFee: deliveryFields.fee || 0,
-      declaredKey: campaign_key
+      declaredKey: campaign_key,
+      campaigns
     }));
     if (started.busy) {
       return res.status(409).json({ error: 'La cotización ya se está guardando. Espera un momento.' });

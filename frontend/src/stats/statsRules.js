@@ -82,6 +82,7 @@ export const unitChange = (units, before) => {
 
 // El resultado en escalones: cada resta con su parte de las ventas.
 export const resultRows = (result) => [
+  ...(result.other_income > 0 ? [{ key: 'other', label: 'Otros ingresos', value: result.other_income, plus: true }] : []),
   { key: 'cost', label: 'Costo de productos', value: result.product_cost },
   { key: 'commissions', label: 'Comisiones', value: result.commissions },
   { key: 'expenses', label: 'Gastos', value: result.expenses },

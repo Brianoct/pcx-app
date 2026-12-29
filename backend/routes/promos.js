@@ -5,8 +5,11 @@ const express = require('express');
 const crypto = require('crypto');
 const { pool } = require('../db');
 const { authenticateToken, requireRole } = require('../lib/authMiddleware');
+const { normalizeRole } = require('../lib/rbac');
 const { PROMO_TOOL_TYPES, giftRemaining, loadGiftUsage } = require('../lib/promos');
 const { quoteCampaignsPayload } = require('../lib/quoteCampaign');
+const { NOT_WITH_DISCOUNT, TODAY_BO, syncCampaignPromos } = require('../lib/campaignPlan');
+const { loadSiteCampaigns } = require('../lib/siteCampaign');
 
 const router = express.Router();
 
@@ -14,6 +17,40 @@ const router = express.Router();
 // queda en manos del líder (misma línea que la creación de cupones).
 const VIEW_ROLES = ['Marketing', 'Marketing Lider', 'Admin'];
 const MANAGE_ROLES = ['Marketing Lider', 'Admin'];
+
+// Una promo de campaña que todavía se prepara la arma cualquiera de Marketing:
+// no sale a nadie hasta que se programe. Las demás, solo el líder y Admin.
+const requirePromoEditor = async (req, res, next) => {
+  try {
+    const role = normalizeRole(req.user?.role || '');
+    if (MANAGE_ROLES.some((allowed) => normalizeRole(allowed) === role)) return next();
+    if (role !== normalizeRole('Marketing')) return res.status(403).json({ error: 'No autorizado' });
+    const id = Number.parseInt(req.params.id, 10);
+    const target = Number.parseInt(req.body?.campaign_id, 10);
+    const draft = await pool.query(
+      Number.isInteger(id)
+        ? "SELECT 1 FROM promo_tools t JOIN marketing_campaigns c ON c.id = t.campaign_id WHERE t.id = $1 AND t.follows_campaign AND c.status = 'borrador' AND c.kind = 'campana'"
+        : "SELECT 1 FROM marketing_campaigns WHERE id = $1 AND status = 'borrador' AND kind = 'campana'",
+      [Number.isInteger(id) ? id : target || 0]
+    );
+    if (draft.rowCount === 0 || (!Number.isInteger(id) && req.body?.follows_campaign !== true)) {
+      return res.status(403).json({ error: 'Esta promo la cambia el líder de Marketing o Admin' });
+    }
+    return next();
+  } catch (err) {
+    console.error('Error revisando permisos de promo:', err);
+    return res.status(500).json({ error: 'No se pudo revisar el permiso' });
+  }
+};
+
+// Con un descuento en todo ya programado para el equipo, estas no se suman.
+const clashWithDiscount = async (campaignId, tool) => {
+  if (!campaignId || !NOT_WITH_DISCOUNT.includes(tool)) return null;
+  const res = await pool.query(
+    "SELECT name FROM marketing_campaigns WHERE id = $1 AND status = 'anunciada' AND discount_percent IS NOT NULL AND discount_scope <> 'sitio'", [campaignId]
+  );
+  return res.rowCount > 0 ? `«${res.rows[0].name}» ya da un descuento en todos los productos y esta promo no se suma.` : null;
+};
 
 const isValidDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
 
@@ -139,9 +176,17 @@ router.get('/api/promos/active', authenticateToken, async (_req, res) => {
         row.gift_products = (row.gift_products || []).map((item) => ({ ...item, remaining: giftRemaining(row, usage, item.sku) }));
       }
     }
-    // Campaña de descuento del sitio que Cotizar aplica sola, con la hora del
-    // servidor para decidir el corte.
-    res.json({ promos: rows, ...quoteCampaignsPayload() });
+    // Lo que el vendedor puede decir hoy y lo que viene en los próximos días.
+    const guides = await pool.query(
+      `SELECT id, name, kind, start_date::text AS start_date, end_date::text AS end_date, live_time::text AS live_time,
+              discount_percent, discount_scope, seller_note, customer_message, start_date <= ${TODAY_BO} AS live
+       FROM marketing_campaigns
+       WHERE status = 'anunciada' AND end_date >= ${TODAY_BO} AND start_date <= ${TODAY_BO} + 7
+       ORDER BY start_date, id LIMIT 6`
+    );
+    // Campaña de descuento que Cotizar aplica sola, con la hora del servidor
+    // para decidir el corte.
+    res.json({ promos: rows, guides: guides.rows.map((row) => ({ ...row, id: Number(row.id) })), ...quoteCampaignsPayload(Date.now(), await loadSiteCampaigns()) });
   } catch (err) {
     console.error('Error cargando promos activas:', err);
     res.status(500).json({ error: 'No se pudieron cargar promociones activas' });
@@ -186,10 +231,10 @@ router.get('/api/promos/coupon-for-customer', authenticateToken, async (req, res
 router.get('/api/promos', authenticateToken, requireRole(VIEW_ROLES), async (_req, res) => {
   try {
     const result = await pool.query(
-      `SELECT t.id, t.tool, t.name, t.campaign_id, t.active,
+      `SELECT t.id, t.tool, t.name, t.campaign_id, t.active, t.follows_campaign,
               t.starts_on::text AS starts_on, t.ends_on::text AS ends_on,
               t.config, t.winner_code_id, t.drawn_at, t.created_at,
-              c.name AS campaign_name,
+              c.name AS campaign_name, c.status AS campaign_status,
               w.code AS winner_code, w.customer_name AS winner_name, w.customer_phone AS winner_phone,
               (SELECT COUNT(*)::int FROM promo_codes pc WHERE pc.tool_id = t.id) AS codes_count,
               (SELECT COALESCE(SUM(pc.tickets), 0)::int FROM promo_codes pc WHERE pc.tool_id = t.id) AS valid_tickets,
@@ -212,7 +257,7 @@ router.get('/api/promos', authenticateToken, requireRole(VIEW_ROLES), async (_re
 });
 
 // ─── Crear herramienta ──────────────────────────────────────────────────────
-router.post('/api/promos', authenticateToken, requireRole(MANAGE_ROLES), async (req, res) => {
+router.post('/api/promos', authenticateToken, requirePromoEditor, async (req, res) => {
   const tool = String(req.body?.tool || '').trim();
   const name = String(req.body?.name || '').trim();
   const startsOn = req.body?.starts_on || null;
@@ -235,20 +280,31 @@ router.post('/api/promos', authenticateToken, requireRole(MANAGE_ROLES), async (
       const problem = await validateRegaloConfig(config);
       if (problem) return res.status(400).json({ error: problem });
     }
+    const ownCampaign = Number.isInteger(campaignId) && campaignId > 0 ? campaignId : null;
+    const follows = req.body?.follows_campaign === true && Boolean(ownCampaign);
+    if (follows) {
+      const owner = await pool.query("SELECT 1 FROM marketing_campaigns WHERE id = $1 AND kind = 'campana'", [ownCampaign]);
+      if (owner.rowCount === 0) return res.status(404).json({ error: 'Campaña no encontrada' });
+      const clash = await clashWithDiscount(ownCampaign, tool);
+      if (clash) return res.status(409).json({ error: clash });
+    }
     const result = await pool.query(
-      `INSERT INTO promo_tools (tool, name, campaign_id, active, starts_on, ends_on, config, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      `INSERT INTO promo_tools (tool, name, campaign_id, active, starts_on, ends_on, config, created_by, follows_campaign)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
       [
         tool,
         name,
-        Number.isInteger(campaignId) && campaignId > 0 ? campaignId : null,
-        Boolean(req.body?.active),
+        ownCampaign,
+        !follows && Boolean(req.body?.active),
         startsOn,
         endsOn,
         JSON.stringify(config),
-        req.user.id
+        req.user.id,
+        follows
       ]
     );
+    // De campaña: toma sus fechas y se enciende sola si ya está programada.
+    if (follows) await syncCampaignPromos(pool, ownCampaign);
     res.status(201).json({ id: result.rows[0].id, message: 'Herramienta creada' });
   } catch (err) {
     console.error('Error creando promo:', err);
@@ -257,7 +313,7 @@ router.post('/api/promos', authenticateToken, requireRole(MANAGE_ROLES), async (
 });
 
 // ─── Editar / activar / desactivar ──────────────────────────────────────────
-router.patch('/api/promos/:id', authenticateToken, requireRole(MANAGE_ROLES), async (req, res) => {
+router.patch('/api/promos/:id', authenticateToken, requirePromoEditor, async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'ID inválido' });
 
@@ -274,6 +330,9 @@ router.patch('/api/promos/:id', authenticateToken, requireRole(MANAGE_ROLES), as
     if (has('starts_on') && startsOn && !isValidDate(startsOn)) return res.status(400).json({ error: 'Fecha de inicio inválida' });
     if (has('ends_on') && endsOn && !isValidDate(endsOn)) return res.status(400).json({ error: 'Fecha de fin inválida' });
 
+    if (current.follows_campaign && ['active', 'starts_on', 'ends_on', 'campaign_id'].some(has)) {
+      return res.status(409).json({ error: 'Esta promo usa las fechas de su campaña: cámbialas ahí.' });
+    }
     const campaignId = has('campaign_id')
       ? (Number.parseInt(req.body.campaign_id, 10) > 0 ? Number.parseInt(req.body.campaign_id, 10) : null)
       : current.campaign_id;
@@ -297,7 +356,7 @@ router.patch('/api/promos/:id', authenticateToken, requireRole(MANAGE_ROLES), as
   }
 });
 
-router.delete('/api/promos/:id', authenticateToken, requireRole(MANAGE_ROLES), async (req, res) => {
+router.delete('/api/promos/:id', authenticateToken, requirePromoEditor, async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'ID inválido' });
   try {

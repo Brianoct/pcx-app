@@ -11,7 +11,7 @@ const { resolveInventoryScopeByCity } = require('../lib/inventory');
 const { inferProductMenuCategory, loadProductCatalogRows, normalizeProductSku } = require('../lib/products');
 const { parseAndNormalizeQuoteRows } = require('../lib/quotes');
 const { campaignStamp } = require('../lib/quoteCampaign');
-const { campaignPricing, publicCampaign } = require('../lib/siteCampaign');
+const { campaignPricing, loadSiteCampaigns, publicCampaign } = require('../lib/siteCampaign');
 const { canAccessPanel, normalizeText } = require('../lib/rbac');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { normalizeDepartmentLabel } = require('../lib/util');
@@ -279,7 +279,7 @@ router.get('/api/public/menu/:shareToken', async (req, res) => {
       categories: CUSTOMER_MENU_CATEGORIES,
       // Campaña del sitio vigente (Navidad…), según la hora del servidor: la
       // página la muestra y el pedido se guarda con ese descuento.
-      campaign: publicCampaign(),
+      campaign: publicCampaign(Date.now(), await loadSiteCampaigns()),
       products
     });
   } catch (err) {
@@ -455,7 +455,7 @@ router.post('/api/public/menu/:shareToken/order', publicOrderLimiter, async (req
     const subtotal = normalizedLineItems.reduce((sum, row) => sum + Number(row.lineTotal || 0), 0);
     // Misma campaña que el sitio público («con o sin asesor»): el descuento
     // lo decide la hora del servidor, no lo que mande el navegador.
-    const { campaign, discountPercent, total } = campaignPricing(subtotal);
+    const { campaign, discountPercent, total } = campaignPricing(subtotal, Date.now(), await loadSiteCampaigns());
     const promos = campaign ? [campaignStamp(campaign)] : null;
     const cityScope = resolveInventoryScopeByCity(seller.city || '');
     const storeLocation = cityScope?.canonical || 'Cochabamba';

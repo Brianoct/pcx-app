@@ -19,6 +19,7 @@ import QuotePicker, { QtyStepper } from './QuotePicker';
 import CustomerHub, { CustomerSearchField } from './crm/CustomerHub';
 import { looksLikeMapsLink, parseGpsInput } from './gps';
 import { colorLabel, variantKey } from './productVariants';
+import CampaignGuides from './marketing/CampaignGuides';
 import { activeQuoteCampaign, campaignPricing, couponBeatsCampaign, discountedLine, promoReplacedByCampaign, stampFor } from './quoteCampaign';
 import useQuoteCampaign from './useQuoteCampaign';
 import { QUOTE_REVIEW_EVENT, reviewComparison, takeQuoteReview } from './quoteOutbox';
@@ -171,6 +172,8 @@ export default function QuoteTool({ token, user, access }) {
   // Toolchest de marketing: promos activas hoy (envío gratis, sorteo...).
   // El servidor decide qué aplica al guardar; esto es el aviso para el vendedor.
   const [activePromos, setActivePromos] = useState([]);
+  // Campañas de hoy y de los próximos días: guion y mensaje listos.
+  const [guides, setGuides] = useState([]);
 
   // Almacén por defecto: la ciudad del usuario, si es una sede (ahorra un
   // clic y evita el «Selecciona el almacén» al guardar). Quien no tiene sede
@@ -342,6 +345,7 @@ export default function QuoteTool({ token, user, access }) {
         if (!active) return;
         const promos = Array.isArray(data?.promos) ? data.promos : [];
         setActivePromos(promos);
+        setGuides(Array.isArray(data?.guides) ? data.guides : []);
         // Una sola promo vigente: se aplica sola (mismo comportamiento de
         // siempre). Con varias, el vendedor marca cuáles en los chips.
         setSelectedPromoIds(promos.length === 1 ? [promos[0].id] : []);
@@ -549,9 +553,13 @@ export default function QuoteTool({ token, user, access }) {
       product_line: combo.product_line || null,
       isCombo: true,
       comboId: combo.id,
+      onSale: combo.on_sale !== false,
       items: combo.items || []
     }))
   ], [products, combos]);
+  // Un combo de campaña solo se ofrece en sus fechas. En un borrador o una
+  // edición que ya lo tenía sigue saliendo con su precio.
+  const sellableItems = useMemo(() => allItems.filter((item) => item.onSale !== false), [allItems]);
   const itemBySku = useMemo(() => new Map(allItems.map((item) => [normalizeSku(item.sku), item])), [allItems]);
 
   const findItem = (sku) => itemBySku.get(normalizeSku(sku)) || allItems.find((item) => item.sku === sku);
@@ -2032,7 +2040,7 @@ export default function QuoteTool({ token, user, access }) {
           {/* ── Buscador de productos ───────────────────────────────────── */}
           <section className="card qt-card qt-picker-card" aria-label="Agregar productos">
             <QuotePicker
-              items={allItems}
+              items={sellableItems}
               rows={rows}
               priceFor={unitPriceFor}
               stockFor={stockFor}
@@ -2129,6 +2137,7 @@ export default function QuoteTool({ token, user, access }) {
                 </ul>
               )}
 
+              <CampaignGuides guides={guides} />
               {activePromos.length > 0 && (
                 <div className="quote-promo-chips qt-promos">
                   {activePromos.length > 1 && (

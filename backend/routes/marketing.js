@@ -4,6 +4,7 @@ const { pool } = require('../db');
 const { authenticateToken, requireRole } = require('../lib/authMiddleware');
 const { ROLE_KEYS, normalizeRole } = require('../lib/rbac');
 const { createHttpError } = require('../lib/util');
+const { comboOnSale } = require('../lib/campaignPlan');
 const { decodeImageDataUrl } = require('../lib/imageAssets');
 
 const router = express.Router();
@@ -14,9 +15,11 @@ router.get('/api/combos', authenticateToken, async (req, res) => {
     const combosResult = await pool.query(`
       SELECT
         c.id, c.name, c.sf_price, c.cf_price, c.image_url, c.product_line, c.created_at,
-        u.email as created_by_email
+        u.email as created_by_email, c.campaign_id, camp.name AS campaign_name, camp.status AS campaign_status,
+        camp.start_date::text AS campaign_start, camp.end_date::text AS campaign_end, ${comboOnSale('c')} AS on_sale
       FROM combos c
       LEFT JOIN users u ON c.created_by = u.id
+      LEFT JOIN marketing_campaigns camp ON camp.id = c.campaign_id
       ORDER BY c.created_at DESC
     `);
 
@@ -70,9 +73,11 @@ router.post('/api/combos', authenticateToken, requireRole(['Marketing Lider', 'A
   try {
     await client.query('BEGIN');
 
+    // Combo de campaña: nace unido a ella, así nunca sale a la venta antes.
+    const campaignId = Number.parseInt(req.body.campaign_id, 10) || null;
     const comboRes = await client.query(
-      'INSERT INTO combos (name, sf_price, cf_price, product_line, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-      [String(name).trim(), sfNumber, cfNumber, lineValue, req.user.id]
+      'INSERT INTO combos (name, sf_price, cf_price, product_line, created_by, campaign_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+      [String(name).trim(), sfNumber, cfNumber, lineValue, req.user.id, campaignId]
     );
     const comboId = comboRes.rows[0].id;
 

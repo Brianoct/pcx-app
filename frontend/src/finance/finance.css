@@ -1,0 +1,108 @@
+/* Finanzas (.fi-*): resumen del mes, presentación, gastos y compras. */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fi-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.fi-bar .ad-add { margin-left: auto; }
+.fi-month { display: inline-flex; align-items: center; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; }
+.fi-month strong { min-width: 122px; font-size: 0.92rem; font-weight: 700; text-align: center; white-space: nowrap; }
+.fi-month button { display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--shell-ink); }
+.fi-month button:hover:not(:disabled) { background: #eef1f5; }
+.fi-month button:disabled { opacity: 0.3; }
+.fi-result { margin-bottom: 14px; padding: 16px 18px; border-radius: 12px; background: var(--shell-dark); color: #fff; }
+.fi-result small { color: #b9c2d0; font-size: 0.86rem; }
+.fi-result strong { display: block; font-size: 2rem; font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.fi-result strong.is-low { color: #fda4a4; }
+.fi-result p { margin: 4px 0 0; color: #d5dbe5; font-size: 0.92rem; }
+.mk-checks a { color: #1d4ed8; font-weight: 600; }
+.fi-soft { display: block; color: var(--shell-muted); font-size: 0.8rem; }
+a.mk-link { text-decoration: none; }
+
+.fi-lines { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.92rem; }
+.fi-lines :is(th, td) { padding: 9px 0; border: 0; border-top: 1px solid #eceff3; background: none; color: var(--shell-ink); font-weight: 400; text-align: right; vertical-align: top; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fi-lines th:first-child { text-align: left; white-space: normal; }
+.fi-lines th small { display: block; color: var(--shell-muted); font-size: 0.8rem; }
+.fi-lines thead th:nth-child(2) { width: 29%; }
+.fi-lines thead th:nth-child(3) { width: 27%; }
+.fi-lines td:nth-child(2) { font-weight: 600; }
+.fi-lines td:last-child, .fi-lines th:last-child { padding-left: 14px; color: var(--shell-muted); }
+.fi-lines thead th { padding: 0 0 4px; border-top: 0; color: var(--shell-muted); font-size: 0.78rem; }
+.fi-lines tfoot :is(th, td) { border-top: 2px solid var(--shell-ink); }
+.fi-lines tfoot :is(th, td:nth-child(2)) { font-weight: 700; }
+
+.fi-legend { display: flex; gap: 16px; margin: 8px 0 0; font-size: 0.84rem; }
+.fi-legend span::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; background: #2a78d6; vertical-align: -1px; }
+.fi-legend .is-costs::before { background: #eb6834; }
+.fi-cols { display: flex; gap: 6px; margin-top: 8px; border-bottom: 1px solid var(--shell-line); }
+.fi-cols button { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; min-height: 0; padding: 6px 0 4px; border: 0; border-radius: 8px 8px 0 0; background: none; color: var(--shell-muted); font: inherit; font-weight: 400; }
+.fi-cols button[aria-pressed="true"] { background: #f1f4f7; color: var(--shell-ink); }
+.fi-cols b { font-size: 0.76rem; font-weight: 500; white-space: nowrap; }
+.fi-cols small { font-size: 0.8rem; }
+.fi-pair { display: flex; align-items: flex-end; justify-content: center; gap: 2px; width: 100%; height: 120px; }
+.fi-pair i { display: block; width: 14px; border-radius: 4px 4px 0 0; background: #2a78d6; }
+.fi-pair i:only-child { width: 26px; }
+.fi-pair .is-costs { background: #eb6834; }
+.fi-picked { margin: 8px 0 0; color: var(--shell-muted); font-size: 0.88rem; }
+.fi-picked strong { color: var(--shell-ink); font-weight: 600; }
+
+/* ── Presentar ── */
+.fi-present { position: fixed; inset: 0; z-index: 1350; overflow-y: auto; padding: 22px clamp(16px, 5vw, 72px) 60px; background: #fff; color: var(--shell-ink); outline: none; }
+.fi-present > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.fi-present h2 { margin: 0; font-size: clamp(1.6rem, 3.4vw, 2.6rem); font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; }
+.fi-present header small { color: var(--shell-muted); font-size: 0.92rem; }
+.fi-present-tools { display: flex; gap: 8px; }
+.fi-parts { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 22px; }
+.fi-parts button { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 12px; border: 1px solid var(--shell-line); border-radius: 999px; background: #fff; color: var(--shell-muted); font: inherit; font-size: 0.86rem; font-weight: 600; }
+.fi-parts button[aria-pressed="true"] { border-color: var(--shell-dark); color: var(--shell-ink); }
+.fi-present:fullscreen .fi-parts, .fi-present:fullscreen .fi-full { display: none; }
+.fi-board { columns: 2 380px; column-gap: 56px; font-size: 1.06rem; }
+.fi-board > section { break-inside: avoid; margin-bottom: 30px; }
+.fi-board h3 { margin: 0 0 8px; font-size: 1.2rem; font-weight: 700; }
+.fi-headline { column-span: all; display: flex; flex-wrap: wrap; gap: 18px 56px; }
+.fi-headline small { display: block; color: var(--shell-muted); font-size: 1rem; }
+.fi-headline strong { display: block; font-size: clamp(1.8rem, 4.4vw, 3.4rem); font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.fi-headline strong.is-bad { color: var(--shell-danger); }
+.fi-headline span { color: var(--shell-muted); }
+.fi-board .fi-lines { font-size: 1.04rem; }
+.fi-board .fi-pair { height: 190px; }
+.fi-board .is-notes p { margin: 0; white-space: pre-line; line-height: 1.5; }
+
+/* ── Gastos y compras ── */
+.fi-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.fi-total strong { font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fi-cats { display: grid; gap: 2px; }
+.fi-cats button { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 0 10px; margin: 0 -10px; overflow: hidden; border: 0; border-radius: 8px; background: none; color: var(--shell-ink); font: inherit; font-size: 0.9rem; font-weight: 400; text-align: left; }
+.fi-cats button::before { content: ''; position: absolute; left: 10px; bottom: 4px; width: calc((100% - 20px) * var(--share)); height: 4px; border-radius: 2px; background: #2a78d6; }
+.fi-cats button:hover { background: #f1f4f7; }
+.fi-cats button[aria-pressed="true"] { background: #e8f0ff; font-weight: 600; }
+.fi-cats b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.fi-pending { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.fi-pending button { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 0; min-height: 48px; padding: 5px 12px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; color: var(--shell-ink); font: inherit; font-size: 0.9rem; font-weight: 600; text-align: left; }
+.fi-pending button:hover { background: #f5f7f9; }
+.fi-pending small { color: var(--shell-muted); font-size: 0.8rem; font-weight: 400; }
+.fi-day { margin: 16px 0 6px; color: var(--shell-muted); font-size: 0.84rem; font-weight: 600; }
+.fi-row { grid-template-columns: minmax(0, 1fr) auto; }
+.fi-row .is-up { color: #b45309; }
+.fi-find { margin: 0 0 4px; }
+.fi-find .stk-search { position: relative; top: auto; margin: 0; padding: 0; background: none; }
+.fi-find .stk-search svg { left: 12px; }
+.fi-buy { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid #eceff3; }
+.fi-buy:first-child { border-top: 0; }
+.fi-buy > div:first-child { flex: 1 1 auto; min-width: 0; }
+.fi-buy strong { font-weight: 600; overflow-wrap: anywhere; }
+.fi-buy small { display: block; color: var(--shell-muted); font-size: 0.83rem; }
+.fi-buy .crm-second-btn, .fi-buy .btn { min-height: 40px; padding: 0 14px; font-size: 0.88rem; }
+.fi-tabs { width: 100%; margin-bottom: 12px; }
+.fi-tabs button { flex: 1 1 0; }
+@media (min-width: 861px) { .fi-tabs { width: auto; } }
+@media (max-width: 480px) {
+  .fi-present-tools .fi-full { display: none; }
+  .fi-present { padding-top: 14px; }
+  .fi-headline { gap: 14px 30px; }
+}
+.fi-resale { margin-top: 22px; }
+.fi-scan { max-width: 520px; margin: 0 auto; }
+.fi-scan h2 { margin: 0; font-size: 1.3rem; font-weight: 700; }
+.fi-scan form .crm-main-btn { width: 100%; margin-top: 14px; }
+.fi-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.fi-top p { margin: 0; }
+.fi-top .btn { flex: 0 0 auto; }
+.mk-phase.is-urgent { background: #fdecec; color: #b42318; }

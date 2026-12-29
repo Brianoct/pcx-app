@@ -61,12 +61,13 @@ const mapExpenseRow = (row = {}) => ({
   currency: normalizeExpenseCurrency(row.currency || 'BS'),
   is_recurring: Boolean(row.is_recurring),
   recurrence_period: row.recurrence_period || null,
-  expense_date: row.expense_date,
+  expense_date: row.expense_date instanceof Date ? row.expense_date.toISOString().slice(0, 10) : row.expense_date,
   notes: row.notes || null,
   created_by: Number(row.created_by || 0),
   created_by_email: row.created_by_email || null,
   created_at: row.created_at || null,
-  updated_at: row.updated_at || null
+  updated_at: row.updated_at || null,
+  previous_amount: row.previous_amount === null || row.previous_amount === undefined ? null : Number(row.previous_amount)
 });
 
 const getExpensesAccessScope = (userContext, access) => {
@@ -168,7 +169,8 @@ const normalizeExpensePayload = (payload = {}, { partial = false } = {}) => {
     if (has('expense_date')) {
       normalized.expense_date = dateValue;
     } else if (!partial) {
-      normalized.expense_date = new Date().toISOString().slice(0, 10);
+      // El día de Bolivia, no el del servidor (UTC).
+      normalized.expense_date = new Date(Date.now() - 4 * 3600000).toISOString().slice(0, 10);
     }
   }
 
@@ -215,6 +217,27 @@ const normalizeExpensePayload = (payload = {}, { partial = false } = {}) => {
   return normalized;
 };
 
+// Gastos que se repiten y todavía no se registraron en el mes (AAAA-MM). Se
+// sugiere con el último monto. Si dejó de registrarse por mucho tiempo, ya no
+// se sugiere: quizá ese servicio se canceló.
+const PERIOD_GAP = { weekly: [1, 2], monthly: [1, 2], quarterly: [3, 5], yearly: [12, 14] };
+const monthIndex = (date) => { const [year, month] = String(date).split('-').map(Number); return year * 12 + month - 1; };
+const pendingRecurring = (rows, month) => {
+  const target = monthIndex(month);
+  const latest = new Map();
+  for (const row of rows) {
+    if (monthIndex(row.expense_date) > target) continue;
+    const key = `${normalizeText(row.department)}|${normalizeText(row.concept)}`;
+    const seen = latest.get(key);
+    if (!seen || String(row.expense_date) > String(seen.expense_date)) latest.set(key, row);
+  }
+  return [...latest.values()].filter((row) => {
+    const [from, to] = PERIOD_GAP[row.recurrence_period] || PERIOD_GAP.monthly;
+    const gap = target - monthIndex(row.expense_date);
+    return row.is_recurring && gap >= from && gap <= to;
+  }).sort((a, b) => Number(String(a.expense_date).slice(8, 10)) - Number(String(b.expense_date).slice(8, 10)));
+};
+
 module.exports = {
   EXPENSE_CURRENCY_DEFAULT,
   EXPENSE_DEPARTMENT_BY_ROLE,
@@ -225,5 +248,6 @@ module.exports = {
   normalizeExpenseDateInput,
   normalizeExpensePayload,
   normalizeRecurringPeriod,
+  pendingRecurring,
   resolveDepartmentFromRole
 };

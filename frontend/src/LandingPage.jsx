@@ -11,7 +11,7 @@ import { apiRequest } from './apiClient';
 import { DEFAULT_HOME } from './siteDefaults';
 import { imageSrc, videoEmbedUrl } from './siteMedia';
 import PublicQuote from './PublicQuote';
-import { getCampaign, getEndedOffer, getEndedOffers } from './cyberMonday';
+import { campaignFromServer, getCampaign, getEndedOffer, getEndedOffers } from './cyberMonday';
 import { getHolidays, giftPromoTitle, holidayPromo } from './holidays';
 import { GiftPromo, HolidayGreeting, HolidayTop } from './HolidayHome';
 import { track } from './siteTrack';
@@ -418,7 +418,18 @@ const Quote = ({ section, content, preview, campaign, promoNote, lineFromTop, gi
 // Render puro del contenido: lo usa la página pública y también la vista
 // previa del editor de Marketing (con el borrador en vez de lo publicado).
 export function LandingContent({ content, preview = false }) {
-  const campaign = useMemo(() => getCampaign(), []);
+  // Las campañas escritas en el código mandan en sus fechas; en las demás, la
+  // que Marketing programó en la app.
+  const local = useMemo(() => getCampaign(), []);
+  const [planned, setPlanned] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    apiRequest('/api/site/campaign')
+      .then((data) => { if (alive) setPlanned(campaignFromServer(data?.campaign)); })
+      .catch(() => { /* sin campaña programada */ });
+    return () => { alive = false; };
+  }, []);
+  const campaign = local.live || !planned ? local : planned;
   // Navidad y Año Nuevo: en la vista previa del editor se muestra siempre,
   // para que Marketing vea sus promos antes de la fecha.
   const holiday = useMemo(() => getHolidays(undefined, { force: preview }), [preview]);

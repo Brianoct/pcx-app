@@ -7,7 +7,8 @@
 // (lib/siteCampaign.js), decidido aquí por la fecha del servidor.
 const { parseAndNormalizeQuoteRows } = require('./quotes');
 const { createHttpError } = require('./util');
-const { campaignPricing } = require('./siteCampaign');
+const { comboOnSale } = require('./campaignPlan');
+const { campaignPricing, loadSiteCampaigns } = require('./siteCampaign');
 
 const SITE_CITIES = ['La Paz', 'El Alto', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potosí', 'Sucre', 'Tarija', 'Trinidad', 'Cobija', 'Otra ciudad'];
 const SITE_STORE_CITIES = ['Cochabamba', 'Santa Cruz'];
@@ -134,7 +135,7 @@ const buildSiteQuoteRows = ({ qtyBySku, ventaType }, products, combos) => {
 // sin vendedor y la asigna Admin: el reparto nunca impide guardar.
 // `quoteDelivery({ lat, lng, city })`: costo de la entrega local (anillos de
 // Almacén). Sin él, o si falla o queda fuera de cobertura, se guarda sin envío.
-const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = null, quoteDelivery = null } = {}) => {
+const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = null, quoteDelivery = null, campaigns = null } = {}) => {
   const input = validateSiteQuoteInput(body);
   const detail = originDetail(input.requestKey);
   await client.query('BEGIN');
@@ -164,13 +165,13 @@ const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = n
       `SELECT c.id, c.name, c.sf_price, c.cf_price,
               COALESCE(json_agg(json_build_object('sku', ci.sku, 'quantity', ci.quantity)) FILTER (WHERE ci.sku IS NOT NULL), '[]') AS items
        FROM combos c LEFT JOIN combo_items ci ON ci.combo_id = c.id
-       WHERE c.id = ANY($1::int[]) GROUP BY c.id`,
+       WHERE c.id = ANY($1::int[]) AND ${comboOnSale('c')} GROUP BY c.id`,
       [comboIds]
     );
     const lineItems = buildSiteQuoteRows(input, products.rows, combos.rows);
     const subtotal = lineItems.reduce((sum, row) => sum + Number(row.lineTotal || 0), 0);
     // Campaña vigente: el descuento queda aplicado en la cotización guardada.
-    const { campaign, discountPercent, total: goodsTotal } = campaignPricing(subtotal, now);
+    const { campaign, discountPercent, total: goodsTotal } = campaignPricing(subtotal, now, campaigns || await loadSiteCampaigns(client));
     const ships = input.mode === 'entrega';
     // Entrega local con ubicación: el costo sale de los anillos de Almacén y
     // queda dentro del total. Si no se puede calcular, la cotización se

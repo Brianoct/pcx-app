@@ -11,21 +11,20 @@ const Stats = lazy(() => import('./stats/Stats'));
 const AdminPanel = lazy(() => import('./admin/AdminPanel'));
 const InventoryPanel = lazy(() => import('./InventoryPanel'));
 const PedidosPanel = lazy(() => import('./PedidosPanel'));
-const Combos = lazy(() => import('./Combos'));
+const Combos = lazy(() => import('./marketing/Combos'));
 const Calendar = lazy(() => import('./Calendar'));
 const ProductionPlanning = lazy(() => import('./production/Planning'));
 const ProductionPlant = lazy(() => import('./production/Plant'));
 const ProductionStation = lazy(() => import('./production/Station'));
 const ProductionCosts = lazy(() => import('./production/Costs'));
 const ProductionReception = lazy(() => import('./warehouse/Reception'));
-const ExpensesPanel = lazy(() => import('./ExpensesPanel'));
+const Expenses = lazy(() => import('./finance/Expenses'));
+const Finance = lazy(() => import('./finance/Finance'));
 const ProfilePanel = lazy(() => import('./ProfilePanel'));
-const ComprasBoard = lazy(() => import('./ComprasBoard'));
-const CampaignsPanel = lazy(() => import('./CampaignsPanel'));
-const LivePanel = lazy(() => import('./LivePanel'));
-const MarketingCalendar = lazy(() => import('./MarketingCalendar'));
-const InversionPanel = lazy(() => import('./InversionPanel'));
-const PromosPanel = lazy(() => import('./PromosPanel'));
+const Purchases = lazy(() => import('./finance/Purchases'));
+const Campaigns = lazy(() => import('./marketing/Campaigns'));
+const Results = lazy(() => import('./marketing/Results'));
+const Promos = lazy(() => import('./marketing/Promos'));
 const SiteEditor = lazy(() => import('./SiteEditor'));
 const ForjaPanel = lazy(() => import('./ForjaPanel'));
 const CrmPanel = lazy(() => import('./CrmPanel'));
@@ -108,13 +107,19 @@ export const NAV_ITEMS = [
     path: '/comprar',
     label: 'Compras',
     routeAccess: ['compras_panel'],
-    render: (ctx) => <ComprasBoard token={ctx.token} />
+    render: (ctx) => <Purchases token={ctx.token} />
+  },
+  {
+    path: '/finanzas',
+    label: 'Resumen',
+    routeAccess: ['admin'],
+    render: (ctx) => <Finance token={ctx.token} />
   },
   {
     path: '/gastos',
     label: 'Gastos',
     routeAccess: ['gastos_panel'],
-    render: (ctx) => <ExpensesPanel token={ctx.token} user={ctx.user} role={ctx.role} />
+    render: (ctx) => <Expenses token={ctx.token} role={ctx.role} />
   },
   {
     path: '/produccion-planificacion',
@@ -169,32 +174,21 @@ export const NAV_ITEMS = [
   {
     path: '/campanas',
     label: 'Campañas',
-    routeAccess: ['campanas_live', 'admin'],
-    render: (ctx) => <CampaignsPanel token={ctx.token} user={ctx.user} role={ctx.role} />
-  },
-  {
-    path: '/live',
-    label: 'Live',
-    routeAccess: ['campanas_live', 'admin'],
-    render: (ctx) => <LivePanel token={ctx.token} role={ctx.role} />
-  },
-  {
-    path: '/marketing-calendario',
-    label: 'Calendario',
-    routeAccess: ['marketing_calendario', 'admin'],
-    render: (ctx) => <MarketingCalendar token={ctx.token} role={ctx.role} />
+    // Agenda, campañas y lives en una sola página: entra quien tenía cualquiera.
+    routeAccess: ['campanas_live', 'marketing_calendario', 'admin'],
+    render: (ctx) => <Campaigns token={ctx.token} role={ctx.role} />
   },
   {
     path: '/marketing-inversion',
-    label: 'Inversión',
+    label: 'Resultados',
     routeAccess: ['marketing_inversion', 'admin'],
-    render: (ctx) => <InversionPanel token={ctx.token} />
+    render: (ctx) => <Results token={ctx.token} />
   },
   {
     path: '/promos',
     label: 'Promos',
     routeAccess: ['marketing_promos', 'admin'],
-    render: (ctx) => <PromosPanel token={ctx.token} role={ctx.role} />
+    render: (ctx) => <Promos token={ctx.token} role={ctx.role} />
   },
   {
     path: '/sitio-web',
@@ -243,8 +237,8 @@ const SIDEBAR_SECTIONS = [
   { key: 'diario', label: 'Todos los días', daily: true, paths: ['/', '/calendario', '/cotizar', '/whatsapp', '/crm', '/history', '/pedidos', '/inventory'] },
   { key: 'almacen', label: 'Almacén', icon: 'warehouse', paths: ['/recepcion', '/envio-local'] },
   { key: 'produccion', label: 'Producción', icon: 'factory', paths: ['/produccion-planificacion', '/produccion-linea', '/produccion-estacion', '/produccion-costos'] },
-  { key: 'marketing', label: 'Marketing', icon: 'megaphone', paths: ['/marketing-calendario', '/campanas', '/live', '/promos', '/marketing-inversion', '/combos', '/sitio-web'] },
-  { key: 'finanzas', label: 'Finanzas', icon: 'wallet', paths: ['/gastos', '/comprar'] },
+  { key: 'marketing', label: 'Marketing', icon: 'megaphone', paths: ['/campanas', '/promos', '/combos', '/marketing-inversion', '/sitio-web'] },
+  { key: 'finanzas', label: 'Finanzas', icon: 'wallet', paths: ['/finanzas', '/gastos', '/comprar'] },
   { key: 'administracion', label: 'Administración', icon: 'settings', paths: ['/dashboard', '/admin'] }
 ];
 
@@ -267,13 +261,12 @@ export const NAV_ICON_BY_PATH = {
   '/produccion-linea': 'factory',
   '/produccion-estacion': 'clock',
   '/produccion-costos': 'calculator',
-  '/marketing-calendario': 'plan',
   '/campanas': 'megaphone',
-  '/live': 'megaphone',
-  '/promos': 'megaphone',
-  '/marketing-inversion': 'wallet',
+  '/promos': 'gift',
+  '/marketing-inversion': 'chart',
   '/combos': 'package',
   '/sitio-web': 'globe',
+  '/finanzas': 'chart',
   '/gastos': 'wallet',
   '/comprar': 'wallet',
   '/admin': 'settings',

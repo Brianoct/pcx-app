@@ -116,6 +116,16 @@ const loadPasswordHelp = async (db, user) => {
   return { count: result.rows.length, items: result.rows.slice(0, LIST_LIMIT) };
 };
 
+// Campañas que Marketing dejó listas y esperan que Admin las programe.
+const loadCampaignReview = async (db, user) => {
+  if (normalizeRole(user.role) !== 'admin') return null;
+  const result = await db.query(
+    `SELECT id, name, start_date::text AS start_date, review_requested_at FROM marketing_campaigns
+     WHERE status = 'borrador' AND review_requested_at IS NOT NULL ORDER BY start_date, id LIMIT 20`
+  );
+  return { count: result.rows.length, items: result.rows.slice(0, LIST_LIMIT) };
+};
+
 // Conversaciones con mensajes sin leer (no la suma de mensajes).
 const loadWhatsApp = async (db, user, inboxAccess) => {
   if (!inboxAccess) return null;
@@ -154,7 +164,7 @@ const buildNavSummary = async (db, user, { inboxAccess = null, canEditCustomers 
   // Sin Historial, una marcada que todavía no es pedido no se puede abrir.
   const flagged = `q.review_flag_at IS NOT NULL${canSeeHistory(access) ? '' : ` AND q.status IN ${ORDER_STATUSES}`}`;
   const pedidos = ordersScope(user, access);
-  const [orders, web, review, stock, whatsapp, followups, reception, passwords] = await Promise.all([
+  const [orders, web, review, stock, whatsapp, followups, reception, passwords, campaigns] = await Promise.all([
     pedidos ? loadOrders(db, pedidos) : null,
     scope && canSeeHistory(access) ? loadList(db, scope, WEB_PENDING, 'q.created_at, q.vendor', 'q.created_at DESC') : null,
     scope ? loadList(db, scope, flagged, 'q.status, q.review_flag_at, q.review_flag_note', 'q.review_flag_at DESC') : null,
@@ -162,9 +172,10 @@ const buildNavSummary = async (db, user, { inboxAccess = null, canEditCustomers 
     loadWhatsApp(db, user, inboxAccess),
     canEditCustomers ? loadFollowups(db, user, access) : null,
     loadReception(db, user, access),
-    loadPasswordHelp(db, user)
+    loadPasswordHelp(db, user),
+    loadCampaignReview(db, user)
   ]);
-  return { orders, web, review, stock, whatsapp, followups, reception, passwords };
+  return { orders, web, review, stock, whatsapp, followups, reception, passwords, campaigns };
 };
 
 const QUOTE_REF_RE = /^(?:#|n\.?\s?[º°o]\.?)?\s*(\d{1,9})$/i;

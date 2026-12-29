@@ -344,9 +344,9 @@ export const ACCESS_GROUPS = [
   {
     label: 'Marketing',
     keys: [
-      { key: 'campanas_live', label: 'Campañas y Live (ver y marcar su área)' },
-      { key: 'marketing_calendario', label: 'Calendario de Marketing' },
-      { key: 'marketing_inversion', label: 'Inversión (costos y retorno)' },
+      { key: 'campanas_live', label: 'Campañas (ver la agenda y marcar su área)' },
+      { key: 'marketing_calendario', label: 'Calendario en el Inicio de Marketing' },
+      { key: 'marketing_inversion', label: 'Resultados (costos y ventas de cada campaña)' },
       { key: 'marketing_promos', label: 'Promos (envío gratis, sorteo, cupones)' },
       { key: 'marketing_combos', label: 'Combos' },
       { key: 'clientes_lectura', label: 'Clientes (solo lectura: filtrar y exportar)' },

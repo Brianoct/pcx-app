@@ -22,14 +22,14 @@ describe('menú por puesto', () => {
     const all = paths(menuOf('Admin'));
     expect(new Set(all).size).toBe(all.length);
     expect([...all].sort()).toEqual([
-      '/', '/admin', '/calendario', '/campanas', '/combos', '/comprar', '/cotizar', '/crm', '/dashboard', '/envio-local', '/gastos',
-      '/history', '/inventory', '/live', '/marketing-calendario', '/marketing-inversion', '/pedidos', '/produccion-costos',
+      '/', '/admin', '/calendario', '/campanas', '/combos', '/comprar', '/cotizar', '/crm', '/dashboard', '/envio-local', '/finanzas', '/gastos',
+      '/history', '/inventory', '/marketing-inversion', '/pedidos', '/produccion-costos',
       '/produccion-estacion', '/produccion-linea', '/produccion-planificacion', '/promos', '/recepcion', '/sitio-web', '/whatsapp'
     ]);
   });
 
   it('un vendedor no gana secciones nuevas', () => {
-    expect(paths(menuOf('Ventas'))).toEqual(['/', '/calendario', '/cotizar', '/history', '/campanas', '/live']);
+    expect(paths(menuOf('Ventas'))).toEqual(['/', '/calendario', '/cotizar', '/history', '/campanas']);
     expect(paths(menuOf('Ventas', { whatsapp_inbox_ventas: true, panel_ventas: true }))).toContain('/whatsapp');
     expect(paths(menuOf('Ventas Lider'))).not.toContain('/whatsapp');
     expect(isShortMenu(menuOf('Ventas'))).toBe(true);

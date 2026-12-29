@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { formatCampaignDate } from './campaignShared';
 import { ageText } from './historyRow';
 import NavIcon from './NavIcon';
 import { alertCount, badgeText, quotePath } from './navSearch';
@@ -30,7 +31,7 @@ export default function AlertsBell({ visible }) {
     };
   }, [open]);
 
-  if (!summary?.web && !summary?.review && !summary?.passwords) return null;
+  if (!summary?.web && !summary?.review && !summary?.passwords && !summary?.campaigns) return null;
   const total = alertCount(summary);
   const go = (path) => { setOpen(false); navigate(path); };
   const history = visible.has('/history');
@@ -65,7 +66,17 @@ export default function AlertsBell({ visible }) {
               ))}
             </section>
           )}
-          {groups.length === 0 && !(summary.passwords?.count > 0) && <p className="bell-empty">No hay avisos pendientes.</p>}
+          {summary.campaigns?.count > 0 && (
+            <section>
+              <h2><NavIcon name="megaphone" size={16} /> Campañas por revisar <span>{summary.campaigns.count}</span></h2>
+              {summary.campaigns.items.map((row) => (
+                <button key={row.id} type="button" className="bell-row" onClick={() => go(`/campanas?c=${row.id}`)}>
+                  <span>{row.name}</span><small>empieza el {formatCampaignDate(row.start_date)}</small>
+                </button>
+              ))}
+            </section>
+          )}
+          {groups.length === 0 && !(summary.passwords?.count > 0) && !(summary.campaigns?.count > 0) && <p className="bell-empty">No hay avisos pendientes.</p>}
           {groups.map((group) => (
             <section key={group.key}>
               <h2><NavIcon name={group.icon} size={16} /> {group.label} <span>{group.data.count}</span></h2>
