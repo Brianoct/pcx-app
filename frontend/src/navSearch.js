@@ -14,9 +14,8 @@ const HINTS = {
   '/recepcion': ['recibir'],
   '/envio-local': ['delivery', 'tarifas de envio'],
   '/produccion-planificacion': ['produccion', 'planificar'],
-  '/produccion-linea': ['produccion', 'planta'],
+  '/produccion-linea': ['produccion', 'linea', 'kanban', 'lotes', 'tablero'],
   '/produccion-estacion': ['produccion', 'maquina'],
-  '/produccion-kanban': ['produccion', 'lotes', 'tablero'],
   '/produccion-costos': ['costeo', 'lotes'],
   '/marketing-calendario': ['marketing', 'publicaciones'],
   '/campanas': ['marketing'],
@@ -80,7 +79,7 @@ export const quotePath = (quote, visible) => {
 // que más usa cada puesto entre las que puede abrir.
 const PHONE_PRIORITY = [
   '/cotizar', '/pedidos', '/whatsapp', '/history', '/inventory',
-  '/produccion-estacion', '/produccion-kanban', '/marketing-calendario', '/promos', '/calendario', '/campanas'
+  '/produccion-estacion', '/produccion-linea', '/marketing-calendario', '/promos', '/calendario', '/campanas'
 ];
 export const phoneTabs = (items) => {
   const byPath = new Map(items.map((item) => [item.to, item]));
@@ -97,9 +96,10 @@ export const badgeText = (count) => (count > 99 ? '99+' : String(count));
 export const navBadge = (path, summary) => {
   if (path === '/pedidos') return Number(summary?.orders?.prep) || 0;
   if (path === '/whatsapp') return Number(summary?.whatsapp?.unread) || 0;
+  if (path === '/recepcion') return Number(summary?.reception?.count) || 0;
   return 0;
 };
-const BADGE_NAMES = { '/pedidos': ['por preparar', 'por preparar'], '/whatsapp': ['chat sin leer', 'chats sin leer'] };
+const BADGE_NAMES = { '/pedidos': ['por preparar', 'por preparar'], '/whatsapp': ['chat sin leer', 'chats sin leer'], '/recepcion': ['lote por recibir', 'lotes por recibir'] };
 export const badgeTitle = (path, count) => `${count} ${BADGE_NAMES[path]?.[count === 1 ? 0 : 1] || ''}`.trim();
 
 export const alertCount = (summary) => (Number(summary?.web?.count) || 0) + (Number(summary?.review?.count) || 0);

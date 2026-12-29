@@ -12,8 +12,10 @@ const { loadSchedule, normalizeOrder, saveSchedule } = require('../lib/productio
 const { loadLotCosts } = require('../lib/lotCost');
 const { STATION_STAGES, loadWorkByCard, startWork, stopWork } = require('../lib/productionWork');
 const { parseVariantSku } = require('../lib/kanban');
+const { STALE_LOT, cardsToApprove, lockCards, shareProgress } = require('../lib/productionMoves');
 const { sanitizePanelAccess } = require('../lib/rbac');
 const { loadUserContext } = require('../lib/users');
+const { createHttpError } = require('../lib/util');
 
 const router = express.Router();
 
@@ -166,13 +168,17 @@ const attachStageDistributions = async (cards) => {
 // freezes the quantity: from then on it is a fixed production order.
 // Entrar a Embalado registra el lote como aprobado en quality_control_records
 // (sin paso visible de calidad — el registro alimenta las comisiones de QC).
-const moveCardsToStage = async ({ cards, nextStage, userId }) => {
-  const enteringEmbalado = cards.filter((card) => nextStage === 'embalado' && card.stage !== 'embalado');
-  if (enteringEmbalado.length > 0) await ensureQcProductSettingsSeeded();
+// `undo` deshace un toque equivocado: el lote vuelve y conserva la hora en que
+// entró a esa estación, así su cronómetro sigue donde estaba.
+const moveCardsToStage = async ({ cards: requested, nextStage, userId, fromStage = null, undo = false }) => {
+  if (nextStage === 'embalado') await ensureQcProductSettingsSeeded();
   const client = await pool.connect();
   const movedCards = [];
+  let cards = requested;
   try {
     await client.query('BEGIN');
+    cards = await lockCards(client, requested.map((card) => card.id), fromStage);
+    const enteringEmbalado = nextStage === 'embalado' ? await cardsToApprove(client, cards.filter((card) => card.stage !== 'embalado')) : [];
     if (enteringEmbalado.length > 0) {
       // Un registro 'passed' por SKU (color): mover el lote a embalar ES
       // aprobarlo, igual que en el flujo de conteo anterior.
@@ -198,15 +204,16 @@ const moveCardsToStage = async ({ cards, nextStage, userId }) => {
       const updatedRes = await client.query(
         `UPDATE production_kanban_cards
          SET stage = $2,
-             qty_frozen = CASE WHEN $3 THEN TRUE ELSE qty_frozen END,
+             qty_frozen = CASE WHEN $3 THEN TRUE WHEN $2 = 'planificacion' THEN FALSE ELSE qty_frozen END,
+             planned_date = CASE WHEN $2 = 'planificacion' AND planned_date <= (NOW() AT TIME ZONE 'America/La_Paz')::date THEN NULL ELSE planned_date END,
              processed_count = CASE WHEN stage IS DISTINCT FROM $2 THEN 0 ELSE processed_count END,
              queue_position = CASE WHEN stage IS DISTINCT FROM $2 THEN NULL ELSE queue_position END,
-             last_moved_at = NOW(),
+             last_moved_at = CASE WHEN $4 THEN COALESCE((SELECT MAX(e.moved_at) FROM production_stage_events e WHERE e.card_id = $1 AND e.to_stage = $2), NOW()) ELSE NOW() END,
              updated_at = NOW()
          WHERE id = $1
          RETURNING id, sku, product_name, store_location, current_stock, min_stock, required_qty,
                    processed_count, qty_frozen, start_process, stage, source, planned_date, due_date, queue_position, last_moved_at, created_at, updated_at`,
-        [card.id, nextStage, leavingPlanning]
+        [card.id, nextStage, leavingPlanning, undo]
       );
       movedCards.push(updatedRes.rows[0]);
       // Movimiento de lote completo: la distribución pieza-a-etapa se
@@ -240,7 +247,7 @@ const moveCardsToStage = async ({ cards, nextStage, userId }) => {
   // Random measurement task, once per batch move (the batch is physically one
   // production run) — evaluated on the largest member.
   const biggest = [...cards].sort((a, b) => Number(b.required_qty || 0) - Number(a.required_qty || 0))[0];
-  if (biggest && biggest.stage !== nextStage) {
+  if (biggest && biggest.stage !== nextStage && !undo) {
     await maybeCreateSamplingTasks({
       cardId: biggest.id,
       sku: biggest.sku,
@@ -274,6 +281,7 @@ router.patch('/api/production/kanban/cards/:id/stage', authenticateToken, requir
     const moved = await moveCardsToStage({ cards, nextStage, userId: req.user.id });
     res.json({ message: 'Etapa actualizada', card: mapProductionKanbanCardRow(moved[0]) });
   } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'No se pudo actualizar etapa de la tarjeta' });
   }
@@ -288,9 +296,11 @@ router.patch('/api/production/kanban/batch-stage', authenticateToken, requireRol
     const cards = await loadActiveCards(req.body?.card_ids);
     const problem = await validateStageMove({ cards, nextStage });
     if (problem) return res.status(cards.length === 0 ? 404 : 400).json({ error: problem });
-    const moved = await moveCardsToStage({ cards, nextStage, userId: req.user.id });
+    const fromStage = normalizeProductionKanbanStage(req.body?.from_stage || '') || null;
+    const moved = await moveCardsToStage({ cards, nextStage, userId: req.user.id, fromStage, undo: req.body?.undo === true });
     res.json({ message: 'Etapa actualizada', cards: moved.map((row) => mapProductionKanbanCardRow(row)) });
   } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'No se pudo mover el lote' });
   }
@@ -438,12 +448,14 @@ router.patch('/api/production/kanban/batch-due-date', authenticateToken, require
 // Batch progress counter: the operator ticks pieces as they finish them in
 // the current stage. The total lives distributed across the sede cards (each
 // capped at its own qty, filled in id order) so a batch split keeps sane
-// numbers. Clamped to [0, lote total]; stage moves reset it to 0.
+// numbers. Clamped to [0, lote total]; stage moves reset it to 0. `processed`
+// sets the total outright; `delta` adjusts it.
 router.patch('/api/production/kanban/batch-progress', authenticateToken, requireRole(['Produccion', 'Almacen Lider', 'Almacen', 'Admin']), async (req, res) => {
   try {
     if (!(await ensureKanbanAccess(req, res))) return;
+    const processed = req.body?.processed === undefined ? null : Number(req.body.processed);
     const delta = Number.parseInt(req.body?.delta, 10);
-    if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 10000) {
+    if (processed === null ? (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 10000) : (!Number.isInteger(processed) || processed < 0)) {
       return res.status(400).json({ error: 'Ajuste inválido' });
     }
     const cards = await loadActiveCards(req.body?.card_ids);
@@ -452,22 +464,19 @@ router.patch('/api/production/kanban/batch-progress', authenticateToken, require
     if (cards.some((card) => card.stage === 'planificacion')) {
       return res.status(400).json({ error: 'El avance se registra cuando el lote ya está en producción' });
     }
+    if (req.body?.stage && cards.some((card) => card.stage !== req.body.stage)) return res.status(409).json({ error: STALE_LOT });
     const totalQty = cards.reduce((sum, card) => sum + Number(card.required_qty || 0), 0);
     const current = cards.reduce((sum, card) => sum + Number(card.processed_count || 0), 0);
-    const target = Math.min(totalQty, Math.max(0, current + delta));
-    const ordered = [...cards].sort((a, b) => Number(a.id) - Number(b.id));
+    const target = Math.min(totalQty, Math.max(0, processed === null ? current + delta : processed));
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      let remaining = target;
-      for (const card of ordered) {
-        const share = Math.min(remaining, Number(card.required_qty || 0));
-        remaining -= share;
+      for (const { id, share } of shareProgress(cards, target)) {
         await client.query(
           `UPDATE production_kanban_cards
            SET processed_count = $2, updated_at = NOW()
            WHERE id = $1`,
-          [card.id, share]
+          [id, share]
         );
       }
       await client.query('COMMIT');
@@ -518,6 +527,9 @@ router.post('/api/production/kanban/cards/:id/receive', authenticateToken, requi
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // Bloquea la tarjeta: si dos personas confirman a la vez, el stock entra una sola vez.
+      const still = await client.query("SELECT id FROM production_kanban_cards WHERE id = $1 AND is_active = TRUE AND stage = 'recepcion' FOR UPDATE", [card.id]);
+      if (still.rowCount === 0) throw createHttpError(409, 'Alguien ya confirmó la llegada de este lote. La lista se actualizó.');
       if (intact > 0 && stockScope) {
         const stockRes = await client.query(
           `UPDATE products
@@ -565,8 +577,32 @@ router.post('/api/production/kanban/cards/:id/receive', authenticateToken, requi
       new_stock: newStock
     });
   } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'No se pudo confirmar la recepción' });
+  }
+});
+
+// Lo recibido en los últimos 7 días, para revisar qué entró y quién lo contó.
+router.get('/api/production/receptions', authenticateToken, requireRole(['Almacen Lider', 'Almacen', 'Admin']), async (req, res) => {
+  try {
+    if (!(await ensureKanbanAccess(req, res))) return;
+    const result = await pool.query(
+      `SELECT e.card_id, e.sku, COALESCE(MAX(p.name), e.sku) AS name, e.store_location, e.moved_at,
+              COALESCE(SUM(e.qty) FILTER (WHERE e.to_stage = 'recibido'), 0)::int AS intact,
+              COALESCE(SUM(e.qty) FILTER (WHERE e.to_stage = 'danado_transito'), 0)::int AS damaged,
+              MAX(COALESCE(NULLIF(TRIM(u.display_name), ''), SPLIT_PART(u.email, '@', 1))) AS received_by
+       FROM production_stage_events e
+       LEFT JOIN products p ON UPPER(p.sku) = e.sku
+       LEFT JOIN users u ON u.id = e.moved_by
+       WHERE e.from_stage = 'recepcion' AND e.to_stage IN ('recibido', 'danado_transito') AND e.moved_at > NOW() - INTERVAL '7 days'
+       GROUP BY e.card_id, e.sku, e.store_location, e.moved_at
+       ORDER BY e.moved_at DESC LIMIT 30`
+    );
+    res.json({ receptions: result.rows });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'No se pudo cargar lo recibido' });
   }
 });
 

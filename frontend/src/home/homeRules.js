@@ -14,7 +14,7 @@ const some = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // Tarjetas de «Para hoy»: solo lo que el servidor manda para esta persona.
 // `urgent` pinta la tarjeta: algo atrasado o que alguien espera ahora.
 export const todayCards = ({ summary, sales, production }) => {
-  const { orders, web, stock, followups, whatsapp } = summary || {};
+  const { orders, web, stock, followups, whatsapp, reception } = summary || {};
   // El líder ve las cotizaciones de todos; un vendedor, las suyas.
   const quotes = sales && (sales.scope === 'team' ? sales.team : sales.sales);
   return [
@@ -47,12 +47,14 @@ export const todayCards = ({ summary, sales, production }) => {
       detail: stock.count === 1 ? 'producto' : 'productos'
     },
     production && {
-      key: 'lots', icon: 'factory', label: 'En producción', value: production.active, to: '/produccion-kanban', urgent: production.stuck > 0,
+      key: 'lots', icon: 'factory', label: 'En producción', value: production.active, to: '/produccion-linea', urgent: production.stuck > 0,
       detail: production.stuck > 0 ? `${some(production.stuck, 'lote', 'lotes')} sin moverse en 48 h` : 'lotes'
     },
-    production && {
-      key: 'receive', icon: 'package', label: 'Por recibir', value: production.receive, to: '/produccion-kanban',
-      detail: production.receive > 0 ? 'terminados' : 'al día'
+    // Quien recibe va a Recepción cuando hay algo; la planta mira cuánto falta.
+    (reception?.count > 0 || production) && {
+      key: 'receive', icon: 'package', label: 'Por recibir', value: reception ? reception.count : production.receive,
+      to: reception ? '/recepcion' : '/produccion-linea',
+      detail: (reception ? reception.count : production.receive) > 0 ? 'de la planta' : 'al día'
     }
   ].filter(Boolean);
 };

@@ -515,7 +515,7 @@ const buildAlerts = ({ totals, before, result, products, sellers, stock, open_qu
     }
   }
   if (quality.total >= 20 && quality.rejected / quality.total >= 0.03) {
-    add('calidad', 'media', `${pct(quality.rejected, quality.total)}% de las piezas se rechazó en calidad`, `${quality.rejected} de ${quality.total} piezas revisadas.`, '/produccion-kanban', 'Ver producción');
+    add('calidad', 'media', `${pct(quality.rejected, quality.total)}% de las piezas se rechazó en calidad`, `${quality.rejected} de ${quality.total} piezas revisadas.`, '/produccion-linea', 'Ver producción');
   }
   if (period.in_progress && stock.still.count > 0) {
     add('quieto', 'info', `${money(stock.still.value)} en stock que no se vende hace 90 días`,

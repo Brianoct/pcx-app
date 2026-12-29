@@ -304,9 +304,10 @@ const canManageDelivery = (role) => {
 };
 
 // ─── Configuración (lectura para todos los autenticados) ─────────────────────
-router.get('/api/delivery/settings', authenticateToken, async (_req, res) => {
+router.get('/api/delivery/settings', authenticateToken, async (req, res) => {
   try {
-    res.json({ cities: await loadSettings(), can_manage: false });
+    const [cities, userContext] = await Promise.all([loadSettings(), loadUserContext(req.user.id)]);
+    res.json({ cities, can_manage: canManageDelivery(userContext?.role) });
   } catch (err) {
     console.error('Error loading delivery settings:', err);
     res.status(500).json({ error: 'No se pudo cargar la configuración de envío local' });

@@ -12,7 +12,7 @@
 //  - Los minutos corren solo dentro del horario de planta.
 // Es una estimación: sin minutos estándar un paso cuenta como cero y el lote
 // queda marcado como incompleto.
-import { BOARD_STAGES, estimateLot, groupIntoBatches } from './productionShared';
+import { BOARD_STAGES, estimateLot, groupIntoBatches, stockRatio } from './productionShared';
 
 const STATION_KEYS = BOARD_STAGES.map((stage) => stage.key);
 const DAY_MS = 86400000;
@@ -82,7 +82,9 @@ const lotPosition = (lot) => lot.members.reduce((best, card) => {
 }, null);
 
 // Orden de una columna: primero lo ordenado a mano, luego lo de siempre
-// (cola: por fecha de inicio; estación: el que llegó antes), y por cantidad.
+// (cola: por fecha de inicio y luego lo más corto de stock; estación: el que
+// llegó antes), y por cantidad.
+const lotNeed = (lot) => Math.min(...lot.members.map(stockRatio));
 export const sortColumn = (lots, { queue = false } = {}) => [...lots].sort((a, b) => {
   const pa = lotPosition(a);
   const pb = lotPosition(b);
@@ -92,6 +94,8 @@ export const sortColumn = (lots, { queue = false } = {}) => [...lots].sort((a, b
   const ka = queue ? (a.planned_date || '9999') : String(a.oldest_move || '9999');
   const kb = queue ? (b.planned_date || '9999') : String(b.oldest_move || '9999');
   if (ka !== kb) return ka < kb ? -1 : 1;
+  const need = queue ? lotNeed(a) - lotNeed(b) : 0;
+  if (need !== 0) return need;
   if (b.total_qty !== a.total_qty) return b.total_qty - a.total_qty;
   return String(a.display_name).localeCompare(String(b.display_name));
 });

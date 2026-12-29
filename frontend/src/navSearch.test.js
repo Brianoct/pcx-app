@@ -24,7 +24,7 @@ describe('menú por puesto', () => {
     expect([...all].sort()).toEqual([
       '/', '/admin', '/calendario', '/campanas', '/combos', '/comprar', '/cotizar', '/crm', '/dashboard', '/envio-local', '/gastos',
       '/history', '/inventory', '/live', '/marketing-calendario', '/marketing-inversion', '/pedidos', '/produccion-costos',
-      '/produccion-estacion', '/produccion-kanban', '/produccion-linea', '/produccion-planificacion', '/promos', '/recepcion', '/sitio-web', '/whatsapp'
+      '/produccion-estacion', '/produccion-linea', '/produccion-planificacion', '/promos', '/recepcion', '/sitio-web', '/whatsapp'
     ]);
   });
 
@@ -40,7 +40,7 @@ describe('menú por puesto', () => {
     expect(tabs('Admin')).toEqual(['Cotizar', 'Pedidos', 'WhatsApp']);
     expect(tabs('Almacen')).toEqual(['Cotizar', 'Pedidos', 'Inventario']);
     expect(tabs('Ventas')).toEqual(['Cotizar', 'Historial', 'Plan del día']);
-    expect(tabs('Produccion')).toEqual(['Estación', 'Kanban', 'Plan del día']);
+    expect(tabs('Produccion')).toEqual(['Estación', 'Planta', 'Plan del día']);
   });
 });
 
