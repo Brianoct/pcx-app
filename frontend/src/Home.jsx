@@ -15,7 +15,7 @@ import { quotePath } from './navSearch';
 import { useNavSummary } from './navSummaryContext';
 
 const QUICK = {
-  admin: ['/cotizar', '/pedidos', '/history', '/inventory', '/produccion-kanban', COSTING_PATH],
+  admin: ['/cotizar', '/pedidos', '/history', '/inventory', '/produccion-linea', COSTING_PATH],
   almacen: ['/pedidos', '/inventory', '/recepcion', '/envio-local', '/cotizar', '/calendario']
 };
 const REFRESH_MS = 60000;
@@ -154,7 +154,7 @@ export default function Home({ token, user, role, access, features }) {
           ))}
           {production && (
             <div className="hm-list">
-              <h3><NavIcon name="factory" /> Lotes por etapa <button type="button" className="stk-link" onClick={() => navigate('/produccion-kanban')}>Ver el Kanban</button></h3>
+              <h3><NavIcon name="factory" /> Lotes por etapa <button type="button" className="stk-link" onClick={() => navigate('/produccion-linea')}>Ver la planta</button></h3>
               {production.stages.length === 0 ? <p className="hm-empty">No hay lotes en la planta.</p> : (
                 <dl className="hm-bars">
                   {production.stages.map((stage) => (

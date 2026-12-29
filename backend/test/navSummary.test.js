@@ -97,3 +97,13 @@ test('seguimientos: solo para quien edita clientes; al vendedor, los suyos prime
   await buildNavSummary(lead, { id: 8, role: 'Ventas Lider' }, { canEditCustomers: true });
   assert.deepEqual(lead.calls.find((c) => /follow_up_note/.test(c.sql)).params, [8, false]);
 });
+
+test('por recibir: cada almacén cuenta lo suyo y quien no recibe no lo ve', async () => {
+  const run = async (user) => {
+    const db = fakeDb();
+    const out = await buildNavSummary(db, user);
+    return [out.reception, db.calls.find((c) => /stage = 'recepcion'/.test(c.sql))?.params];
+  };
+  assert.deepEqual(await run({ id: 4, role: 'Almacen', city: 'Santa Cruz' }), [{ count: 2 }, ['Santa Cruz']]);
+  assert.deepEqual(await run({ id: 7, role: 'Ventas', city: 'Cochabamba' }), [null, undefined]);
+});

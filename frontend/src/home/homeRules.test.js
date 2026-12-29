@@ -40,3 +40,10 @@ describe('inicio', () => {
     expect(nextCampaign(list, '2027-02-01')).toBeNull();
   });
 });
+
+it('por recibir: lleva a Recepción a quien recibe, y a la planta a quien fabrica', () => {
+  const card = (data) => todayCards(data).find((c) => c.key === 'receive');
+  expect(card({ summary: { reception: { count: 2 } } })).toMatchObject({ value: 2, to: '/recepcion' });
+  expect(card({ summary: { reception: { count: 0 } } })).toBeUndefined();
+  expect(card({ summary: { reception: null }, production: { active: 3, receive: 1, stuck: 0 } })).toMatchObject({ value: 1, to: '/produccion-linea' });
+});

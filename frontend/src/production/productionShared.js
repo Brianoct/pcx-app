@@ -304,3 +304,6 @@ export const sedeTotals = (batch) => {
   }
   return [...totals.entries()].map(([sede, qty]) => ({ sede, qty }));
 };
+
+// Stock frente al mínimo: 0 es sin stock, 1 es justo en el mínimo.
+export const stockRatio = (card) => Number(card.current_stock || 0) / Math.max(1, Number(card.min_stock || 0));

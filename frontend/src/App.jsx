@@ -133,6 +133,8 @@ function App() {
                   }
                 />
               ))}
+              {/* El Kanban y la Línea son ahora una sola página: Planta. */}
+              <Route path="/produccion-kanban" element={<Navigate to="/produccion-linea" replace />} />
               <Route path="/comprar/scan/:token" element={<ComprasScan token={token} />} />
               <Route path="/catalogo/:shareToken" element={<PublicCustomerMenu />} />
               <Route path="/menu/:shareToken" element={<PublicCustomerMenu />} />

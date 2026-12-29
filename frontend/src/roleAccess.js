@@ -337,7 +337,7 @@ export const ACCESS_GROUPS = [
   {
     label: 'Producción',
     keys: [
-      { key: 'produccion_kanban', label: 'Planificación y Kanban' },
+      { key: 'produccion_kanban', label: 'Planificación, Planta y Estación' },
       { key: 'microfabrica_panel', label: 'Aprobar control de calidad (Kanban)' }
     ]
   },

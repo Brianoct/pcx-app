@@ -13,12 +13,11 @@ const InventoryPanel = lazy(() => import('./InventoryPanel'));
 const PedidosPanel = lazy(() => import('./PedidosPanel'));
 const Combos = lazy(() => import('./Combos'));
 const Calendar = lazy(() => import('./Calendar'));
-const ProductionKanban = lazy(() => import('./ProductionKanban'));
-const ProductionPlanning = lazy(() => import('./ProductionPlanning'));
-const ProductionLine = lazy(() => import('./ProductionLine'));
-const ProductionStation = lazy(() => import('./ProductionStation'));
-const ProductionCosts = lazy(() => import('./ProductionCosts'));
-const ProductionReception = lazy(() => import('./ProductionReception'));
+const ProductionPlanning = lazy(() => import('./production/Planning'));
+const ProductionPlant = lazy(() => import('./production/Plant'));
+const ProductionStation = lazy(() => import('./production/Station'));
+const ProductionCosts = lazy(() => import('./production/Costs'));
+const ProductionReception = lazy(() => import('./warehouse/Reception'));
 const ExpensesPanel = lazy(() => import('./ExpensesPanel'));
 const ProfilePanel = lazy(() => import('./ProfilePanel'));
 const ComprasBoard = lazy(() => import('./ComprasBoard'));
@@ -30,7 +29,7 @@ const PromosPanel = lazy(() => import('./PromosPanel'));
 const SiteEditor = lazy(() => import('./SiteEditor'));
 const ForjaPanel = lazy(() => import('./ForjaPanel'));
 const CrmPanel = lazy(() => import('./CrmPanel'));
-const EnvioLocalPage = lazy(() => import('./EnvioLocalSettings'));
+const LocalDelivery = lazy(() => import('./warehouse/LocalDelivery'));
 const WhatsAppInbox = lazy(() => import('./admin/SalesAssistant'));
 
 /**
@@ -122,14 +121,14 @@ export const NAV_ITEMS = [
     label: 'Planificación',
     routeAccess: ['produccion_kanban', 'admin'],
     navAccess: ['produccion_kanban'],
-    render: (ctx) => <ProductionPlanning token={ctx.token} />
+    render: (ctx) => <ProductionPlanning token={ctx.token} isAdmin={ctx.access?.admin === true} />
   },
   {
     path: '/produccion-linea',
-    label: 'Línea',
+    label: 'Planta',
     routeAccess: ['produccion_kanban', 'admin'],
     navAccess: ['produccion_kanban'],
-    render: (ctx) => <ProductionLine token={ctx.token} role={ctx.role} />
+    render: (ctx) => <ProductionPlant token={ctx.token} isAdmin={ctx.access?.admin === true} canReceive={ctx.access?.recepcion_panel === true || ctx.access?.admin === true} onCommissionChanged={ctx.onQuoteStatusChanged} />
   },
   {
     path: '/produccion-estacion',
@@ -137,13 +136,6 @@ export const NAV_ITEMS = [
     routeAccess: ['produccion_kanban', 'admin'],
     navAccess: ['produccion_kanban'],
     render: (ctx) => <ProductionStation token={ctx.token} onCommissionChanged={ctx.onQuoteStatusChanged} />
-  },
-  {
-    path: '/produccion-kanban',
-    label: 'Kanban',
-    routeAccess: ['produccion_kanban', 'admin'],
-    navAccess: ['produccion_kanban'],
-    render: (ctx) => <ProductionKanban token={ctx.token} onCommissionChanged={ctx.onQuoteStatusChanged} />
   },
   {
     path: '/produccion-costos',
@@ -157,7 +149,7 @@ export const NAV_ITEMS = [
     label: 'Recepción',
     routeAccess: ['recepcion_panel', 'admin'],
     navAccess: ['recepcion_panel'],
-    render: (ctx) => <ProductionReception token={ctx.token} />
+    render: (ctx) => <ProductionReception token={ctx.token} city={ctx.user?.city || ''} onlyOwn={ctx.access?.inventario_individual === true && ctx.access?.inventario_global !== true} />
   },
   {
     path: '/envio-local',
@@ -166,7 +158,7 @@ export const NAV_ITEMS = [
     // los precios lo exige el servidor: solo Almacén/Admin).
     routeAccess: ['inventario_global', 'inventario_individual', 'admin'],
     navAccess: ['inventario_global', 'inventario_individual'],
-    render: (ctx) => <EnvioLocalPage token={ctx.token} />
+    render: (ctx) => <LocalDelivery token={ctx.token} />
   },
   {
     path: '/combos',
@@ -250,7 +242,7 @@ export const NAV_ITEMS = [
 const SIDEBAR_SECTIONS = [
   { key: 'diario', label: 'Todos los días', daily: true, paths: ['/', '/calendario', '/cotizar', '/whatsapp', '/crm', '/history', '/pedidos', '/inventory'] },
   { key: 'almacen', label: 'Almacén', icon: 'warehouse', paths: ['/recepcion', '/envio-local'] },
-  { key: 'produccion', label: 'Producción', icon: 'factory', paths: ['/produccion-planificacion', '/produccion-linea', '/produccion-estacion', '/produccion-kanban', '/produccion-costos'] },
+  { key: 'produccion', label: 'Producción', icon: 'factory', paths: ['/produccion-planificacion', '/produccion-linea', '/produccion-estacion', '/produccion-costos'] },
   { key: 'marketing', label: 'Marketing', icon: 'megaphone', paths: ['/marketing-calendario', '/campanas', '/live', '/promos', '/marketing-inversion', '/combos', '/sitio-web'] },
   { key: 'finanzas', label: 'Finanzas', icon: 'wallet', paths: ['/gastos', '/comprar'] },
   { key: 'administracion', label: 'Administración', icon: 'settings', paths: ['/dashboard', '/admin'] }
@@ -269,12 +261,11 @@ export const NAV_ICON_BY_PATH = {
   '/history': 'history',
   '/pedidos': 'orders',
   '/inventory': 'stock',
-  '/recepcion': 'warehouse',
+  '/recepcion': 'package',
   '/envio-local': 'truck',
   '/produccion-planificacion': 'plan',
   '/produccion-linea': 'factory',
-  '/produccion-estacion': 'factory',
-  '/produccion-kanban': 'kanban',
+  '/produccion-estacion': 'clock',
   '/produccion-costos': 'calculator',
   '/marketing-calendario': 'plan',
   '/campanas': 'megaphone',

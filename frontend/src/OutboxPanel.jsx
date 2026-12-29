@@ -17,7 +17,7 @@ const PATH_ROUTES = [
   ['/api/me', '/perfil'],
   ['/api/expenses', '/gastos'],
   ['/api/projects', '/proyectos'],
-  ['/api/production/kanban', '/produccion-kanban']
+  ['/api/production/kanban', '/produccion-linea']
 ];
 
 function resolveOutboxRoute(item) {
