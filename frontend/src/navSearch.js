@@ -102,4 +102,4 @@ export const navBadge = (path, summary) => {
 const BADGE_NAMES = { '/pedidos': ['por preparar', 'por preparar'], '/whatsapp': ['chat sin leer', 'chats sin leer'], '/recepcion': ['lote por recibir', 'lotes por recibir'] };
 export const badgeTitle = (path, count) => `${count} ${BADGE_NAMES[path]?.[count === 1 ? 0 : 1] || ''}`.trim();
 
-export const alertCount = (summary) => (Number(summary?.web?.count) || 0) + (Number(summary?.review?.count) || 0);
+export const alertCount = (summary) => (Number(summary?.web?.count) || 0) + (Number(summary?.review?.count) || 0) + (Number(summary?.passwords?.count) || 0);

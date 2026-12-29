@@ -1163,50 +1163,7 @@ button, .btn {
   border-color: rgba(253, 224, 71, 0.42);
 }
 
-
-.login-shell {
-  position: fixed;
-  inset: 0;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  padding: 24px 16px;
-  overflow: auto;
-  background-color: #faf8f5;
-  /* Same pegboard motif as the landing page. */
-  background-image: radial-gradient(rgba(41, 37, 36, 0.10) 1.6px, transparent 1.6px);
-  background-size: 34px 34px;
-}
-
-/* Login a dos paneles: arte a la izquierda, tarjeta de acceso a la derecha.
-   El arte carga desde assets/login-art.{jpg,png,webp}; sin archivo, el panel
-   muestra un fondo cálido con el logo (nunca un hueco roto). */
-.login-split {
-  position: relative;
-  display: flex;
-  width: min(100%, 920px);
-  min-height: 540px;
-  border-radius: 24px;
-  overflow: hidden;
-  background: #ffffff;
-  border: 1px solid rgba(214, 204, 192, 0.55);
-  box-shadow: 0 24px 60px rgba(28, 25, 23, 0.18);
-}
-
 /* La barra roja de marca pasa de la tarjeta al contenedor completo. */
-.login-split::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 5px;
-  background: #e11d48;
-  z-index: 2;
-}
 
 .login-art {
   position: relative;
@@ -1225,214 +1182,16 @@ button, .btn {
     linear-gradient(160deg, #78350f 0%, #1c1917 85%);
 }
 
-.login-art-fallback-logo {
-  width: 46%;
-  max-width: 220px;
-  opacity: 0.35;
-  filter: grayscale(1) brightness(3);
-}
-
-.login-art-caption {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  margin: 0;
-  padding: 42px 22px 16px;
-  color: #f5f0e8;
-  font-weight: 700;
-  font-size: 0.95rem;
-  letter-spacing: 0.02em;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
-  background: linear-gradient(180deg, rgba(20, 14, 8, 0) 0%, rgba(20, 14, 8, 0.62) 100%);
-}
-
-.login-pane {
-  flex: 1 1 45%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 34px 28px;
-}
-
-.login-card {
-  position: relative;
-  width: min(100%, 400px);
-  background: #ffffff;
-  border: 1px solid rgba(214, 204, 192, 0.55);
-  border-radius: 20px;
-  padding: 34px 30px 30px;
-  box-shadow: 0 24px 60px rgba(28, 25, 23, 0.14);
-}
-
 /* Dentro del split la tarjeta vive en el panel blanco: sin doble marco. */
-.login-split .login-card {
-  border: none;
-  box-shadow: none;
-  padding: 10px 4px;
-  border-radius: 0;
-}
-
-.login-split .login-card::before { display: none; }
 
 @media (max-width: 760px) {
-  .login-split {
-    flex-direction: column;
-    min-height: 0;
-    width: min(100%, 430px);
-  }
   .login-art {
     flex: none;
     height: 168px;
   }
-  .login-art-fallback-logo { max-width: 130px; }
-  .login-pane { padding: 20px 22px 26px; }
 }
 
 /* Brand-red accent bar across the top of the card, echoing the app. */
-.login-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 24px;
-  right: 24px;
-  height: 4px;
-  border-radius: 0 0 4px 4px;
-  background: #e11d48;
-}
-
-.login-brand {
-  text-align: center;
-  margin-bottom: 24px;
-}
-
-.login-logo {
-  height: 46px;
-  width: auto;
-}
-
-.login-brand-sub {
-  margin: 12px 0 0;
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: #a8a29e;
-}
-
-.login-error {
-  color: var(--danger);
-  text-align: center;
-  margin-bottom: 14px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: rgba(225, 29, 72, 0.08);
-  border: 1px solid rgba(225, 29, 72, 0.25);
-  font-size: 0.88rem;
-  font-weight: 600;
-}
-
-.login-field {
-  margin-bottom: 16px;
-}
-
-.login-label {
-  display: block;
-  margin-bottom: 7px;
-  color: #57534e;
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
-.login-input {
-  width: 100%;
-  min-height: 46px;
-  padding: 11px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: #faf8f5;
-  color: var(--text-primary);
-  font-size: 0.95rem;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
-}
-
-.login-input:focus {
-  outline: none;
-  border-color: #e11d48;
-  background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.12);
-}
-
-.password-input-wrap {
-  position: relative;
-}
-
-.password-input-wrap .login-input {
-  padding-right: 92px;
-}
-
-.password-toggle-btn {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  min-height: 30px;
-  padding: 5px 11px;
-  border-radius: 8px;
-  border: 1px solid #e7e0d8;
-  background: #f5f1ec;
-  color: #57534e;
-  font-size: 0.76rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.password-toggle-btn:hover {
-  background: #ece6de;
-  color: #292524;
-}
-
-.login-submit {
-  width: 100%;
-  min-height: 50px;
-  margin-top: 8px;
-  border: none;
-  border-radius: 999px;
-  background: #1c1917;
-  color: #ffffff;
-  font-size: 1rem;
-  font-weight: 800;
-  cursor: pointer;
-  box-shadow: 0 8px 24px rgba(28, 25, 23, 0.2);
-  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-}
-
-.login-submit:hover:not(:disabled) {
-  transform: translateY(-2px);
-  background: #e11d48;
-  box-shadow: 0 12px 30px rgba(225, 29, 72, 0.3);
-}
-
-.login-submit:disabled {
-  opacity: 0.7;
-  cursor: default;
-}
-
-.login-back {
-  font-size: 0.83rem;
-  font-weight: 600;
-  color: #a8a29e;
-  text-decoration: none;
-  padding: 6px 12px;
-  border-radius: 999px;
-  transition: color 0.15s ease, background 0.15s ease;
-}
-
-.login-back:hover {
-  color: #292524;
-  background: rgba(41, 37, 36, 0.06);
-}
 
 .profile-grid {
   display: grid;
@@ -3845,8 +3604,7 @@ img, video, canvas { max-width: 100%; }
   /* Bring small/dense buttons up to a comfortable ~40px tap target on phones. */
   .sync-chip,
   .compras-card-actions .btn,
-  .quote-edit-line-remove-btn,
-  .password-toggle-btn { min-height: 40px; }
+  .quote-edit-line-remove-btn { min-height: 40px; }
 }
 
 /* Páginas de mercadeo a todo el ancho. */

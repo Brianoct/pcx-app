@@ -5,6 +5,7 @@ const multer = require('multer');
 const { pool } = require('../db');
 const { isSandboxRequest } = require('./requestContext');
 const { ROLE_KEYS, normalizeRole } = require('./rbac');
+const { isSessionCurrent } = require('./session');
 const { createHttpError, parseJsonInput, parseOptionalBoolean } = require('./util');
 
 const whatsappWsServer = new WebSocketServer({ noServer: true });
@@ -148,13 +149,13 @@ const authenticateWhatsAppWsClient = async (token) => {
     throw createHttpError(403, 'Token inválido');
   }
   const userRes = await pool.query(
-    `SELECT id, email, role, panel_access, is_active
+    `SELECT id, email, role, panel_access, is_active, password_changed_at
      FROM users
      WHERE id = $1
      LIMIT 1`,
     [userId]
   );
-  if (userRes.rowCount === 0 || !userRes.rows[0].is_active) {
+  if (userRes.rowCount === 0 || !userRes.rows[0].is_active || !isSessionCurrent(decoded, userRes.rows[0].password_changed_at)) {
     throw createHttpError(403, 'Usuario no autorizado');
   }
   const userRow = userRes.rows[0];

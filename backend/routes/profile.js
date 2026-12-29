@@ -3,6 +3,7 @@ const express = require('express');
 const bcrypt = require('bcrypt');
 const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
+const { passwordChangeMark, signSession } = require('../lib/session');
 const { buildUserPayload, loadUserContext, normalizeDisplayName } = require('../lib/users');
 const { decodeImageDataUrl } = require('../lib/imageAssets');
 
@@ -190,7 +191,7 @@ router.patch('/api/me/password', authenticateToken, async (req, res) => {
 
   try {
     const result = await pool.query(
-      'SELECT id, password_hash FROM users WHERE id = $1',
+      'SELECT * FROM users WHERE id = $1',
       [req.user.id]
     );
     if (result.rowCount === 0) return res.status(404).json({ error: 'Usuario no encontrado' });
@@ -198,16 +199,19 @@ router.patch('/api/me/password', authenticateToken, async (req, res) => {
     const user = result.rows[0];
     const isValidCurrent = await bcrypt.compare(String(current_password), String(user.password_hash || ''));
     if (!isValidCurrent) {
-      return res.status(401).json({ error: 'La contraseña actual es incorrecta' });
+      // 400 y no 401: con 401 la app cree que la sesión venció y saca a la persona.
+      return res.status(400).json({ error: 'La contraseña actual es incorrecta' });
     }
 
     const hashedPass = await bcrypt.hash(String(new_password), 10);
     await pool.query(
-      'UPDATE users SET password_hash = $1 WHERE id = $2',
-      [hashedPass, req.user.id]
+      `UPDATE users SET password_hash = $1, password_changed_at = $3, must_change_password = FALSE, password_help_at = NULL
+       WHERE id = $2`,
+      [hashedPass, req.user.id, passwordChangeMark()]
     );
 
-    res.json({ message: 'Contraseña actualizada correctamente' });
+    // Las demás sesiones se cierran; esta sigue con un token nuevo.
+    res.json({ message: 'Contraseña actualizada correctamente', ...signSession(user) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'No se pudo actualizar la contraseña' });

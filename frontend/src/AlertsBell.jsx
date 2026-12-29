@@ -30,7 +30,7 @@ export default function AlertsBell({ visible }) {
     };
   }, [open]);
 
-  if (!summary?.web && !summary?.review) return null;
+  if (!summary?.web && !summary?.review && !summary?.passwords) return null;
   const total = alertCount(summary);
   const go = (path) => { setOpen(false); navigate(path); };
   const history = visible.has('/history');
@@ -55,7 +55,17 @@ export default function AlertsBell({ visible }) {
       </button>
       {open && (
         <div className="bell-panel" role="dialog" aria-label="Avisos">
-          {groups.length === 0 && <p className="bell-empty">No hay avisos pendientes.</p>}
+          {summary.passwords?.count > 0 && (
+            <section>
+              <h2><NavIcon name="user" size={16} /> Piden contraseña nueva <span>{summary.passwords.count}</span></h2>
+              {summary.passwords.items.map((row) => (
+                <button key={row.id} type="button" className="bell-row" onClick={() => go(`/admin?tab=usuarios&usuario=${row.id}`)}>
+                  <span>{row.name}</span><small>{ageText(row.password_help_at, undefined, 'recién')}</small>
+                </button>
+              ))}
+            </section>
+          )}
+          {groups.length === 0 && !(summary.passwords?.count > 0) && <p className="bell-empty">No hay avisos pendientes.</p>}
           {groups.map((group) => (
             <section key={group.key}>
               <h2><NavIcon name={group.icon} size={16} /> {group.label} <span>{group.data.count}</span></h2>

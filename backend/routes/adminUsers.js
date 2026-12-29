@@ -4,6 +4,7 @@ const { pool } = require('../db');
 const { authenticateToken, requireRole } = require('../lib/authMiddleware');
 const { loadCommissionSettings, sanitizeCommissionSettings, saveCommissionSettings } = require('../lib/commission');
 const { DEFAULT_ROLE_ACCESS, ROLE_DEFAULT_ROLES, normalizeRole, normalizeText, sanitizePanelAccess } = require('../lib/rbac');
+const { cleanEmail, passwordChangeMark } = require('../lib/session');
 const { normalizeDisplayName, resolveUserDisplayName } = require('../lib/users');
 
 const router = express.Router();
@@ -12,7 +13,7 @@ const router = express.Router();
 router.get('/api/users', authenticateToken, requireRole(['admin']), async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, email, display_name, role, city, phone, panel_access, created_at, is_active, in_round_robin,
+      `SELECT id, email, display_name, role, city, phone, panel_access, created_at, is_active, in_round_robin, password_help_at,
               avatar_url, payment_qr_url, payment_info, national_id
        FROM users ORDER BY created_at DESC`
     );
@@ -76,8 +77,8 @@ router.post('/api/users', authenticateToken, requireRole(['admin']), async (req,
     const effectivePanelAccess = panel_access ? sanitizePanelAccess(panel_access, role) : await loadRoleAccess(role);
     const hashedPass = await bcrypt.hash(password, 10);
     await pool.query(
-      'INSERT INTO users (email, password_hash, role, city, phone, panel_access, display_name) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)',
-      [email, hashedPass, role, city || null, phone || null, JSON.stringify(effectivePanelAccess), safeDisplayName]
+      'INSERT INTO users (email, password_hash, role, city, phone, panel_access, display_name, must_change_password) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, TRUE)',
+      [cleanEmail(email), hashedPass, role, city || null, phone || null, JSON.stringify(effectivePanelAccess), safeDisplayName]
     );
     res.status(201).json({ message: 'User created' });
   } catch (err) {
@@ -168,9 +169,9 @@ router.patch('/api/users/:id', authenticateToken, requireRole(['admin']), async 
   }
 });
 
-// Admin password reset: sets a temporary password for a user who got locked
-// out. The user then changes it themselves in Perfil (/api/me/password). No
-// email service needed — the admin shares the temporary password directly.
+// Contraseña temporal para quien no puede entrar. El admin se la pasa; al
+// ingresar, la app le pide elegir la suya. Cierra las sesiones que tenía
+// abiertas (si el admin cambia la propia, no se saca a sí mismo).
 router.post('/api/users/:id/password', authenticateToken, requireRole(['admin']), async (req, res) => {
   const newPassword = String(req.body?.new_password || '');
   if (newPassword.length < 6) {
@@ -179,14 +180,28 @@ router.post('/api/users/:id/password', authenticateToken, requireRole(['admin'])
   try {
     const hashedPass = await bcrypt.hash(newPassword, 10);
     const result = await pool.query(
-      'UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING email',
-      [hashedPass, req.params.id]
+      `UPDATE users SET password_hash = $1, password_help_at = NULL,
+              must_change_password = (id <> $3),
+              password_changed_at = CASE WHEN id = $3 THEN password_changed_at ELSE $4 END
+       WHERE id = $2 RETURNING email`,
+      [hashedPass, req.params.id, req.user.id, passwordChangeMark()]
     );
     if (result.rowCount === 0) return res.status(404).json({ error: 'Usuario no encontrado' });
     res.json({ message: 'Contraseña restablecida', email: result.rows[0].email });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'No se pudo restablecer la contraseña' });
+  }
+});
+
+// Descarta un pedido de ayuda que no era de la persona.
+router.delete('/api/users/:id/password-help', authenticateToken, requireRole(['admin']), async (req, res) => {
+  try {
+    await pool.query('UPDATE users SET password_help_at = NULL WHERE id = $1', [req.params.id]);
+    res.json({ message: 'Aviso descartado' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'No se pudo descartar el aviso' });
   }
 });
 

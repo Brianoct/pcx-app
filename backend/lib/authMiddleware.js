@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { pool } = require('../db');
 const { normalizeRole } = require('./rbac');
+const { SESSION_ENDED, isSessionCurrent } = require('./session');
 const { getRequestContext } = require('./requestContext');
 const { canUseSandbox } = require('./sandbox');
 
@@ -13,12 +14,15 @@ const authenticateToken = (req, res, next) => {
   jwt.verify(token, process.env.JWT_SECRET, async (err, user) => {
     if (err) return res.status(403).json({ error: 'Token inválido' });
     try {
-      const result = await pool.query('SELECT id, is_active FROM users WHERE id = $1', [user.id]);
+      const result = await pool.query('SELECT id, is_active, password_changed_at FROM users WHERE id = $1', [user.id]);
       if (result.rowCount === 0) {
         return res.status(401).json({ error: 'Usuario no encontrado' });
       }
       if (!result.rows[0].is_active) {
         return res.status(403).json({ error: 'Cuenta desactivada. Contacta a un administrador.' });
+      }
+      if (!isSessionCurrent(user, result.rows[0].password_changed_at)) {
+        return res.status(401).json({ error: SESSION_ENDED });
       }
       req.user = user;
       // Session checks above always ran against the real schema; only now,

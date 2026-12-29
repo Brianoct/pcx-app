@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { apiRequest } from './apiClient';
-import Login from './Login';
+import Login from './login/Login';
 import AppShell from './AppShell';
 import { RouteErrorBoundary } from './ui/ErrorBoundary';
 import { NAV_ITEMS, allowsAny, getDefaultPath } from './navConfig';
@@ -70,6 +70,8 @@ function App() {
 
   const handleLogout = () => {
     resetCommission();
+    // Al ingreso y no a la página pública: en un equipo compartido entra otro.
+    window.location.hash = '#/login';
     logout();
   };
 

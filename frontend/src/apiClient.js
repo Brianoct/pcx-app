@@ -125,7 +125,7 @@ export async function apiRequest(path, options = {}) {
       }
 
       // Cambió un pedido, un chat o el stock: el menú, la campana y el Inicio se ponen al día.
-      if (methodUpper !== 'GET' && /\/api\/(quotes|whatsapp\/inbox|products\/[^/]+\/(min-)?stock)\b/.test(url)) {
+      if (methodUpper !== 'GET' && /\/api\/(quotes|whatsapp\/inbox|products\/[^/]+\/(min-)?stock|users\/\d+\/(password|activation))\b/.test(url)) {
         try { window.dispatchEvent(new CustomEvent('pcx:summary-stale')); } catch { /* sin window */ }
       }
 

@@ -1,7 +1,7 @@
 // Resumen para el menú, la campana y el Inicio: cuántos pedidos, avisos y
 // productos piden atención, siempre dentro de lo que la persona ya puede ver
 // en Pedidos, Historial, Inventario y WhatsApp. No abre nada nuevo.
-const { sanitizePanelAccess } = require('./rbac');
+const { normalizeRole, sanitizePanelAccess } = require('./rbac');
 const { ACTIVE_INVENTORY_SCOPES, getInventoryAccessScope, getPedidosAccessScope } = require('./inventory');
 const { SITE_VENDOR, canSeeUnassignedSiteQuotes } = require('./siteQuote');
 
@@ -106,6 +106,16 @@ const loadReception = async (db, user, access) => {
   return { count: result.rows[0].count };
 };
 
+// Quién pidió una contraseña nueva desde el ingreso. Solo lo atiende Admin.
+const loadPasswordHelp = async (db, user) => {
+  if (normalizeRole(user.role) !== 'admin') return null;
+  const result = await db.query(
+    `SELECT id, COALESCE(NULLIF(TRIM(display_name), ''), email) AS name, password_help_at
+     FROM users WHERE password_help_at IS NOT NULL AND is_active = TRUE ORDER BY password_help_at ASC LIMIT 20`
+  );
+  return { count: result.rows.length, items: result.rows.slice(0, LIST_LIMIT) };
+};
+
 // Conversaciones con mensajes sin leer (no la suma de mensajes).
 const loadWhatsApp = async (db, user, inboxAccess) => {
   if (!inboxAccess) return null;
@@ -144,16 +154,17 @@ const buildNavSummary = async (db, user, { inboxAccess = null, canEditCustomers 
   // Sin Historial, una marcada que todavía no es pedido no se puede abrir.
   const flagged = `q.review_flag_at IS NOT NULL${canSeeHistory(access) ? '' : ` AND q.status IN ${ORDER_STATUSES}`}`;
   const pedidos = ordersScope(user, access);
-  const [orders, web, review, stock, whatsapp, followups, reception] = await Promise.all([
+  const [orders, web, review, stock, whatsapp, followups, reception, passwords] = await Promise.all([
     pedidos ? loadOrders(db, pedidos) : null,
     scope && canSeeHistory(access) ? loadList(db, scope, WEB_PENDING, 'q.created_at, q.vendor', 'q.created_at DESC') : null,
     scope ? loadList(db, scope, flagged, 'q.status, q.review_flag_at, q.review_flag_note', 'q.review_flag_at DESC') : null,
     loadLowStock(db, user, access),
     loadWhatsApp(db, user, inboxAccess),
     canEditCustomers ? loadFollowups(db, user, access) : null,
-    loadReception(db, user, access)
+    loadReception(db, user, access),
+    loadPasswordHelp(db, user)
   ]);
-  return { orders, web, review, stock, whatsapp, followups, reception };
+  return { orders, web, review, stock, whatsapp, followups, reception, passwords };
 };
 
 const QUOTE_REF_RE = /^(?:#|n\.?\s?[º°o]\.?)?\s*(\d{1,9})$/i;
