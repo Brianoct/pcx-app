@@ -39,6 +39,14 @@ export function AuthProvider({ children }) {
     applyUser(userData);
   }, [applyUser]);
 
+  // Al cambiar la contraseña el servidor cierra las demás sesiones y da un
+  // token nuevo a esta.
+  const renewSession = useCallback((newToken, userData) => {
+    localStorage.setItem('token', newToken);
+    setToken(newToken);
+    applyUser(userData);
+  }, [applyUser]);
+
   const logout = useCallback(() => {
     clearSandboxFlag();
     localStorage.removeItem('token');
@@ -78,6 +86,8 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const onExpired = () => {
       try { sessionStorage.setItem('pcx.sessionExpired', '1'); } catch { /* sin storage */ }
+      // En Inicio, sin sesión, se vería la página pública y no el aviso.
+      if (/^#?\/?$/.test(window.location.hash)) window.location.hash = '#/login';
       logout();
     };
     window.addEventListener('pcx:session-expired', onExpired);
@@ -100,8 +110,9 @@ export function AuthProvider({ children }) {
     displayName,
     login,
     logout,
+    renewSession,
     updateUser: applyUser
-  }), [token, user, role, access, effectiveAccess, displayName, login, logout, applyUser]);
+  }), [token, user, role, access, effectiveAccess, displayName, login, logout, renewSession, applyUser]);
 
   return (
     <AuthContext.Provider value={value}>

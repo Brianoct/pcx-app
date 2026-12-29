@@ -1,0 +1,64 @@
+/* Ingreso del equipo: imagen a la izquierda y formulario a la derecha; en el
+   celular la imagen queda como franja arriba. */
+.lg { position: fixed; inset: 0; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(420px, 1fr); background: #fff; color: #1b2433; }
+.lg button { min-height: 0; margin: 0; box-shadow: none; font: inherit; }
+.lg :is(button, a):focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.lg-art { position: relative; min-width: 0; background: #161e2c center / cover no-repeat; }
+.lg-art p { position: absolute; inset: auto 0 0; margin: 0; padding: 90px 36px 32px; background: linear-gradient(180deg, rgba(13, 9, 5, 0), rgba(13, 9, 5, 0.78)); color: #fff; font-size: 1.35rem; font-weight: 700; }
+.lg-pane { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 24px; overflow-y: auto; }
+.lg-box { width: min(100%, 372px); margin: auto 0; padding: 24px 0; }
+.lg-logo { display: block; height: 44px; width: auto; margin-bottom: 30px; }
+.lg h1 { margin: 0 0 20px; font-size: 1.6rem; font-weight: 700; line-height: 1.2; }
+.lg-box p { margin: 0 0 18px; color: #5b6677; font-size: 0.95rem; line-height: 1.5; }
+.lg-box p b { color: #1b2433; overflow-wrap: anywhere; }
+.lg-box .lg-note { padding: 10px 13px; border-radius: 10px; background: #e9ecf1; color: #3d4757; font-size: 0.9rem; font-weight: 600; }
+.lg-box .lg-note.is-bad { background: #fde8e8; color: #991b1b; }
+.lg-field { margin-bottom: 16px; }
+.lg-field label { display: block; margin-bottom: 6px; font-size: 0.88rem; font-weight: 600; }
+.lg-field input { width: 100%; min-height: 50px; padding: 0 14px; border: 1px solid #c9d0da; border-radius: 10px; background: #fff; color: #1b2433; font: inherit; font-size: 1rem; }
+.lg-field input:focus { border-color: #1b2433; outline: none; box-shadow: 0 0 0 3px rgba(27, 36, 51, 0.13); }
+.lg-field small { display: block; margin-top: 6px; color: #5b6677; font-size: 0.84rem; }
+.lg-field small.is-warn { color: #92400e; font-weight: 600; }
+.lg-password { position: relative; }
+.lg-password input { padding-right: 92px; }
+.lg-password button { position: absolute; inset: 5px 5px 5px auto; min-width: 78px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: #5b6677; font-size: 0.86rem; font-weight: 600; }
+.lg-password button:hover { background: #eef1f5; }
+.lg-check { display: flex; align-items: center; gap: 9px; margin: 0 0 18px; font-size: 0.9rem; }
+.lg-check input { width: 18px; height: 18px; accent-color: #161e2c; }
+.lg button.lg-main { display: block; width: 100%; min-height: 52px; margin-top: 4px; border: 0; border-radius: 10px; background: #e11d48; color: #fff; font-size: 1.02rem; font-weight: 700; }
+.lg button.lg-main:hover { background: #be123c; }
+.lg button.lg-main:disabled { opacity: 0.7; }
+.lg button.lg-second { display: block; width: 100%; min-height: 50px; border: 1px solid #dfe3e9; border-radius: 10px; background: #fff; color: #1b2433; font-weight: 600; }
+.lg button.lg-second:hover { background: #f5f7f9; }
+.lg button.lg-link { display: inline-flex; align-items: center; min-height: 44px; margin-right: 22px; padding: 0; border: 0; background: none; color: #1d4ed8; font-size: 0.92rem; font-weight: 600; }
+.lg button.lg-link:hover { text-decoration: underline; }
+.lg form > button.lg-link { margin-top: 8px; }
+.lg-box .lg-slow { margin: 12px 0 0; font-size: 0.88rem; }
+.lg-avatar { flex: 0 0 auto; display: grid; width: 42px; height: 42px; place-items: center; border-radius: 50%; background: #161e2c; color: #fff; font-size: 1.05rem; font-weight: 700; }
+.lg-chosen { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.lg-chosen > span:nth-child(2), .lg-account > span:last-child { flex: 1 1 auto; min-width: 0; }
+.lg .lg-chosen button.lg-link { margin: 0; }
+.lg :is(.lg-chosen, .lg-account) b { display: block; font-size: 0.98rem; font-weight: 600; overflow-wrap: anywhere; }
+.lg :is(.lg-chosen, .lg-account) small { display: block; overflow: hidden; color: #5b6677; font-size: 0.85rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.lg-accounts { margin: 0 0 14px; padding: 0; overflow: hidden; border: 1px solid #dfe3e9; border-radius: 12px; list-style: none; }
+.lg-accounts li { display: flex; align-items: center; border-top: 1px solid #eceff3; }
+.lg-accounts li:first-child { border-top: 0; }
+.lg .lg-account { flex: 1 1 auto; display: flex; align-items: center; justify-content: flex-start; gap: 12px; min-width: 0; min-height: 66px; padding: 10px 14px; border: 0; border-radius: 0; background: none; color: #1b2433; text-align: left; }
+.lg .lg-account:hover { background: #f5f7f9; }
+.lg .lg-forget { flex: 0 0 auto; display: grid; width: 44px; height: 44px; margin-right: 6px; padding: 0; place-items: center; border: 0; background: none; color: #7a8596; }
+.lg .lg-forget:hover { background: #eef1f5; color: #1b2433; }
+.lg-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; border: 0; clip-path: inset(50%); }
+.lg-site { flex: 0 0 auto; padding: 10px; color: #5b6677; font-size: 0.88rem; text-decoration: none; }
+.lg-site:hover { color: #1b2433; text-decoration: underline; }
+
+@media (max-width: 860px) {
+  .lg { display: block; overflow-y: auto; }
+  .lg-art { height: clamp(110px, 24dvh, 220px); background-position: center 32%; }
+  .lg-art p { padding: 50px 20px 34px; font-size: 1rem; }
+  .lg-pane { position: relative; min-height: calc(100dvh - clamp(110px, 24dvh, 220px) + 18px); margin-top: -18px; padding: 8px 20px max(12px, env(safe-area-inset-bottom, 0px)); overflow: visible; border-radius: 18px 18px 0 0; background: #fff; }
+  .lg-box { margin: 0 0 auto; padding: 20px 0 12px; }
+  .lg-logo { height: 36px; margin-bottom: 20px; }
+  .lg h1 { margin-bottom: 16px; font-size: 1.4rem; }
+}
+/* Celular acostado o teclado abierto: primero el formulario. */
+@media (max-width: 860px) and (max-height: 480px) { .lg-art { height: 60px; } .lg-art p { display: none; } .lg-pane { min-height: calc(100dvh - 42px); } }

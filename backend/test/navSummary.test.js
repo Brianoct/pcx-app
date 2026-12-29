@@ -107,3 +107,10 @@ test('por recibir: cada almacén cuenta lo suyo y quien no recibe no lo ve', asy
   assert.deepEqual(await run({ id: 4, role: 'Almacen', city: 'Santa Cruz' }), [{ count: 2 }, ['Santa Cruz']]);
   assert.deepEqual(await run({ id: 7, role: 'Ventas', city: 'Cochabamba' }), [null, undefined]);
 });
+
+test('contraseñas pedidas: solo las ve Admin', async () => {
+  const db = fakeDb();
+  assert.equal((await buildNavSummary(db, { id: 7, role: 'Ventas Lider', city: 'Cochabamba' })).passwords, null);
+  assert.doesNotMatch(all(db), /password_help_at/);
+  assert.deepEqual((await buildNavSummary(db, { id: 1, role: 'Admin' })).passwords, { count: 0, items: [] });
+});

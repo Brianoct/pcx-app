@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../apiClient';
 import { ROLE_OPTIONS, buildAccessForUser } from '../roleAccess';
+import { waLink } from '../crmRules';
+import { ageText } from '../historyRow';
+import { passwordMessage } from '../login/loginRules';
 import AdminSheet, { Field, Search } from './AdminSheet';
 import AccessGrid from './AccessGrid';
 import useAdminSave from './useAdminSave';
@@ -12,6 +16,22 @@ const easyPassword = () => `Pcx${Math.floor(10000 + Math.random() * 90000)}`;
 const nameOf = (user) => user.display_name || String(user.email || '').split('@')[0] || 'Sin nombre';
 const sells = (user) => ['ventas', 'ventas lider'].includes(String(user.role || '').trim().toLowerCase());
 
+// La contraseña recién puesta y cómo pasarla. No se vuelve a mostrar.
+function SharePassword({ name, phone, password, toast }) {
+  const message = passwordMessage(name, password);
+  const link = waLink(phone);
+  const copy = () => navigator.clipboard.writeText(message).then(() => toast.success('Mensaje copiado'), () => toast.error('No se pudo copiar. Anótala antes de cerrar.'));
+  return (
+    <div className="ad-note is-ok">
+      Contraseña temporal: <strong>{password}</strong>. Al entrar, la app le pide elegir la suya.
+      <span className="ad-share">
+        {link && <a className="crm-second-btn" href={`${link}?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>}
+        <button type="button" className="crm-second-btn" onClick={copy}>Copiar mensaje</button>
+      </span>
+    </div>
+  );
+}
+
 function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
   const { save, saving, toast } = useAdminSave(token);
   const isNew = !user.id;
@@ -19,6 +39,8 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
   const [access, setAccess] = useState(null); // null: sin tocar
   const [password, setPassword] = useState('');
   const [setTo, setSetTo] = useState('');
+  const [created, setCreated] = useState(false);
+  const [asksHelp, setAsksHelp] = useState(Boolean(user.password_help_at));
   const [dirty, setDirty] = useState(false);
 
   const roleChanged = !isNew && form.role !== user.role;
@@ -36,14 +58,20 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
       path: isNew ? '/api/users' : `/api/users/${user.id}`, method: isNew ? 'POST' : 'PATCH', body, queue: false,
       done: isNew ? 'Usuario agregado' : 'Usuario guardado'
     });
-    if (res) { await onSaved(); onClose(); }
+    if (!res) return;
+    await onSaved();
+    if (isNew) { setDirty(false); setCreated(true); } else onClose();
   };
 
-  const resetPassword = async () => {
-    const value = password.trim();
+  const dismissHelp = async () => {
+    const res = await save({ path: `/api/users/${user.id}/password-help`, method: 'DELETE', queue: false, done: 'Aviso descartado' });
+    if (res) { setAsksHelp(false); await onSaved(); }
+  };
+  const resetPassword = async (typed) => {
+    const value = typed.trim();
     if (value.length < 6) { toast.error('Mínimo 6 caracteres.'); return; }
     const res = await save({ path: `/api/users/${user.id}/password`, method: 'POST', body: { new_password: value }, queue: false, done: 'Contraseña cambiada' });
-    if (res) { setSetTo(value); setPassword(''); }
+    if (res) { setSetTo(value); setPassword(''); setAsksHelp(false); await onSaved(); }
   };
 
   const setActive = async (active) => {
@@ -52,6 +80,13 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
     if (res) { await onSaved(); onClose(); }
   };
 
+  if (created) {
+    return (
+      <AdminSheet title={form.display_name || form.email} subtitle="Usuario agregado" onClose={onClose} onSubmit={onClose} footer={<button type="submit" className="btn btn-primary crm-main-btn">Listo</button>}>
+        <SharePassword name={form.display_name || form.email.split('@')[0]} phone={form.phone} password={form.password} toast={toast} />
+      </AdminSheet>
+    );
+  }
   return (
     <AdminSheet
       title={isNew ? 'Nuevo usuario' : nameOf(user)} subtitle={isNew ? 'Nace con los permisos de su puesto' : user.email}
@@ -62,6 +97,16 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
         {!isNew && !user.is_active && <button type="button" className="crm-second-btn" disabled={saving} onClick={() => setActive(true)}>Reactivar</button>}
       </>}
     >
+      {asksHelp && (
+        <div className="ad-note is-warn">
+          Pidió una contraseña nueva {ageText(user.password_help_at, undefined, 'recién')}. Confirma con la persona antes de dársela.
+          <span className="ad-share">
+            <button type="button" className="crm-second-btn" disabled={saving} onClick={() => resetPassword(easyPassword())}>Crear contraseña temporal</button>
+            <button type="button" className="stk-link" disabled={saving} onClick={dismissHelp}>Descartar</button>
+          </span>
+        </div>
+      )}
+      {setTo && <SharePassword name={nameOf(user)} phone={form.phone} password={setTo} toast={toast} />}
       <div className="ad-fields">
         <Field label="Nombre" wide><input type="text" value={form.display_name} placeholder="Ej: Wendy" onChange={(event) => change({ display_name: event.target.value })} /></Field>
         {isNew && <Field label="Correo" wide><input type="email" required value={form.email} onChange={(event) => change({ email: event.target.value })} /></Field>}
@@ -95,12 +140,12 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
           <span className="ad-join">
             <input
               type="text" autoComplete="off" value={password} placeholder="Nueva, mínimo 6" aria-label="Nueva contraseña" onChange={(event) => setPassword(event.target.value)}
-              onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); resetPassword(); } }}
+              onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); resetPassword(password); } }}
             />
             <button type="button" className="crm-second-btn" onClick={() => setPassword(easyPassword())}>Generar</button>
-            <button type="button" className="crm-second-btn" disabled={saving || password.trim().length < 6} onClick={resetPassword}>Cambiar</button>
+            <button type="button" className="crm-second-btn" disabled={saving || password.trim().length < 6} onClick={() => resetPassword(password)}>Cambiar</button>
           </span>
-          {setTo && <p className="ad-note is-ok">Su contraseña ahora es <strong>{setTo}</strong>. Pídele que la cambie en Perfil.</p>}
+          <p className="ad-note">Se cierran las sesiones que tenga abiertas y, al entrar, elige la suya.</p>
         </details>
       )}
     </AdminSheet>
@@ -114,6 +159,8 @@ export default function UserManagement({ token }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(true);
   const [open, setOpen] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const wanted = Number(params.get('usuario')) || 0; // desde la campana
 
   const load = useCallback(async () => {
     try {
@@ -130,10 +177,17 @@ export default function UserManagement({ token }) {
     apiRequest('/api/roles/access-defaults', { token }).then((rows) => setRoles(Array.isArray(rows) ? rows : [])).catch(() => {});
   }, [load, token]);
 
+  const linked = wanted ? (users || []).find((user) => user.id === wanted) : null;
+  const sheetUser = open || linked;
+  const close = () => {
+    setOpen(null);
+    if (wanted) setParams({ tab: 'usuarios' }, { replace: true });
+  };
+
   const roleAccess = useCallback((role) => buildAccessForUser(role, roles.find((row) => row.role === role)?.panel_access), [roles]);
   const rows = useMemo(() => (users || [])
     .filter((user) => Boolean(user.is_active) === active && matchesText({ ...user, role: roleLabel(user.role) }, query, ['display_name', 'email', 'role', 'city', 'phone']))
-    .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')), [users, active, query]);
+    .sort((a, b) => Boolean(b.password_help_at) - Boolean(a.password_help_at) || nameOf(a).localeCompare(nameOf(b), 'es')), [users, active, query]);
   const inactive = (users || []).filter((user) => !user.is_active).length;
 
   const toggleTurn = async (user) => {
@@ -163,6 +217,7 @@ export default function UserManagement({ token }) {
               <span className="ad-soft">{user.city || 'Sin ciudad'}</span>
               <span className="ad-soft">{user.phone || 'Sin celular'}</span>
             </button>
+            {user.password_help_at && <span className="ad-tags"><em className="is-warn">Pide contraseña</em></span>}
             {active && !sells(user) && <span className="ad-turn-none" />}
             {active && sells(user) && (
               <button
@@ -174,7 +229,7 @@ export default function UserManagement({ token }) {
         ))}
       </ul>
       {rows.length === 0 && <p className="stk-empty">Nadie coincide con la búsqueda.</p>}
-      {open && <UserSheet key={open.id || 'nuevo'} user={open} roleAccess={roleAccess} token={token} onClose={() => setOpen(null)} onSaved={load} />}
+      {sheetUser && <UserSheet key={sheetUser.id || 'nuevo'} user={sheetUser} roleAccess={roleAccess} token={token} onClose={close} onSaved={load} />}
     </>
   );
 }

@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { API_BASE, apiRequest } from './apiClient';
+import { useAuth } from './authContext';
 import { useOutbox } from './OutboxProvider';
 import { useToast } from './ui/toastContext';
 
@@ -75,6 +76,7 @@ const formatMemberSince = (value) => {
 };
 
 export default function ProfilePanel({ token, user, onUserUpdated }) {
+  const { renewSession } = useAuth();
   const toast = useToast();
   const { enqueueWrite, isOnline } = useOutbox();
 
@@ -241,20 +243,12 @@ export default function ProfilePanel({ token, user, onUserUpdated }) {
         new_password: newPassword,
         confirm_password: confirmPassword
       };
-      if (!isOnline) {
-        enqueueWrite({
-          label: 'Cambiar contraseña',
-          path: '/api/me/password',
-          options: { method: 'PATCH', token, body, retries: 0 },
-          meta: { type: 'password_change' }
-        });
-        setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
-        toast.info('Sin conexión: cambio de contraseña en cola.');
-        return;
-      }
-      await apiRequest('/api/me/password', { method: 'PATCH', token, body, retries: 0 });
+      // Nunca en cola: quedaría escrita en el equipo hasta volver el internet.
+      if (!isOnline) { toast.error('Sin conexión: cambiar la contraseña necesita internet.'); return; }
+      const data = await apiRequest('/api/me/password', { method: 'PATCH', token, body, retries: 0 });
+      renewSession(data.token, data.user);
       setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
-      toast.success('Contraseña actualizada correctamente');
+      toast.success('Contraseña cambiada. Se cerró tu sesión en los demás equipos.');
     } catch (err) {
       toast.error('Error: ' + (err.message || 'No se pudo actualizar la contraseña'));
     } finally {
@@ -441,15 +435,15 @@ export default function ProfilePanel({ token, user, onUserUpdated }) {
         <form onSubmit={savePassword} className="quote-edit-grid">
           <label>
             Contraseña actual
-            <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+            <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
           </label>
           <label>
             Nueva contraseña (mín. 6)
-            <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={6} required />
+            <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={6} required />
           </label>
           <label style={{ gridColumn: '1 / -1' }}>
             Confirmar nueva contraseña
-            <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={6} required />
+            <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={6} required />
           </label>
           <div className="quote-edit-actions" style={{ gridColumn: '1 / -1', marginTop: '6px' }}>
             <button type="submit" className="btn btn-primary" disabled={savingPassword}>
