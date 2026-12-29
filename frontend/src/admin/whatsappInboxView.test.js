@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  avatarColor, bubbleText, dayLabel, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
+  activeReplies, avatarColor, fillQuickReply, matchReplies, slashQuery, bubbleText, dayLabel, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
   fillTemplate, senderLabel, templatePreview, templateReady, tickFor, timeLabel, unreadTotal, withDayDividers
 } from './whatsappInboxView';
 
@@ -102,5 +102,21 @@ describe('bandeja de WhatsApp: plantillas', () => {
       { id: 4, last_inbound_at: null, last_outbound_at: '2026-12-29T10:05:00Z' }
     ];
     expect(filterConversations(list, 'waiting').map((c) => c.id)).toEqual([1, 3]);
+  });
+
+  it('respuestas rápidas: nombre del cliente, búsqueda y «/»', () => {
+    expect(fillQuickReply('Hola {nombre}, gracias', 'Ana Prueba')).toBe('Hola Ana, gracias');
+    expect(fillQuickReply('Hola {nombre}, gracias', '')).toBe('Hola, gracias');
+    expect(fillQuickReply('Hola {Nombre}', '🔥 70000041')).toBe('Hola');
+    expect(fillQuickReply('Hola {nombre}', '$& Ana')).toBe('Hola Ana');
+    const list = activeReplies([
+      { id: 1, title: 'Dirección', body_text: 'Aceptamos pago en tienda', is_active: true, reply_type: 'text' },
+      { id: 2, title: 'Cómo pagar', body_text: 'Con QR', is_active: true, reply_type: 'text' },
+      { id: 3, title: 'Vieja', body_text: 'x', is_active: false, reply_type: 'text' }
+    ]);
+    expect(matchReplies(list).map((r) => r.id)).toEqual([1, 2]);
+    expect(matchReplies(list, 'pag').map((r) => r.id)).toEqual([2, 1]);
+    expect(matchReplies(list, 'direccion').map((r) => r.id)).toEqual([1]);
+    expect(['/pago', '/', 'hola /pago', '/a/b', 'hola'].map(slashQuery)).toEqual(['pago', '', null, null, null]);
   });
 });

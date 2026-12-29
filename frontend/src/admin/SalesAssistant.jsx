@@ -4,13 +4,14 @@ import CustomerHub from '../crm/CustomerHub';
 import NavIcon from '../NavIcon';
 import { formatBs, localPhone, startQuote } from '../crmRules';
 import {
-  FILTERS, TEMPLATE_CATEGORY_LABELS, avatarColor, bubbleText, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
+  FILTERS, TEMPLATE_CATEGORY_LABELS, activeReplies, avatarColor, bubbleText, fillQuickReply, matchReplies, slashQuery, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
   senderLabel, templatePreview, templateReady, tickFor, timeLabel, unreadTotal, withDayDividers
 } from './whatsappInboxView';
 import { MAX_VOICE_SECONDS, clockLabel, pickRecorderType, prepareVoiceNote, voiceSupported } from '../voiceNote';
 import { useWhatsAppCalls } from './useWhatsAppCalls';
 import { callPhaseLabel } from './whatsappCall';
 import { disablePush, enablePush, needsHomeScreen, pushState, pushSupported } from '../pushClient';
+import QuickReplies from './QuickReplies';
 import './whatsappInbox.css';
 
 const ICONS = {
@@ -441,6 +442,7 @@ function SalesAssistant({ token, access = null }) {
   const [tplSending, setTplSending] = useState(false);
   const openTemplates = async () => {
     setMenuOpen(false);
+    closeQuick();
     setTplOpen(true);
     setTplKey('');
     setTplValues({ header: {}, body: {} });
@@ -471,6 +473,42 @@ function SalesAssistant({ token, access = null }) {
     } finally {
       setTplSending(false);
     }
+  };
+
+  // ── Respuestas rápidas: el botón del rayo, o «/» en el cuadro de texto ───
+  const [quick, setQuick] = useState(null); // null = cargando
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickSearch, setQuickSearch] = useState('');
+  const [quickIndex, setQuickIndex] = useState(0);
+  const [slashOff, setSlashOff] = useState(false);
+  const loadQuick = useCallback(() => apiRequest('/api/whatsapp/inbox/shortcuts', { token })
+    .then((res) => setQuick(activeReplies(res?.shortcuts)))
+    .catch(() => setQuick((prev) => prev || [])), [token]);
+  useEffect(() => { loadQuick(); }, [loadQuick]);
+  const slash = slashOff ? null : slashQuery(reply);
+  const quickItems = matchReplies(quick || [], quickOpen ? quickSearch : (slash || ''));
+  // Con «/» solo aparece si hay algo que mostrar: un mensaje que empieza con «/» se envía igual.
+  const quickShown = !windowClosed && (quickOpen || (slash !== null && quickItems.length > 0));
+  const quickName = cartera?.name || conversation?.contact_name || '';
+  const closeQuick = () => { setQuickOpen(false); setQuickSearch(''); setSlashOff(true); };
+  const toggleQuick = () => {
+    if (quickShown) { closeQuick(); return; }
+    setQuickIndex(-1); setQuickSearch(''); setQuickOpen(true); loadQuick();
+  };
+  const pickQuick = (item) => {
+    const text = fillQuickReply(item.body_text, quickName);
+    setReply((prev) => (slashQuery(prev) !== null || !prev.trim() ? text : `${prev.trimEnd()}\n${text}`));
+    closeQuick();
+    focusReply(true);
+  };
+  const sendQuick = async (item) => {
+    const usedSlash = slashQuery(reply) !== null;
+    const convId = selectedId;
+    if (!(await sendText(fillQuickReply(item.body_text, quickName)))) return;
+    if (usedSlash) draftsRef.current.delete(convId);
+    if (activeConvRef.current !== convId) return;
+    if (usedSlash) setReply('');
+    closeQuick();
   };
 
   // ── Llamadas de WhatsApp ─────────────────────────────────────────────────
@@ -634,6 +672,7 @@ function SalesAssistant({ token, access = null }) {
     setSelectedMsgIds(new Set());
     setMenuOpen(false);
     setTplOpen(false);
+    closeQuick();
     stopVoice(true);
     stickRef.current = true;
     setLoadingThread(true);
@@ -699,9 +738,15 @@ function SalesAssistant({ token, access = null }) {
   };
 
   const sendReply = async () => {
-    const text = reply.trim();
     const convId = selectedId;
-    if (!convId || !text || sending) return;
+    if (!(await sendText(reply.trim()))) return;
+    draftsRef.current.delete(convId);
+    if (activeConvRef.current === convId) setReply('');
+  };
+  // Envía un texto al chat abierto. Devuelve si salió.
+  const sendText = async (text) => {
+    const convId = selectedId;
+    if (!convId || !text || sending) return false;
     stickRef.current = true;
     setSending(true);
     setError('');
@@ -711,11 +756,13 @@ function SalesAssistant({ token, access = null }) {
         token,
         body: { type: 'text', text }
       });
-      draftsRef.current.delete(convId);
-      if (activeConvRef.current === convId) { setReply(''); await reloadMessages(convId); }
+      // El mensaje ya salió: si no se puede refrescar, el aviso en vivo lo trae.
+      if (activeConvRef.current === convId) reloadMessages(convId).catch(() => {});
       loadConversations({ silent: true });
+      return true;
     } catch (err) {
       setError(err?.message || 'No se pudo enviar el mensaje.');
+      return false;
     } finally {
       setSending(false);
       focusReply();
@@ -724,6 +771,16 @@ function SalesAssistant({ token, access = null }) {
 
   // Enter envía en computadora; en el teléfono Enter es salto de línea.
   const onComposerKey = (event) => {
+    if (quickShown && !event.nativeEvent?.isComposing) {
+      if (event.key === 'Escape') { event.preventDefault(); closeQuick(); return; }
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && quickItems.length > 0) {
+        event.preventDefault();
+        setQuickIndex((prev) => (prev + (event.key === 'ArrowDown' ? 1 : -1) + quickItems.length) % quickItems.length);
+        return;
+      }
+      const chosen = quickItems[Math.min(quickIndex, quickItems.length - 1)];
+      if (event.key === 'Enter' && !event.shiftKey && slash !== null && chosen) { event.preventDefault(); pickQuick(chosen); return; }
+    }
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent?.isComposing) return;
     if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) return;
     event.preventDefault();
@@ -1127,6 +1184,13 @@ function SalesAssistant({ token, access = null }) {
               </div>
             )}
 
+            {quickShown && (
+              <QuickReplies
+                token={token} list={quick} items={quickItems} index={slash !== null ? Math.min(quickIndex, quickItems.length - 1) : -1}
+                search={quickSearch} onSearch={setQuickSearch} clientName={quickName} canEdit={inboxAccess.can_assign} sending={sending}
+                draft={slashQuery(reply) === null ? reply.trim() : ''} onPick={pickQuick} onSend={sendQuick} onChanged={loadQuick} onClose={() => { closeQuick(); focusReply(); }}
+              />
+            )}
             <footer className="wa-composer">
               <input ref={fileRef} type="file" hidden accept="image/jpeg,image/png,application/pdf,video/mp4,audio/*,.doc,.docx,.xls,.xlsx" onChange={pickFile} />
               {voice === 'recording' ? (
@@ -1142,11 +1206,12 @@ function SalesAssistant({ token, access = null }) {
                 <button type="button" className="wa-icon-btn" onClick={() => fileRef.current?.click()} disabled={attaching || windowClosed} title="Adjuntar foto o archivo" aria-label="Adjuntar foto o archivo">
                   <Icon name="clip" />
                 </button>
+                <button type="button" className={`wa-icon-btn wa-quick-btn ${quickShown ? 'is-on' : ''}`} onClick={toggleQuick} disabled={windowClosed} aria-expanded={quickShown} title="Respuestas rápidas (o escribe /)" aria-label="Respuestas rápidas"><NavIcon name="bolt" size={20} /></button>
                 <textarea
                   ref={inputRef}
                   rows={1}
                   value={reply}
-                  onChange={(e) => setReply(e.target.value)}
+                  onChange={(e) => { setReply(e.target.value); setSlashOff(false); if (e.target.value.startsWith('/')) setQuickIndex(0); }}
                   onKeyDown={onComposerKey}
                   onPaste={onPaste}
                   placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : voice === 'sending' ? 'Enviando nota de voz…' : attaching ? 'Enviando archivo…' : 'Escribe un mensaje'}

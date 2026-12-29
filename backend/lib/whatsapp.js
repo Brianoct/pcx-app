@@ -766,6 +766,12 @@ const resolveWhatsAppInboxAccess = async (user) => {
 // original: Admin siempre; líder y vendedores según los flags de fase. Para
 // las rutas con :id de conversación (o de seguimiento), un vendedor solo
 // alcanza lo que tiene asignado.
+// Las respuestas rápidas son de todo el equipo: cambiarlas es solo de Admin.
+const requireInboxAdmin = (req, res, next) => {
+  if (req.inboxAccess?.role === ROLE_KEYS.admin) return next();
+  return res.status(403).json({ error: 'Solo Admin puede cambiar las respuestas rápidas.' });
+};
+
 const requireWhatsAppInboxAccess = async (req, res, next) => {
   try {
     const access = await resolveWhatsAppInboxAccess(req.user);
@@ -1220,6 +1226,7 @@ module.exports = {
   processWhatsAppAppStateSync,
   processWhatsAppHistorySync,
   processWhatsAppMessageEchoes,
+  requireInboxAdmin,
   requireWhatsAppInboxAccess,
   resolveWhatsAppInboxAccess,
   WHATSAPP_FOLLOWUP_STATUSES,

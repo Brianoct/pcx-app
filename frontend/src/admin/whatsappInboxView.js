@@ -127,6 +127,24 @@ export const filterConversations = (conversations = [], filter = 'all') => {
 };
 export const unreadTotal = (conversations = []) => conversations.reduce((sum, c) => sum + (Number(c.unread_count) > 0 ? 1 : 0), 0);
 
+// ── Respuestas rápidas ──────────────────────────────────────────────────────
+// «{nombre}» se cambia por el primer nombre del cliente; sin nombre, se quita.
+export const fillQuickReply = (text = '', name = '') => {
+  const first = String(name || '').replace(/[^\p{L}\p{N}\s.'-]/gu, ' ').trim().split(/\s+/)[0] || '';
+  const useful = /\p{L}/u.test(first) ? first : '';
+  return String(text || '').replace(/[ \t]*\{nombre\}/gi, (match) => (useful ? match.replace(/\{nombre\}/i, () => useful) : '')).trim();
+};
+const plain = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const activeReplies = (rows = []) => rows.filter((r) => r.is_active && r.reply_type === 'text' && r.body_text);
+export const matchReplies = (list = [], query = '') => {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const hits = list.filter((r) => words.every((w) => plain(`${r.title} ${r.body_text}`).includes(w)));
+  // Primero las que coinciden en el título.
+  return words.length ? hits.sort((a, b) => Number(words.every((w) => plain(b.title).includes(w))) - Number(words.every((w) => plain(a.title).includes(w)))) : hits;
+};
+// «/pago» en el cuadro de texto busca «pago»; cualquier otra cosa no.
+export const slashQuery = (text = '') => (/^\/[^\n/]*$/.test(text) ? text.slice(1) : null);
+
 // ── Plantillas aprobadas ────────────────────────────────────────────────────
 // Texto de la plantilla con los datos escritos; lo que falta se ve como «___».
 const TEMPLATE_VARIABLE = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
