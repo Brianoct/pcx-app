@@ -124,6 +124,11 @@ export async function apiRequest(path, options = {}) {
         throw err;
       }
 
+      // Cambió un pedido o un chat: el menú, la campana y el Inicio se ponen al día.
+      if (methodUpper !== 'GET' && /\/api\/(quotes|whatsapp\/inbox)\b/.test(url)) {
+        try { window.dispatchEvent(new CustomEvent('pcx:summary-stale')); } catch { /* sin window */ }
+      }
+
       return payload;
     } catch (err) {
       const isAbortError = err?.name === 'AbortError';

@@ -39,6 +39,7 @@ const routers = [
   require('./routes/qc'),
   require('./routes/profile'),
   require('./routes/customers'),
+  require('./routes/nav'),
   require('./routes/campaigns'),
   require('./routes/promos'),
   require('./routes/careers'),

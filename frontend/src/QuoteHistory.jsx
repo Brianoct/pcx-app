@@ -7,8 +7,8 @@ import { canAccessPanel } from './roleAccess';
 import { apiRequest } from './apiClient';
 import { useOutbox } from './OutboxProvider';
 import { useToast } from './ui/toastContext';
-import { useNavigate } from 'react-router-dom';
-import { ORIGIN_OPTIONS, activeFilterChips, inDateRange, matchesOrigin, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ORIGIN_OPTIONS, activeFilterChips, inDateRange, isWebPending, matchesOrigin, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
 import { DateRange, FilterChips, FilterMenu, FilterSelect, ScopedSearch } from './QuoteFilters';
 import { historyStatusOptions, statusFilterOptions } from './quoteStatus';
 import { canSkipChecklist } from './pedidoRules';
@@ -48,6 +48,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
   const [quotes, setQuotes] = useState([]);
   const [filteredQuotes, setFilteredQuotes] = useState([]);
   const [reviewOnly, setReviewOnly] = useState(false);
+  const [webOnly, setWebOnly] = useState(false);
   const [searchScope, setSearchScope] = useState('all');
   const [originFilter, setOriginFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -209,9 +210,11 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
       filtered = filtered.filter((q) => Boolean(q.review_flag_at));
     }
 
+    if (webOnly) filtered = filtered.filter((q) => isWebPending(q));
+
     setFilteredQuotes(filtered);
     setCurrentPage(1);
-  }, [searchTerm, searchScope, vendorFilter, statusFilter, originFilter, dateFrom, dateTo, reviewOnly, quotes]);
+  }, [searchTerm, searchScope, vendorFilter, statusFilter, originFilter, dateFrom, dateTo, reviewOnly, webOnly, quotes]);
 
   const vendorOptions = useMemo(() => {
     const unique = Array.from(new Set(
@@ -229,8 +232,28 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     setOriginFilter('');
     setDateFrom('');
     setDateTo('');
+    setWebOnly(false);
   };
-  const filterChips = activeFilterChips({ search: searchTerm, scope: searchScope, vendor: vendorFilter, status: statusFilter, origin: originFilter, from: dateFrom, to: dateTo, review: reviewOnly });
+  // El buscador, la campana y el Inicio abren Historial ya filtrado: un N.º
+  // (?n=), los pedidos web sin cerrar (?ver=web) o las marcadas (?ver=revisar).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedId = searchParams.get('n');
+  const linkedView = searchParams.get('ver');
+  useEffect(() => {
+    if (!linkedId && !linkedView) return;
+    const id = /^\d+$/.test(linkedId || '') ? linkedId : '';
+    setSearchScope(id ? 'id' : 'all');
+    setSearchTerm(id);
+    setStatusFilter('');
+    setVendorFilter('');
+    setOriginFilter('');
+    setDateFrom('');
+    setDateTo('');
+    setReviewOnly(!id && linkedView === 'revisar');
+    setWebOnly(!id && linkedView === 'web');
+    setSearchParams({}, { replace: true });
+  }, [linkedId, linkedView, setSearchParams]);
+  const filterChips = activeFilterChips({ search: searchTerm, scope: searchScope, vendor: vendorFilter, status: statusFilter, origin: originFilter, from: dateFrom, to: dateTo, review: reviewOnly, web: webOnly });
   // La búsqueda ya se ve en su caja: no se repite como etiqueta.
   const menuChips = filterChips.filter((chip) => chip.key !== 'search');
   const removeFilter = (key) => {
@@ -239,6 +262,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     if (key === 'origin') setOriginFilter('');
     if (key === 'dates') { setDateFrom(''); setDateTo(''); }
     if (key === 'review') setReviewOnly(false);
+    if (key === 'web') setWebOnly(false);
   };
 
   const updateStatus = async (quoteId, newStatus) => {

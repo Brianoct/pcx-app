@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getNavLabel } from './navConfig';
-import { SandboxToggle } from './SandboxControls';
+import AlertsBell from './AlertsBell';
+import GlobalSearch from './GlobalSearch';
+import NavIcon from './NavIcon';
 import { useOutbox } from './OutboxProvider';
 import { useOnlineStatus } from './useOnlineStatus';
 import OutboxPanel from './OutboxPanel';
@@ -59,52 +61,73 @@ function SyncStatus() {
   );
 }
 
-function TopBar({ displayName, roleName, currentCommission, isTopSeller, onToggleSidebar }) {
-  const location = useLocation();
-  const navigate = useNavigate();
-  // Marketing no cobra comisión: el chip «+0.00 Bs» solo confunde. Admin lo
-  // conserva porque sigue su propia comisión desde ahí.
-  const showCommission = String(roleName || '').trim().toLowerCase() !== 'marketing';
+const todayText = () => {
+  const text = new Intl.DateTimeFormat('es-BO', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 
-  // En Inicio la barra saluda (como un escritorio); en el resto muestra la
-  // sección activa para no perder el "¿dónde estoy?".
-  const isHome = location.pathname === '/';
-  const todayLabel = new Intl.DateTimeFormat('es-BO', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+function TopBar({ displayName, commission, isTopSeller, items, homeGreets, onToggleSidebar }) {
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [searching, setSearching] = useState(false);
+  const visible = useMemo(() => new Set(items.map((item) => item.to)), [items]);
+
+  // Ctrl K (o ⌘ K) abre el buscador desde cualquier pantalla.
+  useEffect(() => {
+    const onKey = (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearching(true);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  // El Inicio nuevo ya saluda en la página: la barra no lo repite.
+  const isHome = pathname === '/';
+  const bare = isHome && homeGreets;
 
   return (
-    <header className="topbar">
-      <button
-        type="button"
-        className="topbar-menu-btn"
-        onClick={onToggleSidebar}
-        aria-label="Mostrar u ocultar menú"
-      >
-        ☰
+    <header className={`topbar ${bare ? 'is-bare' : ''}`}>
+      <button type="button" className="topbar-menu-btn" onClick={onToggleSidebar} aria-label="Mostrar u ocultar el menú" title="Mostrar u ocultar el menú">
+        <NavIcon name="menu" size={20} />
       </button>
-      {isHome ? (
+      {!bare && (isHome ? (
         <div className="topbar-greet">
           <h1 className="topbar-title">Hola, {displayName}</h1>
-          <span className="topbar-greet-sub">{todayLabel.charAt(0).toUpperCase() + todayLabel.slice(1)}</span>
+          <span className="topbar-greet-sub">{todayText()}</span>
         </div>
       ) : (
-        <h1 className="topbar-title">{getNavLabel(location.pathname)}</h1>
-      )}
+        <h1 className="topbar-title">{getNavLabel(pathname)}</h1>
+      ))}
+      <button type="button" className="topbar-search" onClick={() => setSearching(true)} aria-label="Buscar cliente, celular, N.º de pedido o sección">
+        <NavIcon name="search" />
+        <span className="topbar-search-text">Buscar cliente, celular, N.º de pedido o sección</span>
+        <span className="topbar-search-short">Buscar cliente o N.º</span>
+        <kbd>Ctrl K</kbd>
+      </button>
       <div className="topbar-right">
-        <SandboxToggle />
         <SyncStatus />
-        {showCommission && (
+        {visible.has('/cotizar') && (
+          <button type="button" className="topbar-quote" onClick={() => navigate('/cotizar')}>
+            <NavIcon name="plus" /> Cotizar
+          </button>
+        )}
+        <AlertsBell visible={visible} />
+        {commission && (
           <button
             type="button"
-            className={`commission-chip ${isTopSeller ? 'is-top' : ''}`}
+            className="topbar-commission"
             onClick={() => navigate('/')}
-            title={isTopSeller ? 'Vendedor top del mes — ver rendimiento' : 'Tu comisión del mes — ver rendimiento'}
+            title={isTopSeller ? 'Vendedor top del mes' : 'Tu comisión de este mes'}
           >
-            {isTopSeller && <span className="commission-chip-star" aria-hidden="true">★</span>}
-            {isTopSeller && <span className="commission-chip-label">Top vendedor</span>}
-            +{(currentCommission || 0).toFixed(2)} Bs
+            <span>{isTopSeller ? '★ Top vendedor' : 'Mi comisión'}</span>
+            <strong>{commission}</strong>
           </button>
         )}
       </div>
+      {searching && <GlobalSearch items={items} onClose={() => setSearching(false)} />}
     </header>
   );
 }

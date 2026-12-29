@@ -314,7 +314,7 @@ export const ACCESS_GROUPS = [
     label: 'Principal',
     keys: [
       { key: 'calendario', label: 'Plan del día' },
-      { key: 'inicio_nuevo', label: 'Inicio nuevo (mosaicos y cuadro de búsqueda, en prueba)' }
+      { key: 'inicio_nuevo', label: 'Inicio «Para hoy» (pendientes y accesos rápidos)' }
     ]
   },
   {

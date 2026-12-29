@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import { SandboxBanner } from './SandboxControls';
 import { isSandboxActive } from './sandbox';
 import SiteQuoteAlert from './SiteQuoteAlert';
+import BottomNav from './BottomNav';
+import NavSummaryProvider from './NavSummaryProvider';
+import { getSearchItems, getSidebarSections, usesNewHome } from './navConfig';
+import './shell.css';
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
+const money = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function AppShell({ access, displayName, roleName, features, currentCommission, isTopSeller, onLogout, children }) {
   // Mobile: off-canvas drawer. Desktop: persistent, hideable for full-width work.
@@ -15,6 +20,12 @@ function AppShell({ access, displayName, roleName, features, currentCommission, 
     () => localStorage.getItem('sidebar_hidden') === '1'
   );
   const location = useLocation();
+  const sections = useMemo(() => getSidebarSections(access, features), [access, features]);
+  const items = useMemo(() => getSearchItems(sections), [sections]);
+  // Marketing no cobra comisión: el monto en cero solo confunde. Admin lo
+  // conserva porque sigue su propia comisión desde ahí.
+  const commission = String(roleName || '').trim().toLowerCase().startsWith('marketing')
+    ? '' : `${money.format(currentCommission || 0)} Bs`;
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -32,31 +43,35 @@ function AppShell({ access, displayName, roleName, features, currentCommission, 
   };
 
   return (
-    <div className={`app-shell ${drawerOpen ? 'drawer-open' : ''} ${sidebarHidden ? 'sidebar-hidden' : ''} ${isSandboxActive() ? 'sandbox-active' : ''}`}>
-      {drawerOpen && <div className="sidebar-overlay" onClick={() => setDrawerOpen(false)} />}
-      <Sidebar
-        access={access}
-        displayName={displayName}
-        roleName={roleName}
-        features={features}
-        onLogout={onLogout}
-        onNavigate={() => setDrawerOpen(false)}
-      />
-      <div className="shell-main">
-        <SandboxBanner />
-        <SiteQuoteAlert access={access} />
-        <TopBar
+    <NavSummaryProvider>
+      <div className={`app-shell ${drawerOpen ? 'drawer-open' : ''} ${sidebarHidden ? 'sidebar-hidden' : ''} ${isSandboxActive() ? 'sandbox-active' : ''}`}>
+        {drawerOpen && <div className="sidebar-overlay" onClick={() => setDrawerOpen(false)} />}
+        <Sidebar
+          sections={sections}
           displayName={displayName}
           roleName={roleName}
-          currentCommission={currentCommission}
-          isTopSeller={isTopSeller}
-          onToggleSidebar={toggleSidebar}
+          commission={commission}
+          onLogout={onLogout}
+          onNavigate={() => setDrawerOpen(false)}
         />
-        <main className="shell-content">
-          {children}
-        </main>
+        <div className="shell-main">
+          <SandboxBanner />
+          <SiteQuoteAlert access={access} />
+          <TopBar
+            displayName={displayName}
+            commission={commission}
+            isTopSeller={isTopSeller}
+            items={items}
+            homeGreets={usesNewHome(access, roleName)}
+            onToggleSidebar={toggleSidebar}
+          />
+          <main className="shell-content">
+            {children}
+          </main>
+          <BottomNav items={items} menuOpen={drawerOpen} onMore={() => setDrawerOpen((prev) => !prev)} />
+        </div>
       </div>
-    </div>
+    </NavSummaryProvider>
   );
 }
 

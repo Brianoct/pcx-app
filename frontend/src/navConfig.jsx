@@ -1,5 +1,6 @@
 import { lazy } from 'react';
 import { canAccessPanel } from './roleAccess';
+import { areaForRole } from './campaignShared';
 
 // Route-level code splitting: each panel loads on first visit, keeping the
 // initial bundle small for mobile connections.
@@ -41,8 +42,7 @@ const WhatsAppInbox = lazy(() => import('./admin/SalesAssistant'));
  *   without being advertised in their menus.
  * - `render(ctx)`: builds the page element. `ctx` carries session data and callbacks.
  *
- * The array order is the display order of the non-admin nav (first 7 visible,
- * rest under "Más").
+ * El orden del menú lo define SIDEBAR_SECTIONS, no este arreglo.
  */
 export const NAV_ITEMS = [
   {
@@ -73,8 +73,8 @@ export const NAV_ITEMS = [
     // Marketing entra en modo lectura (clientes_lectura): mismo CRM que Ventas.
     routeAccess: ['cotizar', 'historial_global', 'clientes_lectura'],
     // Para Ventas aparece cuando el admin activa el Panel de Ventas; para
-    // quien solo lee (Marketing) aparece siempre.
-    visibleWhen: (access, features) => Boolean(features?.panel_ventas) || canAccessPanel(access, 'clientes_lectura'),
+    // Admin y para quien solo lee (Marketing) aparece siempre.
+    visibleWhen: (access, features) => Boolean(features?.panel_ventas) || canAccessPanel(access, 'admin') || canAccessPanel(access, 'clientes_lectura'),
     render: (ctx) => <CrmPanel token={ctx.token} user={ctx.user} />
   },
   {
@@ -82,11 +82,12 @@ export const NAV_ITEMS = [
     label: 'WhatsApp',
     // Bandeja de WhatsApp por fases (Admin → Paneles): el líder entra con
     // whatsapp_inbox_lider, los vendedores con whatsapp_inbox_ventas. Admin
-    // la tiene siempre en Admin → Ventas IA; aquí aparece solo para el equipo.
+    // la tiene siempre (también en Admin → Ventas IA).
     routeAccess: ['cotizar', 'historial_global', 'admin'],
     visibleWhen: (access, features) => (
-      (Boolean(features?.whatsapp_inbox_ventas) && canAccessPanel(access, 'cotizar'))
-      || (Boolean(features?.whatsapp_inbox_lider) && canAccessPanel(access, 'historial_global') && !canAccessPanel(access, 'admin'))
+      canAccessPanel(access, 'admin')
+      || (Boolean(features?.whatsapp_inbox_ventas) && canAccessPanel(access, 'cotizar'))
+      || (Boolean(features?.whatsapp_inbox_lider) && canAccessPanel(access, 'historial_global'))
     ),
     render: (ctx) => <WhatsAppInbox token={ctx.token} user={ctx.user} />
   },
@@ -244,17 +245,49 @@ export const NAV_ITEMS = [
   }
 ];
 
-// Sidebar groups, shown to every user. A section renders only when the user
-// can see at least one of its items, so most roles get a short sidebar.
+// Menú lateral. Lo de todos los días va siempre a la vista, en este orden; el
+// resto se agrupa y se abre al tocarlo. Cada quien ve solo lo que puede abrir.
 const SIDEBAR_SECTIONS = [
-  { key: 'principal', label: 'Principal', paths: ['/', '/calendario'] },
-  { key: 'ventas', label: 'Ventas', paths: ['/cotizar', '/whatsapp', '/crm', '/history'] },
-  { key: 'almacen', label: 'Almacén', paths: ['/pedidos', '/inventory', '/recepcion', '/envio-local'] },
-  { key: 'produccion', label: 'Producción', paths: ['/produccion-planificacion', '/produccion-linea', '/produccion-estacion', '/produccion-kanban', '/produccion-costos'] },
-  { key: 'marketing', label: 'Marketing', paths: ['/marketing-calendario', '/campanas', '/live', '/promos', '/marketing-inversion', '/combos', '/sitio-web'] },
-  { key: 'finanzas', label: 'Finanzas', paths: ['/gastos'] },
-  { key: 'administracion', label: 'Administración', paths: ['/comprar', '/admin', '/dashboard'] }
+  { key: 'diario', label: 'Todos los días', daily: true, paths: ['/', '/calendario', '/cotizar', '/whatsapp', '/crm', '/history', '/pedidos', '/inventory'] },
+  { key: 'almacen', label: 'Almacén', icon: 'warehouse', paths: ['/recepcion', '/envio-local'] },
+  { key: 'produccion', label: 'Producción', icon: 'factory', paths: ['/produccion-planificacion', '/produccion-linea', '/produccion-estacion', '/produccion-kanban', '/produccion-costos'] },
+  { key: 'marketing', label: 'Marketing', icon: 'megaphone', paths: ['/marketing-calendario', '/campanas', '/live', '/promos', '/marketing-inversion', '/combos', '/sitio-web'] },
+  { key: 'finanzas', label: 'Finanzas', icon: 'wallet', paths: ['/gastos', '/comprar'] },
+  { key: 'administracion', label: 'Administración', icon: 'settings', paths: ['/admin', '/dashboard'] }
 ];
+
+// Materiales, equipos y costos: una pestaña de Admin con acceso directo.
+export const COSTING_PATH = '/admin?tab=estructura';
+
+// Icono de cada sección del día a día (y de los accesos del Inicio).
+export const NAV_ICON_BY_PATH = {
+  '/': 'home',
+  '/calendario': 'plan',
+  '/cotizar': 'quote',
+  '/whatsapp': 'chat',
+  '/crm': 'users',
+  '/history': 'history',
+  '/pedidos': 'orders',
+  '/inventory': 'stock',
+  '/recepcion': 'warehouse',
+  '/envio-local': 'truck',
+  '/produccion-planificacion': 'plan',
+  '/produccion-linea': 'factory',
+  '/produccion-estacion': 'factory',
+  '/produccion-kanban': 'kanban',
+  '/produccion-costos': 'calculator',
+  '/marketing-calendario': 'plan',
+  '/campanas': 'megaphone',
+  '/live': 'megaphone',
+  '/promos': 'megaphone',
+  '/marketing-inversion': 'wallet',
+  '/combos': 'package',
+  '/sitio-web': 'globe',
+  '/gastos': 'wallet',
+  '/comprar': 'wallet',
+  '/admin': 'settings',
+  '/dashboard': 'settings'
+};
 
 export const allowsAny = (access, keys) =>
   !keys || keys.length === 0 || keys.some((key) => canAccessPanel(access, key));
@@ -265,6 +298,8 @@ export function getSidebarSections(access, features = {}) {
     .map((section) => ({
       key: section.key,
       label: section.label,
+      icon: section.icon || null,
+      daily: Boolean(section.daily),
       items: section.paths
         .map((path) => byPath.get(path))
         .filter((item) => item && !item.hidden && allowsAny(access, item.navAccess || item.routeAccess))
@@ -274,6 +309,17 @@ export function getSidebarSections(access, features = {}) {
     }))
     .filter((section) => section.items.length > 0);
 }
+
+// Todo lo que el buscador puede abrir: el menú, el perfil y el costeo.
+export const getSearchItems = (sections) => {
+  const items = sections.flatMap((section) => section.items);
+  const isAdmin = items.some((item) => item.to === '/admin');
+  return [...items, { to: '/perfil', label: 'Perfil' }, ...(isAdmin ? [{ to: COSTING_PATH, label: 'Costeo' }] : [])];
+};
+
+// El Inicio nuevo («Para hoy») es de Admin (permiso inicio_nuevo) y de
+// Almacén. Ventas, Marketing y Producción conservan su propio Inicio.
+export const usesNewHome = (access, role) => canAccessPanel(access, 'inicio_nuevo') || areaForRole(role) === 'almacen';
 
 export function getNavLabel(pathname) {
   const item = NAV_ITEMS.find((entry) => entry.path === pathname);

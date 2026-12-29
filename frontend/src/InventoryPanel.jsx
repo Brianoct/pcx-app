@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { buildAccessForUser, canAccessPanel } from './roleAccess';
 import { sortProductsByCatalogOrder } from './productCatalog';
 import { apiRequest } from './apiClient';
@@ -16,6 +17,20 @@ function InventoryPanel({ token, role, access }) {
   const [globalStoreView, setGlobalStoreView] = useState('all');
   const [search, setSearch] = useState('');
   const [alertsOnly, setAlertsOnly] = useState(false);
+  // Solo sin stock o bajo mínimo. El Inicio lo abre así (?ver=bajo).
+  const [lowOnly, setLowOnly] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedView = searchParams.get('ver');
+  useEffect(() => {
+    if (!linkedView) return;
+    if (linkedView === 'bajo') {
+      setSearch('');
+      setAlertsOnly(false);
+      setGlobalStoreView('all');
+      setLowOnly(true);
+    }
+    setSearchParams({}, { replace: true });
+  }, [linkedView, setSearchParams]);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 768 : false
   );
@@ -423,6 +438,8 @@ function InventoryPanel({ token, role, access }) {
     );
   }
 
+  const productIsLow = (product) => visibleStores
+    .some((store) => ['critical', 'low'].includes(getStockLevel(product, store.field, store.minField, store.maxField)));
   const productHasAlert = (product) => visibleStores
     .some((store) => getStockLevel(product, store.field, store.minField, store.maxField) !== 'ok');
 
@@ -430,6 +447,7 @@ function InventoryPanel({ token, role, access }) {
   const visibleProducts = products.filter((product) => {
     if (searchTerm && !`${product.sku} ${product.name || ''}`.toLowerCase().includes(searchTerm)) return false;
     if (alertsOnly && !productHasAlert(product)) return false;
+    if (lowOnly && !productIsLow(product)) return false;
     return true;
   });
 
@@ -519,7 +537,7 @@ function InventoryPanel({ token, role, access }) {
           <button
             type="button"
             className={`inv-alert-toggle ${alertsOnly ? 'is-on' : ''}`}
-            onClick={() => setAlertsOnly((prev) => !prev)}
+            onClick={() => { setAlertsOnly((prev) => !prev); setLowOnly(false); }}
           >
             Solo alertas ({lowOrCriticalCount + overstockCount})
           </button>
@@ -530,7 +548,15 @@ function InventoryPanel({ token, role, access }) {
               {new Set([...changedSkus, ...changedMinSkus]).size}
             </strong>
           </span>
-          <span style={{ color: '#dc2626' }}>Bajo mínimo: <strong>{lowOrCriticalCount}</strong></span>
+          <button
+            type="button"
+            className={`inv-low-toggle ${lowOnly ? 'is-on' : ''}`}
+            aria-pressed={lowOnly}
+            title={lowOnly ? 'Ver todos los productos' : 'Ver solo los productos sin stock o bajo su mínimo'}
+            onClick={() => { setLowOnly((prev) => !prev); setAlertsOnly(false); }}
+          >
+            Bajo mínimo: <strong>{lowOrCriticalCount}</strong>
+          </button>
           {noMinCount > 0 && (
             <span style={{ color: '#b45309' }} title="Productos sin mínimo definido (mínimo 0). Cada almacén debe tener un mínimo de al menos 1.">
               Sin mínimo: <strong>{noMinCount}</strong>

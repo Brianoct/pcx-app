@@ -1,0 +1,80 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ageText } from './historyRow';
+import NavIcon from './NavIcon';
+import { alertCount, badgeText, quotePath } from './navSearch';
+import { useNavSummary } from './navSummaryContext';
+
+// Campana: pedidos web que siguen sin cerrar y cotizaciones marcadas para
+// revisar. El número baja solo cuando se resuelven, no al mirarlas.
+export default function AlertsBell({ visible }) {
+  const { summary, refresh } = useNavSummary();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  const button = useRef(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDown = (event) => { if (!root.current?.contains(event.target)) setOpen(false); };
+    const onKey = (event) => {
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  if (!summary?.web && !summary?.review) return null;
+  const total = alertCount(summary);
+  const go = (path) => { setOpen(false); navigate(path); };
+  const history = visible.has('/history');
+  const groups = [
+    { key: 'web', icon: 'globe', label: 'Pedidos web sin cerrar', data: summary.web, all: '/history?ver=web', detail: (row) => ageText(row.created_at) },
+    { key: 'review', icon: 'flag', label: 'Marcados para revisar', data: summary.review, all: '/history?ver=revisar', detail: (row) => row.review_flag_note || ageText(row.review_flag_at) }
+  ].filter((group) => group.data?.count > 0);
+
+  return (
+    <div className="bell" ref={root}>
+      <button
+        type="button"
+        ref={button}
+        className="topbar-icon-btn"
+        aria-expanded={open}
+        aria-label={total > 0 ? `Avisos: ${total}` : 'Avisos: ninguno'}
+        title="Avisos"
+        onClick={() => { refresh(); setOpen((prev) => !prev); }}
+      >
+        <NavIcon name="bell" size={20} />
+        {total > 0 && <span className="nav-count">{badgeText(total)}</span>}
+      </button>
+      {open && (
+        <div className="bell-panel" role="dialog" aria-label="Avisos">
+          {groups.length === 0 && <p className="bell-empty">No hay avisos pendientes.</p>}
+          {groups.map((group) => (
+            <section key={group.key}>
+              <h2><NavIcon name={group.icon} size={16} /> {group.label} <span>{group.data.count}</span></h2>
+              {group.data.items.map((row) => {
+                const path = quotePath(row, visible);
+                return (
+                  <button key={row.id} type="button" className="bell-row" disabled={!path} onClick={() => go(path)}>
+                    <span>#{row.id} {row.customer_name || 'Sin nombre'}</span>
+                    <small>{group.detail(row)}</small>
+                  </button>
+                );
+              })}
+              {history && group.data.count > group.data.items.length && (
+                <button type="button" className="bell-all" onClick={() => go(group.all)}>Ver los {group.data.count}</button>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
