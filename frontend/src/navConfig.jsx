@@ -64,7 +64,7 @@ export const NAV_ITEMS = [
     label: 'Historial',
     routeAccess: ['historial_global', 'historial_individual'],
     render: (ctx) => (
-      <QuoteHistory token={ctx.token} role={ctx.role} access={ctx.access} onStatusUpdated={ctx.onQuoteStatusChanged} />
+      <QuoteHistory token={ctx.token} role={ctx.role} access={ctx.access} userId={ctx.user?.id} onStatusUpdated={ctx.onQuoteStatusChanged} />
     )
   },
   {

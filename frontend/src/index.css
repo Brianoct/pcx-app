@@ -13537,3 +13537,12 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .history-site-tag.is-wrong { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
 .shop-phone-check { font-weight: 600; color: #166534; }
 .shop-phone-check.is-warn { color: #b45309; }
+
+/* Historial: cotización marcada «Para revisar» */
+.history-row.is-review > td { background: #fdf2f8; }
+.history-row.is-review > td:first-child { box-shadow: inset 4px 0 0 #db2777; }
+.mobile-card.is-review { border-left: 4px solid #db2777; background: #fdf2f8; }
+.history-site-tag.is-review { background: #fce7f3; color: #9d174d; border: 1px solid #f9a8d4; text-transform: none; max-width: 220px; white-space: normal; }
+.history-icon-btn.is-review-on { background: #fce7f3; border-color: #f472b6; }
+.history-review-filter { background: #fff; color: #9d174d; border: 1px solid #f9a8d4; font-weight: 700; }
+.history-review-filter.is-on { background: #db2777; color: #fff; border-color: #db2777; }

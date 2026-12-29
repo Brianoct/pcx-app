@@ -13,6 +13,7 @@ const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, getUserDisplayName } = require('../lib/util');
 const { SITE_VENDOR, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
 const { flagWrongNumber, returnTurnForQuote, unflagWrongNumber } = require('../lib/sitePhoneCheck');
+const { setReviewFlag } = require('../lib/quoteReview');
 const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
 
 const router = express.Router();
@@ -525,6 +526,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
 
     if (isTeamView) {
       query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.phone_status, q.campaign_id,
+                      q.review_flag_at, q.review_flag_note, q.review_flag_by, (SELECT COALESCE(NULLIF(rf.display_name, ''), rf.email) FROM users rf WHERE rf.id = q.review_flag_by) AS review_flag_by_name,
                       q.alternative_name, q.alternative_phone,
                       q.store_location, q.vendor, q.venta_type, q.discount_percent, q.line_items, q.subtotal,
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
@@ -538,6 +540,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
     } else if (access.pedidos_individual && !access.historial_individual && !pedidosScope.isGlobal) {
       // Pedidos individual: scope by assigned city/store.
       query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.phone_status, q.campaign_id,
+                      q.review_flag_at, q.review_flag_note, q.review_flag_by, (SELECT COALESCE(NULLIF(rf.display_name, ''), rf.email) FROM users rf WHERE rf.id = q.review_flag_by) AS review_flag_by_name,
                       q.alternative_name, q.alternative_phone,
                       q.store_location, q.vendor, q.venta_type, q.discount_percent, q.line_items, q.subtotal,
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
@@ -556,6 +559,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
       // sitio web y aún no tienen vendedor (solo en estado Cotizado), para que
       // ventas las encuentre cuando el cliente avisa. No abre el historial global.
       query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.phone_status, q.campaign_id,
+                      q.review_flag_at, q.review_flag_note, q.review_flag_by, (SELECT COALESCE(NULLIF(rf.display_name, ''), rf.email) FROM users rf WHERE rf.id = q.review_flag_by) AS review_flag_by_name,
                       q.alternative_name, q.alternative_phone,
                       q.store_location, q.vendor, q.venta_type, q.discount_percent, q.line_items, q.subtotal,
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
@@ -594,6 +598,27 @@ router.post('/api/quotes/:id/claim', authenticateToken, async (req, res) => {
     if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error('Error tomando cotización del sitio:', err.message);
     return res.status(500).json({ error: 'No se pudo tomar la cotización' });
+  }
+});
+
+// Marca «Para revisar»: cualquiera la pone en una cotización que ve, para
+// que Admin decida. La quita Admin o quien la puso.
+router.post('/api/quotes/:id/review-flag', authenticateToken, async (req, res) => {
+  try {
+    const userContext = await loadUserContext(req.user.id);
+    if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
+    const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
+    const isAdmin = normalizeRole(userContext.role || '') === ROLE_KEYS.admin;
+    const out = await setReviewFlag(pool, {
+      quoteId: req.params.id, userId: req.user.id, isAdmin,
+      canSeeAll: Boolean(access.historial_global || access.pedidos_global),
+      note: req.body?.note, clear: Boolean(req.body?.clear)
+    });
+    return res.json({ ...out, review_flag_by_name: out.review_flag_at ? getUserDisplayName(userContext, 'Usuario') : null });
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error('Error marcando cotización para revisar:', err.message);
+    return res.status(500).json({ error: 'No se pudo marcar la cotización' });
   }
 });
 

@@ -20,7 +20,7 @@ const PAYMENT_METHOD_OPTIONS = [
 ];
 const PAYMENT_ALLOWED_STATUSES = ['Pagado', 'Embalado', 'Enviado'];
 
-function QuoteHistory({ token, role, access, onStatusUpdated }) {
+function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
   const navigate = useNavigate();
   const canQuote = canAccessPanel(access, 'cotizar');
   // Repetir: abre Cotizar con el mismo cliente y las mismas líneas (el
@@ -42,6 +42,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
   const { enqueueWrite, isWriteIntentError } = useOutbox();
   const [quotes, setQuotes] = useState([]);
   const [filteredQuotes, setFilteredQuotes] = useState([]);
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [vendorFilter, setVendorFilter] = useState('');
@@ -217,9 +218,13 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
       filtered = filtered.filter(q => q.status === statusFilter);
     }
 
+    if (reviewOnly) {
+      filtered = filtered.filter((q) => Boolean(q.review_flag_at));
+    }
+
     setFilteredQuotes(filtered);
     setCurrentPage(1);
-  }, [searchTerm, vendorFilter, statusFilter, quotes]);
+  }, [searchTerm, vendorFilter, statusFilter, reviewOnly, quotes]);
 
   const vendorOptions = useMemo(() => {
     const unique = Array.from(new Set(
@@ -235,6 +240,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
     setSearchTerm('');
     setStatusFilter('');
     setVendorFilter('');
+    setReviewOnly(false);
   };
 
   const updateStatus = async (quoteId, newStatus) => {
@@ -834,6 +840,31 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
   // Celular del pedido del sitio: lo escribe el cliente y nadie lo comprueba
   // hasta que ese número escribe por WhatsApp.
   const phoneTag = (quote) => sitePhoneTag(quote, isSiteQuote(quote));
+  // «Para revisar»: cualquiera la marca para que Admin decida qué hacer.
+  const reviewCount = quotes.filter((q) => Boolean(q.review_flag_at)).length;
+  const canClearReview = (quote) => Boolean(quote?.review_flag_at) && (isAdmin || (userId != null && Number(quote.review_flag_by) === Number(userId)));
+  const reviewTitle = (quote) => `Para revisar${quote.review_flag_by_name ? ` · la marcó ${quote.review_flag_by_name}` : ''}${quote.review_flag_note ? ` · ${quote.review_flag_note}` : ''}`;
+  const toggleReview = async (quote) => {
+    if (reviewingId) return;
+    const clear = Boolean(quote.review_flag_at);
+    if (clear && !canClearReview(quote)) { setError('Solo Admin o quien la marcó puede quitar la marca'); return; }
+    let note = '';
+    if (clear) {
+      if (!window.confirm(`¿Quitar la marca «Para revisar» de la cotización #${quote.id}?`)) return;
+    } else {
+      note = window.prompt(`Marcar la cotización #${quote.id} para que Admin la revise.\n\n¿Qué pasa con ella? (opcional)`, '');
+      if (note === null) return;
+    }
+    setReviewingId(quote.id);
+    try {
+      const out = await apiRequest(`/api/quotes/${quote.id}/review-flag`, { method: 'POST', token, body: JSON.stringify(clear ? { clear: true } : { note }) });
+      setQuotes((prev) => prev.map((q) => (q.id === quote.id ? { ...q, review_flag_at: out.review_flag_at, review_flag_note: out.review_flag_note, review_flag_by: out.review_flag_by, review_flag_by_name: out.review_flag_by_name } : q)));
+    } catch (err) {
+      setError(err.message || 'No se pudo marcar la cotización');
+    } finally {
+      setReviewingId(null);
+    }
+  };
   const canFlagWrongNumber = (quote) => canMutateQuotes && isSiteQuote(quote) && quote?.user_id != null && quote?.status === 'Cotizado'
     && quote?.phone_status !== 'confirmado' && quote?.phone_status !== 'equivocado';
   const canUndoWrongNumber = (quote) => isAdmin && quote?.phone_status === 'equivocado';
@@ -869,6 +900,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
   };
   const [claimingId, setClaimingId] = useState(null);
   const [flaggingId, setFlaggingId] = useState(null);
+  const [reviewingId, setReviewingId] = useState(null);
   const claimSiteQuote = async (quote) => {
     if (claimingId) return;
     setClaimingId(quote.id);
@@ -1394,6 +1426,15 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
         >
           Limpiar filtros
         </button>
+        <button
+          type="button"
+          className={`btn history-review-filter ${reviewOnly ? 'is-on' : ''}`}
+          aria-pressed={reviewOnly}
+          onClick={() => setReviewOnly((v) => !v)}
+          title="Ver solo las cotizaciones marcadas para revisar"
+        >
+          🚩 Para revisar{reviewCount > 0 ? ` (${reviewCount})` : ''}
+        </button>
       </div>
 
       {totalQuotes === 0 ? (
@@ -1405,7 +1446,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
           {isMobile ? (
             <div className="mobile-cards-list">
               {currentQuotes.map((quote) => (
-                <div key={quote.id} className="mobile-card">
+                <div key={quote.id} className={`mobile-card ${quote.review_flag_at ? 'is-review' : ''}`}>
                   <div className="mobile-card-header">
                     <span className="mobile-card-id">#{quote.id}</span>
                     <div style={{ display: 'grid', justifyItems: 'end', gap: '2px' }}>
@@ -1440,6 +1481,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                         {quote.customer_name || '—'}
                         {siteTag(quote) && <span className={`history-site-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}{isSitePending(quote) ? ` · ${waitingText(quote)}` : ''}</span>}
                         {phoneTag(quote) && <span className={`history-site-tag is-${phoneTag(quote).kind}`} title={phoneTag(quote).title}>{phoneTag(quote).text}</span>}
+                        {quote.review_flag_at && <span className="history-site-tag is-review" title={reviewTitle(quote)}>🚩 Para revisar{quote.review_flag_note ? ` · ${quote.review_flag_note}` : ''}</span>}
                       </span>
                     </div>
                     <div className="mobile-card-row">
@@ -1541,6 +1583,15 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                               <span aria-hidden="true">✏️</span>
                               <span>Editar</span>
                             </button>
+                            <button
+                              type="button"
+                              className="quote-actions-item"
+                              disabled={reviewingId === quote.id}
+                              onClick={() => { setOpenActionsMenuId(null); toggleReview(quote); }}
+                            >
+                              <span aria-hidden="true">🚩</span>
+                              <span>{quote.review_flag_at ? 'Quitar «para revisar»' : 'Marcar para revisar'}</span>
+                            </button>
                             {(canFlagWrongNumber(quote) || canUndoWrongNumber(quote)) && (
                               <button
                                 type="button"
@@ -1599,12 +1650,13 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                 </thead>
                 <tbody>
                   {currentQuotes.map(quote => (
-                    <tr key={quote.id} className={`history-row ${isSitePending(quote) ? 'is-site-pending' : ''}`}>
+                    <tr key={quote.id} className={`history-row ${isSitePending(quote) ? 'is-site-pending' : ''} ${quote.review_flag_at ? 'is-review' : ''}`}>
                       <td className="history-td center nowrap">{quote.id}</td>
                       <td className="history-td center" title={quote.customer_name || '—'}>
                         <span className="history-cell-truncate">{quote.customer_name || '—'}</span>
                         {siteTag(quote) && <span className={`history-site-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}</span>}
                         {phoneTag(quote) && <span className={`history-site-tag is-${phoneTag(quote).kind}`} title={phoneTag(quote).title}>{phoneTag(quote).text}</span>}
+                        {quote.review_flag_at && <span className="history-site-tag is-review" title={reviewTitle(quote)}>🚩 Para revisar{quote.review_flag_note ? ` · ${quote.review_flag_note}` : ''}</span>}
                       </td>
                       <td className="history-td center nowrap">
                         {quote.customer_phone ? (
@@ -1746,6 +1798,19 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                               title="Abrir Cotizar con el mismo cliente y los mismos productos"
                             >
                               ↻ Repetir
+                            </button>
+                          )}
+                          {canMutateQuotes && (
+                            <button
+                              type="button"
+                              className={`history-icon-btn ${quote.review_flag_at ? 'is-review-on' : ''}`}
+                              disabled={reviewingId === quote.id}
+                              onClick={() => toggleReview(quote)}
+                              title={quote.review_flag_at ? reviewTitle(quote) : 'Marcar para que Admin la revise'}
+                              aria-label={`${quote.review_flag_at ? 'Quitar para revisar de' : 'Marcar para revisar'} cotización ${quote.id}`}
+                              aria-pressed={Boolean(quote.review_flag_at)}
+                            >
+                              <span aria-hidden="true">🚩</span>
                             </button>
                           )}
                           {(canFlagWrongNumber(quote) || canUndoWrongNumber(quote)) && (
