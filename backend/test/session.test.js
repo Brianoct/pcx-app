@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'solo-para-pruebas';
-const { cleanEmail, isSessionCurrent, loginAttemptKey, passwordChangeMark, signSession, waitMinutes } = require('../lib/session');
+const { cleanEmail, isSessionCurrent, loginAttemptKey, maskEmail, passwordChangeMark, signSession, waitMinutes } = require('../lib/session');
 
 test('cambiar la contraseña cierra lo anterior y deja vivo el token nuevo', () => {
   const now = Date.parse('2027-01-08T15:00:00.700Z');
@@ -32,4 +32,9 @@ test('los intentos se cuentan por persona aunque compartan la oficina', () => {
 
 test('la espera se dice en minutos enteros', () => {
   assert.deepEqual([waitMinutes(601000, 1000), waitMinutes(1500, 1000), waitMinutes(0, 1000), waitMinutes(undefined)], [10, 1, 1, 1]);
+});
+
+test('el correo de quien no es del equipo queda oculto', () => {
+  assert.deepEqual([maskEmail(' Cliente@Correo.com '), maskEmail('ana@x.com'), maskEmail('a@x.com'), maskEmail('70000001'), maskEmail(null)],
+    ['cl•••@correo.com', 'a•••@x.com', 'a•••@x.com', '7•••', '•••']);
 });

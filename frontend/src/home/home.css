@@ -101,3 +101,10 @@ div.hm-card { border: 1px solid var(--shell-line); background: #fff; }
   .dp-add-btn, .dp-field { min-height: 44px; }
   .hm-list h3 .stk-link { min-height: 36px; }
 }
+
+.hm-install { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 16px; padding: 14px; border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; }
+.hm-install img { flex: 0 0 auto; border-radius: 10px; }
+.hm-install > div { flex: 1 1 200px; min-width: 0; }
+.hm-install p { margin: 2px 0 0; color: var(--shell-muted); font-size: 0.88rem; line-height: 1.45; }
+.hm-install > span { display: flex; align-items: center; gap: 16px; }
+.hm-install button { min-height: 44px; }

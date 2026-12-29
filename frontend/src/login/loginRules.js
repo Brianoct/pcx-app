@@ -40,4 +40,4 @@ export const checkNewPassword = (next, current) => {
 };
 
 // Mensaje listo para pasar la contraseña temporal por WhatsApp.
-export const passwordMessage = (name, password) => `Hola ${firstName({ name })}. Tu contraseña temporal para entrar a PCX es: ${password}\nEntra en ${typeof window === 'undefined' ? '' : window.location.origin}/#/login y elige la tuya.`;
+export const passwordMessage = (name, password) => `Hola ${firstName({ name })}. Tu contraseña temporal para entrar a PCX es: ${password}\nEntra en ${typeof window === 'undefined' ? '' : window.location.origin}/equipo y elige la tuya.`;

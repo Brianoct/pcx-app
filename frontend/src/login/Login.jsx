@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { apiRequest } from '../apiClient';
 import logo from '../assets/logo.png';
 import { getDeviceId } from '../deviceId';
+import { addManifest } from '../installApp';
 import NavIcon from '../NavIcon';
 import { checkNewPassword, cleanEmail, firstName, loginError, readAccounts, saveAccounts, withAccount, withoutAccount } from './loginRules';
 import './login.css';
@@ -11,6 +12,7 @@ import './login.css';
 // se reemplaza ese archivo. El patrón tolera «login-art.jpg.jpg», que es como
 // queda cuando Windows esconde la extensión. Sin archivo, queda el fondo oscuro.
 const art = Object.values(import.meta.glob('../assets/login-art*.{jpg,jpeg,png,webp}', { eager: true, query: '?url', import: 'default' }))[0] || null;
+const CUSTOMER_WHATSAPP = `https://wa.me/59169618264?text=${encodeURIComponent('Hola PCX, quiero ayuda con mi pedido.')}`;
 const SLOW_MS = 4000;
 const isOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
 
@@ -57,11 +59,18 @@ export default function Login({ onLogin }) {
   const [slow, setSlow] = useState(false);
 
   useEffect(() => {
+    // Quien llega desde la tienda trae los rastreadores de publicidad ya
+    // cargados: se recarga para que no vean lo que se escribe aquí.
+    if (window.fbq || window.ttq) { window.location.reload(); return; }
+    addManifest();
+  }, []);
+  useEffect(() => {
     if (!busy) return undefined;
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
     return () => { clearTimeout(timer); setSlow(false); };
   }, [busy]);
 
+  const knownDevice = accounts.length > 0;
   const who = account?.email || cleanEmail(email);
   const go = (name) => { setStep(name); setError(''); setNotice(''); setPassword(''); };
   const choose = (row) => { setAccount(row); setEmail(''); go('enter'); };
@@ -112,7 +121,7 @@ export default function Login({ onLogin }) {
 
   const title = {
     pick: '¿Quién va a entrar?',
-    enter: account ? `Hola, ${firstName(account)}` : 'Ingresa a tu cuenta',
+    enter: account ? `Hola, ${firstName(account)}` : 'Ingreso del equipo',
     help: '¿Olvidaste tu contraseña?',
     sent: 'Aviso enviado',
     new: 'Elige tu contraseña'
@@ -137,6 +146,7 @@ export default function Login({ onLogin }) {
       <main className="lg-pane">
         <div className="lg-box">
           <img src={logo} alt="PCX" className="lg-logo" />
+          <p className="lg-team">Solo para quienes trabajan en PCX</p>
           <h1>{title}</h1>
           {notice && <p className="lg-note" role="status">{notice}</p>}
           {error && <p className="lg-note is-bad" role="alert">{error}</p>}
@@ -191,8 +201,15 @@ export default function Login({ onLogin }) {
               <button type="submit" className="lg-main" disabled={busy}>{busy ? 'Guardando…' : 'Guardar y entrar'}</button>
             </form>
           )}
+          {/* En un equipo donde ya entró alguien de PCX no hace falta. */}
+          {!knownDevice && step !== 'new' && (
+            <section className="lg-customer" aria-label="Clientes">
+              <p><b>¿Eres cliente?</b> No necesitas una cuenta para comprar.</p>
+              <div><Link to="/">Armar mi pedido</Link><a href={CUSTOMER_WHATSAPP} target="_blank" rel="noopener noreferrer">Escribirnos</a></div>
+            </section>
+          )}
         </div>
-        <Link to="/" className="lg-site">Ir a la página de PCX</Link>
+        {knownDevice && <Link to="/" className="lg-site">Ir a la página de PCX</Link>}
       </main>
     </div>
   );

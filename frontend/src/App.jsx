@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { apiRequest } from './apiClient';
+import { addManifest } from './installApp';
 import Login from './login/Login';
 import AppShell from './AppShell';
 import { RouteErrorBoundary } from './ui/ErrorBoundary';
@@ -68,6 +69,8 @@ function App() {
     return () => { active = false; };
   }, [token]);
 
+  useEffect(() => { if (token) addManifest(); }, [token]);
+
   const handleLogout = () => {
     resetCommission();
     // Al ingreso y no a la página pública: en un equipo compartido entra otro.
@@ -76,23 +79,24 @@ function App() {
   };
 
   if (!token) {
+    // Píxeles de TikTok y Meta: solo en las páginas públicas, nunca en el ingreso.
+    const open = (page) => <><PublicPixels />{page}</>;
+    const enter = <Login onLogin={login} />;
     return (
       <Router>
-        {/* Píxeles de TikTok y Meta: solo aquí, en las páginas públicas. */}
-        <PublicPixels />
         <Suspense fallback={routeFallback}>
           <Routes>
-            <Route path="/catalogo/:shareToken" element={<PublicCustomerMenu />} />
-            <Route path="/menu/:shareToken" element={<PublicCustomerMenu />} />
-            <Route path="/contacto" element={<ContactPage />} />
-            <Route path="/carreras" element={<CareersPage />} />
-            {/* La página de catálogos PDF se retiró: los enlaces viejos van al inicio. */}
-            <Route path="/catalogos" element={<Navigate to="/" replace />} />
-            {/* Visitors land on the splash page; the team enters via the
-                discreet "Ingresar" link (or any deep link, which still shows
-                the login directly). */}
-            <Route path="/" element={<LandingPage />} />
-            <Route path="*" element={<Login onLogin={login} />} />
+            <Route path="/" element={open(<LandingPage />)} />
+            <Route path="/catalogo/:shareToken" element={open(<PublicCustomerMenu />)} />
+            <Route path="/menu/:shareToken" element={open(<PublicCustomerMenu />)} />
+            <Route path="/contacto" element={open(<ContactPage />)} />
+            <Route path="/carreras" element={open(<CareersPage />)} />
+            {/* El equipo entra por pcxind.com/equipo, o por cualquier enlace de
+                la app. Una dirección que no existe lleva al inicio: ahí llegan
+                los clientes, que no tienen cuenta. */}
+            {['/login', '/equipo', '/produccion-kanban', '/comprar/scan/:token', ...NAV_ITEMS.map((item) => item.path).filter((path) => path !== '/')]
+              .map((path) => <Route key={path} path={path} element={enter} />)}
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
       </Router>
