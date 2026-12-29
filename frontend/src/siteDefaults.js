@@ -192,32 +192,7 @@ export const DEFAULT_HOME = {
       "type": "testimonials",
       "enabled": true,
       "title": "Lo que dicen nuestros clientes",
-      "items": [
-        {
-          "name": "Carlos Méndez",
-          "role": "Taller automotriz",
-          "city": "Cochabamba",
-          "quote": "El tablero me ayudó a tener todo más a la mano, no pierdo tiempo buscando herramientas. La calidad es excelente.",
-          "stars": 5,
-          "photo": ""
-        },
-        {
-          "name": "Daniela Rojas",
-          "role": "Hogar",
-          "city": "Santa Cruz",
-          "quote": "En casa me cambió la vida, ahora tengo todo organizado y se ve increíble. Los accesorios son muy prácticos.",
-          "stars": 5,
-          "photo": ""
-        },
-        {
-          "name": "Jorge Villarroel",
-          "role": "Mecánico",
-          "city": "Cochabamba",
-          "quote": "Muy buena calidad y resistencia. Lo uso a diario en el taller y sigue como nuevo. Totalmente recomendado.",
-          "stars": 5,
-          "photo": ""
-        }
-      ]
+      "items": []
     },
     {
       "type": "closing",

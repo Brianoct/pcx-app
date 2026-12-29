@@ -118,11 +118,7 @@ const DEFAULT_HOME = {
       type: 'testimonials',
       enabled: true,
       title: 'Lo que dicen nuestros clientes',
-      items: [
-        { name: 'Carlos Méndez', role: 'Taller automotriz', city: 'Cochabamba', quote: 'El tablero me ayudó a tener todo más a la mano, no pierdo tiempo buscando herramientas. La calidad es excelente.', stars: 5, photo: '' },
-        { name: 'Daniela Rojas', role: 'Hogar', city: 'Santa Cruz', quote: 'En casa me cambió la vida, ahora tengo todo organizado y se ve increíble. Los accesorios son muy prácticos.', stars: 5, photo: '' },
-        { name: 'Jorge Villarroel', role: 'Mecánico', city: 'Cochabamba', quote: 'Muy buena calidad y resistencia. Lo uso a diario en el taller y sigue como nuevo. Totalmente recomendado.', stars: 5, photo: '' }
-      ]
+      items: []
     },
     {
       type: 'closing',
@@ -262,9 +258,23 @@ const fixMovedStores = (content) => {
   return { ...content, sections };
 };
 
+// Opiniones de muestra que traía el contenido inicial: no son de clientes
+// reales. El contenido ya guardado las puede tener todavía: se quitan al leerlo.
+const SAMPLE_OPINIONS = new Set([
+  'El tablero me ayudó a tener todo más a la mano, no pierdo tiempo buscando herramientas. La calidad es excelente.',
+  'En casa me cambió la vida, ahora tengo todo organizado y se ve increíble. Los accesorios son muy prácticos.',
+  'Muy buena calidad y resistencia. Lo uso a diario en el taller y sigue como nuevo. Totalmente recomendado.'
+]);
+const dropSampleOpinions = (content) => ({
+  ...content,
+  sections: content.sections.map((section) => (section?.type === 'testimonials' && Array.isArray(section.items)
+    ? { ...section, items: section.items.filter((item) => !SAMPLE_OPINIONS.has(String(item?.quote || '').trim())) }
+    : section))
+});
+
 const ensureSections = (content) => {
   if (!content || !Array.isArray(content.sections)) return content;
-  content = fixMovedStores(content);
+  content = dropSampleOpinions(fixMovedStores(content));
   // Partes que se agregaron después: el contenido ya guardado no las trae.
   for (const key of ['holidays', 'guide', 'info', 'shipping', 'hours']) {
     if (!content[key] || typeof content[key] !== 'object') content = { ...content, [key]: JSON.parse(JSON.stringify(DEFAULT_HOME[key])) };

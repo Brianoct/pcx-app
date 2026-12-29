@@ -25,3 +25,14 @@ test('el contenido inicial del sitio es copia fiel del servidor', () => {
   const file = fs.readFileSync(path.join(__dirname, '../../frontend/src/siteDefaults.js'), 'utf8');
   assert.deepStrictEqual(JSON.parse(file.slice(file.indexOf('= {') + 2, file.lastIndexOf(';'))), copy(DEFAULT_HOME));
 });
+
+test('las opiniones de muestra no se publican, ni desde contenido guardado; las reales se quedan', () => {
+  const opinions = (content) => ensureSections(content).sections.find((section) => section.type === 'testimonials').items;
+  assert.deepStrictEqual(opinions(copy(DEFAULT_HOME)), []);
+  const saved = copy(DEFAULT_HOME);
+  saved.sections.find((section) => section.type === 'testimonials').items = [
+    { name: 'Muestra', quote: 'El tablero me ayudó a tener todo más a la mano, no pierdo tiempo buscando herramientas. La calidad es excelente.', stars: 5 },
+    { name: 'Cliente real', quote: 'Llegó al día siguiente.', stars: 4 }
+  ];
+  assert.deepStrictEqual(opinions(saved).map((item) => item.name), ['Cliente real']);
+});
