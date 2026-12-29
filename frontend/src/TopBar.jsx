@@ -109,7 +109,7 @@ function TopBar({ displayName, commission, isTopSeller, items, homeGreets, onTog
       </button>
       <div className="topbar-right">
         <SyncStatus />
-        {visible.has('/cotizar') && (
+        {visible.has('/cotizar') && pathname !== '/cotizar' && (
           <button type="button" className="topbar-quote" onClick={() => navigate('/cotizar')}>
             <NavIcon name="plus" /> Cotizar
           </button>

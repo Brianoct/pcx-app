@@ -5,6 +5,8 @@
 // guardar), siempre a la vista. En pantallas angostas todo va en una columna
 // y el total con el botón de guardar quedan pegados abajo.
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { buildAccessForUser, canAccessPanel } from './roleAccess';
 import logo from './assets/logo.png';
 import { generateModernQuotePdf } from './quotePdf';
 import { apiRequest } from './apiClient';
@@ -12,6 +14,7 @@ import { ORIGENES } from './segmentacion';
 import { clearDraftState, useDraftState } from './useDraftState';
 import { useOutbox } from './OutboxProvider';
 import { useToast } from './ui/toastContext';
+import NavIcon from './NavIcon';
 import QuotePicker, { QtyStepper } from './QuotePicker';
 import CustomerHub, { CustomerSearchField } from './crm/CustomerHub';
 import { looksLikeMapsLink, parseGpsInput } from './gps';
@@ -90,7 +93,10 @@ const readViewport = () => ({
     : false
 });
 
-export default function QuoteTool({ token, user }) {
+// Flecha de una sección plegable.
+const Caret = ({ open }) => <span className={`qt-caret ${open ? 'is-open' : ''}`}><NavIcon name="chevron" size={15} /></span>;
+
+export default function QuoteTool({ token, user, access }) {
   const toast = useToast();
   const [combos, setCombos] = useState([]);
   const [products, setProducts] = useState([]);
@@ -128,9 +134,9 @@ export default function QuoteTool({ token, user }) {
   const [origenAuto, setOrigenAuto] = useState('');
   // Secciones plegadas: opciones de envío y negociación de descuento.
   const [showShipping, setShowShipping] = useState(false);
-  const shippingAutoOpenedRef = useRef(false);
   const [showDiscount, setShowDiscount] = useState(false);
-  const [payMethod, setPayMethod] = useState('QR');
+  // Tocó guardar y faltaban datos: se muestra qué falta aunque esté vacía.
+  const [triedToSave, setTriedToSave] = useState(false);
   const [lastOrder, setLastOrder] = useState(null);
   const [pendingItems, setPendingItems] = useState(null);
   const [savedInfo, setSavedInfo] = useState(null);
@@ -429,17 +435,9 @@ export default function QuoteTool({ token, user }) {
     return () => { active = false; };
   }, [token, refreshTick]);
 
-  // Recuerda el almacén elegido en este dispositivo. Sin almacén no hay
-  // stock que mostrar ni se puede guardar: las opciones de envío se abren
-  // solas (una vez) para que se elija.
+  // Recuerda el almacén elegido en este dispositivo.
   useEffect(() => {
-    if (!almacen) {
-      if (!shippingAutoOpenedRef.current) {
-        shippingAutoOpenedRef.current = true;
-        setShowShipping(true);
-      }
-      return;
-    }
+    if (!almacen) return;
     try {
       localStorage.setItem(ALMACEN_STORAGE_KEY, almacen);
     } catch {
@@ -1046,34 +1044,56 @@ export default function QuoteTool({ token, user }) {
     assignedSellerId
   ]);
 
-  // Mirrors every canSave condition with a human explanation, so the save
-  // button can say WHY instead of just ghosting (it read as a bug).
+  // Lo que falta para guardar. `label` es la etiqueta corta que se toca para
+  // ir al campo; `text`, la explicación completa.
   const saveBlockers = (() => {
     const blockers = [];
-    if (!customerName.trim() || !customerPhone.trim()) blockers.push('Completa el nombre y celular del cliente.');
-    if (!destino && !destFallback) blockers.push('Selecciona el destino de envío.');
-    if (destFallback && !department) blockers.push('Selecciona el departamento del destino.');
-    if (!almacen) blockers.push('Selecciona el almacén (en Envío).');
-    if (rows.length === 0) blockers.push('Agrega al menos un producto.');
+    const add = (key, label, text) => blockers.push({ key, label, text });
+    if (!customerName.trim()) add('name', 'Nombre', 'Falta el nombre del cliente.');
+    if (!customerPhone.trim()) add('phone', 'Celular', 'Falta el celular del cliente.');
+    if (!destino && !destFallback) add('dest', 'Destino', 'Falta el destino de envío.');
+    if (destFallback && !department) add('department', 'Departamento', 'Falta el departamento del destino.');
+    if (!almacen) add('almacen', 'Almacén', 'Falta elegir de qué almacén sale.');
+    if (rows.length === 0) add('items', 'Productos', 'Agrega al menos un producto.');
     if (rows.length > 0 && !rows.every((r) => r.sku && r.unitPrice > 0 && r.qty > 0)) {
-      blockers.push('Hay líneas sin precio o cantidad.');
+      add('lines', 'Precio o cantidad', 'Hay líneas sin precio o cantidad.');
     }
     for (const r of rows) {
       // Sin almacén o sin stock consultado todavía no hay nada que comparar.
       const availableStock = stockFor(r);
       if (availableStock === null) continue;
       if (Number(r.qty || 0) > availableStock) {
-        blockers.push(`Stock insuficiente para ${r.skuDisplay || r.sku}: pediste ${Number(r.qty || 0)} y hay ${availableStock} en ${almacen}.`);
+        add(`stock-${r.sku}`, `Stock de ${r.skuDisplay || r.sku}`, `Stock insuficiente para ${r.skuDisplay || r.sku}: pediste ${Number(r.qty || 0)} y hay ${availableStock} en ${almacen}.`);
       }
     }
     if (useAlternativeName && (!alternativeName.trim() || !alternativePhone.trim())) {
-      blockers.push('Completa el nombre y celular de quien recibe (en Envío).');
+      add('alt', 'Quién recibe', 'Falta el nombre y celular de quien recibe.');
     }
-    if (requiresSellerAssignment && !assignedSellerId) blockers.push('Asigna el vendedor.');
+    if (requiresSellerAssignment && !assignedSellerId) add('seller', 'Vendedor', 'Falta asignar el vendedor.');
     return blockers;
   })();
 
   const canSave = saveBlockers.length === 0;
+
+  // Lleva al campo que falta (y abre la sección plegada si está ahí).
+  const goToBlocker = (blocker) => {
+    if (!blocker) return;
+    if (blocker.key === 'alt') setShowShipping(true);
+    window.setTimeout(() => {
+      const target = {
+        name: () => nameInputRef.current,
+        phone: () => phoneInputRef.current,
+        dest: () => destInputRef.current,
+        department: () => document.getElementById('qt-department'),
+        almacen: () => document.querySelector('#qt-almacen button'),
+        items: () => pickerInputRef.current,
+        alt: () => document.getElementById(alternativeName.trim() ? 'qt-alt-phone' : 'qt-alt-name'),
+        seller: () => document.getElementById('qt-seller')
+      }[blocker.key]?.() || ticketRef.current;
+      target?.scrollIntoView?.({ behavior: 'smooth', block: target === ticketRef.current ? 'start' : 'center' });
+      target?.focus?.({ preventScroll: true });
+    }, 0);
+  };
 
   const resetQuoteForm = () => {
     setRows([]);
@@ -1103,6 +1123,7 @@ export default function QuoteTool({ token, user }) {
     setShippingNotes('');
     setShowShipping(false);
     setShowDiscount(false);
+    setTriedToSave(false);
     setLastOrder(null);
     setReview(null);
     if (requiresSellerAssignment && Array.isArray(salesUsers) && salesUsers.length > 0) {
@@ -1118,15 +1139,26 @@ export default function QuoteTool({ token, user }) {
     setDraftNotice('');
   };
 
-  const saveAndGeneratePDF = async ({ paid = false } = {}) => {
+  // Otra cotización desde cero: tampoco queda atada al chat de la anterior.
+  const startOver = () => {
+    if (!window.confirm('¿Borrar lo que llevas y empezar de nuevo?')) return;
+    discardDraft();
+    setWhatsappConversationId(null);
+    if (!isMobile) window.setTimeout(() => nameInputRef.current?.focus(), 0);
+  };
+
+  // `paidWith`: «QR» o «Efectivo» si la venta ya se cobró.
+  const saveAndGeneratePDF = async ({ paidWith = '' } = {}) => {
     if (isSavingRef.current) return;
     if (!canSave) {
-      // El botón siempre responde: dice exactamente qué falta y abre la
-      // sección plegada si el dato está ahí.
-      toast.error(saveBlockers[0] || 'Completa los datos de la cotización.');
-      if (!almacen || (useAlternativeName && (!alternativeName.trim() || !alternativePhone.trim()))) setShowShipping(true);
+      // El botón siempre responde: marca lo que falta y lleva al primer
+      // campo. Stock y precios no tienen un campo donde ir: se explican.
+      setTriedToSave(true);
+      if (/^(stock-|lines)/.test(saveBlockers[0].key)) toast.error(saveBlockers[0].text);
+      goToBlocker(saveBlockers[0]);
       return;
     }
+    const paid = Boolean(paidWith);
     // La oferta pudo empezar o terminar con la pantalla abierta: si lo que se
     // ve ya no es lo vigente, se recalcula y el vendedor revisa antes de guardar.
     if ((campaignNow()?.key || null) !== (quoteCampaign?.key || null)) {
@@ -1324,7 +1356,7 @@ export default function QuoteTool({ token, user }) {
       if (reviewedOutboxId) cancelOutboxItem(reviewedOutboxId);
       if (paid && quoteNumber) {
         try {
-          await apiRequest(`/api/quotes/${quoteNumber}/payment-method`, { method: 'PATCH', token, body: { payment_method: payMethod } });
+          await apiRequest(`/api/quotes/${quoteNumber}/payment-method`, { method: 'PATCH', token, body: { payment_method: paidWith } });
         } catch (payErr) {
           console.error('No se pudo guardar el método de pago:', payErr);
           toast.info('Venta guardada como pagada; el método de pago se puede marcar en Historial.');
@@ -1338,11 +1370,11 @@ export default function QuoteTool({ token, user }) {
       const savedPromos = Array.isArray(savedData?.promos) ? savedData.promos : [];
       const sorteoPromo = savedPromos.find((promo) => promo.tool === 'sorteo');
       if (sorteoPromo?.code) {
-        toast.info(`🎟️ Sorteo: código ${sorteoPromo.code} (${sorteoPromo.tickets} ticket${sorteoPromo.tickets > 1 ? 's' : ''}) impreso en la proforma.`);
+        toast.info(`Sorteo: código ${sorteoPromo.code} (${sorteoPromo.tickets} ticket${sorteoPromo.tickets > 1 ? 's' : ''}) impreso en la proforma.`);
       }
       const cuponPromo = savedPromos.find((promo) => promo.tool === 'cupon');
       if (cuponPromo?.code) {
-        toast.info(`🎫 Cupón ${cuponPromo.code} (${cuponPromo.discount_percent}%) para la próxima compra, impreso en la proforma.`);
+        toast.info(`Cupón ${cuponPromo.code} (${cuponPromo.discount_percent}%) para la próxima compra, impreso en la proforma.`);
       }
       const dateText = quoteDateText();
       const safeCustomerName = String(customerName || 'sin_nombre').trim().replace(/\s+/g, '_');
@@ -1455,6 +1487,9 @@ export default function QuoteTool({ token, user }) {
     }
   };
 
+  const myAccess = buildAccessForUser(user?.role, access);
+  const canSeeHistory = canAccessPanel(myAccess, 'historial_global') || canAccessPanel(myAccess, 'historial_individual');
+
   // Tarjeta de «guardada»: enlace de WhatsApp al cliente y compartir el PDF.
   const savedWaUrl = (() => {
     if (!savedInfo) return '';
@@ -1545,7 +1580,7 @@ export default function QuoteTool({ token, user }) {
   // Cupón del cliente que no supera a la campaña: no se ofrece canjearlo.
   const couponHeldByCampaign = Boolean(quoteCampaign && customerCoupon && !couponBeatsCampaign(customerCoupon.discount_percent, quoteCampaign));
   const hasAnyContent = rows.length > 0 || Boolean(customerName.trim() || customerPhone.trim());
-  const showBlockers = !canSave && hasAnyContent;
+  const showBlockers = !canSave && (hasAnyContent || triedToSave);
   const totalLabel = deliveryFee > 0 ? 'Total con envío' : 'Total';
   const countLabel = rows.length === 0
     ? 'sin productos'
@@ -1556,7 +1591,7 @@ export default function QuoteTool({ token, user }) {
   if (useAlternativeName) shippingBits.push(alternativeName.trim() ? `recibe ${alternativeName.trim()}` : 'recibe otra persona');
   if (deliveryFee > 0) shippingBits.push(`envío local ${deliveryFee.toFixed(2)} Bs`);
   else if (deliveryQuote && !deliveryQuote.in_range) shippingBits.push('envío local fuera de cobertura');
-  const shippingSummary = [almacen ? `Sale de ${almacen}` : 'Elige el almacén', ...shippingBits].join(' · ');
+  const shippingSummary = shippingBits.join(' · ') || (requiresSellerAssignment ? 'Más opciones' : 'Notas, otro nombre o envío local');
 
   const quickDestinations = !destino && !destFallback && !destQuery.trim() ? shortcuts.destinations.slice(0, isMobile ? 2 : 3) : [];
 
@@ -1593,9 +1628,9 @@ export default function QuoteTool({ token, user }) {
         </button>
       </div>
       {showBlockers && !isWide && (
-        <div className="qt-blocker-hint">
-          Falta: {saveBlockers[0]}{saveBlockers.length > 1 ? ` (+${saveBlockers.length - 1} más)` : ''}
-        </div>
+        <button type="button" className="qt-blocker-hint" onClick={() => goToBlocker(saveBlockers[0])}>
+          Falta: {saveBlockers.map((blocker) => blocker.label).join(', ')}
+        </button>
       )}
     </>
   );
@@ -1617,17 +1652,20 @@ export default function QuoteTool({ token, user }) {
       {savedInfo && (
         <div className="quote-saved-card" role="status">
           <div>
-            <strong>✅ {savedInfo.paid ? 'Venta' : 'Cotización'}{savedInfo.quoteNumber ? ` #${savedInfo.quoteNumber}` : ''} guardada{savedInfo.paid ? ' como pagada' : ''}</strong>
+            <strong>{savedInfo.paid ? 'Venta' : 'Cotización'}{savedInfo.quoteNumber ? ` #${savedInfo.quoteNumber}` : ''} guardada{savedInfo.paid ? ' como pagada' : ''}</strong>
             <span>{savedInfo.customerName} · {Number(savedInfo.total || 0).toFixed(2)} Bs · el PDF ya se descargó</span>
           </div>
           <div className="quote-saved-actions">
             {savedInfo.blob && typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
-              <button type="button" className="btn btn-primary" onClick={sharePdf}>📤 Compartir PDF</button>
+              <button type="button" className="btn btn-primary" onClick={sharePdf}><NavIcon name="share" size={17} /> Compartir PDF</button>
             )}
             {savedWaUrl && (
-              <a className="btn btn-secondary" href={savedWaUrl} target="_blank" rel="noopener noreferrer">💬 WhatsApp al cliente</a>
+              <a className="btn btn-secondary" href={savedWaUrl} target="_blank" rel="noopener noreferrer"><NavIcon name="chat" size={17} /> WhatsApp al cliente</a>
             )}
-            <button type="button" className="btn btn-secondary" onClick={() => setSavedInfo(null)}>Cerrar</button>
+            {savedInfo.quoteNumber && canSeeHistory && (
+              <Link className="btn btn-secondary" to={`/history?n=${savedInfo.quoteNumber}`}><NavIcon name="history" size={17} /> Ver en Historial</Link>
+            )}
+            <button type="button" className="qt-note-close qt-saved-close" onClick={() => setSavedInfo(null)} aria-label="Cerrar aviso" title="Cerrar"><NavIcon name="close" size={17} /></button>
           </div>
         </div>
       )}
@@ -1641,15 +1679,15 @@ export default function QuoteTool({ token, user }) {
             aria-label="No enviar al chat"
             title="No enviar al chat"
           >
-            ✕
+            <NavIcon name="close" size={16} />
           </button>
         </div>
       )}
       {draftNotice && (
         <div className="qt-note is-draft">
           <span>{draftNotice}</span>
-          <button type="button" className="qt-link-btn" onClick={discardDraft}>Descartar y empezar de cero</button>
-          <button type="button" className="qt-note-close" onClick={() => setDraftNotice('')} aria-label="Cerrar aviso">✕</button>
+          <button type="button" className="qt-link-btn" onClick={discardDraft}>Descartar</button>
+          <button type="button" className="qt-note-close" onClick={() => setDraftNotice('')} aria-label="Cerrar aviso"><NavIcon name="close" size={16} /></button>
         </div>
       )}
 
@@ -1661,18 +1699,19 @@ export default function QuoteTool({ token, user }) {
               <h3 className="qt-title">Cliente</h3>
               {knownCustomer && (
                 <span className="qt-known">
-                  ✓ Cliente guardado{knownCustomer.quotes_count > 0 ? ` · ${knownCustomer.quotes_count} cotiz.` : ''}
+                  Guardado{knownCustomer.quotes_count > 0 ? ` · ${knownCustomer.quotes_count} cotiz.` : ''}
                 </span>
               )}
+              {hasAnyContent && <button type="button" className="qt-link-btn qt-restart" onClick={startOver} title="Borrar todo y empezar otra cotización">Vaciar</button>}
               <button type="button" className="qt-crm-btn" onClick={() => setCrmOpen(true)}>
-                Clientes
+                <NavIcon name="users" size={16} /><span>Clientes</span>
                 {crmFollowUpsDue > 0 && <span className="crm-due-badge">{crmFollowUpsDue}</span>}
               </button>
             </div>
 
             <div className="qt-client-grid">
               <div className="qt-field">
-                <label className="qt-label is-plain" htmlFor="qt-customer-name">Nombre</label>
+                <label className="qt-label is-obvious" htmlFor="qt-customer-name">Nombre</label>
                 <CustomerSearchField
                   token={token}
                   value={customerName}
@@ -1692,13 +1731,13 @@ export default function QuoteTool({ token, user }) {
               </div>
 
               <div className="qt-field">
-                <label className="qt-label is-plain" htmlFor="qt-customer-phone">Teléfono</label>
+                <label className="qt-label is-obvious" htmlFor="qt-customer-phone">Celular</label>
                 <input
                   id="qt-customer-phone"
                   ref={phoneInputRef}
                   type="tel"
                   maxLength={40}
-                  placeholder={isMobile ? 'Teléfono, ej. 77778888' : 'Teléfono'}
+                  placeholder={isMobile ? 'Celular' : 'Ej. 70000000'}
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
                   onKeyDown={(e) => {
@@ -1708,7 +1747,7 @@ export default function QuoteTool({ token, user }) {
                     else pickerInputRef.current?.focus();
                   }}
                   className="form-input"
-                  aria-label="Teléfono del cliente"
+                  aria-label="Celular del cliente"
                   autoComplete="off"
                 />
                 {customerPhone.length >= 36 && (
@@ -1717,10 +1756,27 @@ export default function QuoteTool({ token, user }) {
               </div>
 
               <div className="qt-field qt-field-dest">
-                <label className="qt-label is-plain" htmlFor="qt-dest">Destino de envío</label>
+                <div className="qt-label-row">
+                  <label className="qt-label" htmlFor="qt-dest">Destino</label>
+                  {!destino && (
+                    <button
+                      type="button"
+                      className="quote-dest-toggle"
+                      onClick={() => {
+                        setDestFallback((prev) => !prev);
+                        setDestino(null);
+                        setDestQuery('');
+                        setDestOpen(false);
+                      }}
+                    >
+                      {destFallback ? 'Buscar en la lista' : 'No está en la lista'}
+                    </button>
+                  )}
+                </div>
                 {destFallback ? (
                   <div className="quote-dest-fallback qt-dest-fallback">
                     <input
+                      id="qt-dest"
                       type="text"
                       maxLength={80}
                       placeholder="Ciudad / localidad"
@@ -1730,6 +1786,7 @@ export default function QuoteTool({ token, user }) {
                       aria-label="Ciudad o localidad de destino"
                     />
                     <select
+                      id="qt-department"
                       value={department}
                       onChange={(e) => setDepartment(e.target.value)}
                       className="form-select"
@@ -1742,9 +1799,12 @@ export default function QuoteTool({ token, user }) {
                 ) : destino ? (
                   <div className="quote-dest-chip">
                     <span title={`${destino.municipio} · Prov. ${destino.provincia} · ${destino.departamento}`}>
-                      📍 <strong>{destino.municipio}</strong>
-                      {destino.provincia && !sameText(destino.provincia, destino.municipio) ? ` · Prov. ${destino.provincia}` : ''}
-                      {' · '}{destino.departamento}
+                      <NavIcon name="pin" size={16} />
+                      <span className="qt-dest-text">
+                        <strong>{destino.municipio}</strong>
+                        {destino.provincia && !sameText(destino.provincia, destino.municipio) ? ` · Prov. ${destino.provincia}` : ''}
+                        {sameText(destino.departamento, destino.municipio) ? '' : ` · ${destino.departamento}`}
+                      </span>
                     </span>
                     <button
                       type="button"
@@ -1757,7 +1817,7 @@ export default function QuoteTool({ token, user }) {
                         window.setTimeout(() => destInputRef.current?.focus(), 0);
                       }}
                     >
-                      ✕
+                      <NavIcon name="close" size={16} />
                     </button>
                   </div>
                 ) : (
@@ -1797,43 +1857,30 @@ export default function QuoteTool({ token, user }) {
                       </ul>
                     )}
                     {destOpen && destQuery.trim().length >= 2 && destResults.length === 0 && (
-                      <div className="quote-dest-empty">Sin resultados. Usa «Otro destino».</div>
+                      <div className="quote-dest-empty">Sin resultados. Toca «No está en la lista».</div>
                     )}
+                  </div>
+                )}
+                {quickDestinations.length > 0 && (
+                  <div className="qt-dest-extra" role="group" aria-label="Destinos frecuentes">
+                    {quickDestinations.map((dest) => (
+                      <button
+                        key={dest.id}
+                        type="button"
+                        className="qt-dest-chip"
+                        onClick={() => chooseDestino(dest)}
+                        title={`${dest.municipio} · Prov. ${dest.provincia} · ${dest.departamento}`}
+                      >
+                        {dest.municipio}
+                      </button>
+                    ))}
                   </div>
                 )}
               </div>
 
-              {!destino && (
-                <div className="qt-dest-extra">
-                  {quickDestinations.map((dest) => (
-                    <button
-                      key={dest.id}
-                      type="button"
-                      className="qt-dest-chip"
-                      onClick={() => chooseDestino(dest)}
-                      title={`${dest.municipio} · Prov. ${dest.provincia} · ${dest.departamento}`}
-                    >
-                      {dest.municipio}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="quote-dest-toggle"
-                    onClick={() => {
-                      setDestFallback((prev) => !prev);
-                      setDestino(null);
-                      setDestQuery('');
-                      setDestOpen(false);
-                    }}
-                  >
-                    {destFallback ? '← Buscar en la lista' : 'Otro destino'}
-                  </button>
-                </div>
-              )}
-
               {requiresSellerAssignment && (
                 <div className="qt-field">
-                  <label className="qt-label" htmlFor="qt-seller">Vendedor asignado (comisión)</label>
+                  <label className="qt-label" htmlFor="qt-seller">Vendedor (comisión)</label>
                   <select
                     id="qt-seller"
                     value={assignedSellerId}
@@ -1849,39 +1896,30 @@ export default function QuoteTool({ token, user }) {
                   </select>
                 </div>
               )}
-            </div>
 
-            {/* Envío: plegado en una línea; lo de todos los días (destino) queda arriba. */}
-            <div className="qt-ship">
-              <button
-                type="button"
-                className="qt-ship-toggle"
-                onClick={() => setShowShipping((prev) => !prev)}
-                aria-expanded={showShipping}
-                aria-controls="qt-ship-panel"
-              >
-                <span className="qt-ship-icon" aria-hidden="true">🚚</span>
-                <span className="qt-ship-text"><strong>Envío</strong>{shippingSummary}</span>
-                <span className="qt-ship-more">{showShipping ? 'Ocultar ▴' : 'Opciones ▾'}</span>
-              </button>
+              <div className={`qt-field qt-field-ship ${requiresSellerAssignment ? '' : 'is-full'}`}>
+                <span className="qt-label" id="qt-almacen-label">Sale de</span>
+                <div className="qt-ship-row">
+                  <div className="seg" role="group" aria-labelledby="qt-almacen-label" id="qt-almacen">
+                    {ALMACEN_OPTIONS.map((option) => (
+                      <button key={option} type="button" aria-pressed={almacen === option} onClick={() => setAlmacen(option)}>{option}</button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className={`qt-ship-toggle ${shippingBits.length > 0 ? 'is-set' : ''}`}
+                    onClick={() => setShowShipping((prev) => !prev)}
+                    aria-expanded={showShipping}
+                    aria-controls="qt-ship-panel"
+                  >
+                    <NavIcon name="truck" size={17} /><span className="qt-ship-text">{shippingSummary}</span><Caret open={showShipping} />
+                  </button>
+                </div>
+              </div>
+            </div>
 
               {showShipping && (
                 <div className="qt-ship-panel" id="qt-ship-panel">
-                  <div className="qt-field">
-                    <label className="qt-label" htmlFor="qt-almacen">Almacén de salida</label>
-                    <select
-                      id="qt-almacen"
-                      value={almacen}
-                      onChange={(e) => setAlmacen(e.target.value)}
-                      className="form-select"
-                    >
-                      <option value="" disabled>Almacén</option>
-                      {ALMACEN_OPTIONS.map((option) => (
-                        <option key={option} value={option}>{option}</option>
-                      ))}
-                    </select>
-                  </div>
-
                   <div className="qt-field">
                     <label className="qt-label" htmlFor="qt-notes">Notas de envío (opcional)</label>
                     <input
@@ -1901,14 +1939,15 @@ export default function QuoteTool({ token, user }) {
                   <div className="qt-ship-alt">
                     <label className="form-check-label">
                       <input type="checkbox" checked={useAlternativeName} onChange={(e) => setUseAlternativeName(e.target.checked)} />
-                      Enviar a nombre diferente
+                      Recibe otra persona
                     </label>
                     {useAlternativeName && (
                       <div className="quote-altname-inputs">
                         <input
                           type="text"
                           maxLength={80}
-                          placeholder="Nombre alternativo para envío"
+                          id="qt-alt-name"
+                          placeholder="Nombre de quien recibe"
                           value={alternativeName}
                           onChange={(e) => setAlternativeName(e.target.value)}
                           className="form-input"
@@ -1916,7 +1955,8 @@ export default function QuoteTool({ token, user }) {
                         <input
                           type="tel"
                           maxLength={40}
-                          placeholder="Teléfono alternativo para envío"
+                          id="qt-alt-phone"
+                          placeholder="Celular de quien recibe"
                           value={alternativePhone}
                           onChange={(e) => setAlternativePhone(e.target.value)}
                           className="form-input"
@@ -1927,8 +1967,8 @@ export default function QuoteTool({ token, user }) {
 
                   <div className="quote-delivery-cell">
                     <div className="quote-delivery-head">
-                      <span className="quote-delivery-title">🛵 Envío local (GPS del cliente)</span>
-                      <span className="quote-delivery-hint">✅ Lo seguro: pega «lat, lng» — ej. -17.4066, -66.1450</span>
+                      <span className="quote-delivery-title"><NavIcon name="bike" size={17} /> Envío local</span>
+                      <span className="quote-delivery-hint">Pega la ubicación que mandó el cliente</span>
                     </div>
                     <div className="quote-delivery-row">
                       <input
@@ -1956,12 +1996,12 @@ export default function QuoteTool({ token, user }) {
                       deliveryQuote.in_range ? (
                         <div className="quote-delivery-result is-ok">
                           <span>
-                            ✅ {deliveryQuote.city} · {deliveryQuote.distance_km} km del almacén →{' '}
+                            {deliveryQuote.city} · {deliveryQuote.distance_km} km del almacén →{' '}
                             <strong>{Number(deliveryQuote.price_bs).toFixed(2)} Bs</strong>
                           </span>
                           {deliveryQuote.maps_url && (
                             <a href={deliveryQuote.maps_url} target="_blank" rel="noopener noreferrer" className="quote-delivery-verify">
-                              📍 verificar punto ↗
+                              Verificar punto
                             </a>
                           )}
                           <label className="quote-delivery-include">
@@ -1975,10 +2015,10 @@ export default function QuoteTool({ token, user }) {
                         </div>
                       ) : (
                         <div className="quote-delivery-result is-out">
-                          <span>⚠️ {deliveryQuote.message || 'Fuera de cobertura: cotizar manual'}</span>
+                          <span>{deliveryQuote.message || 'Fuera de cobertura: cotizar manual'}</span>
                           {deliveryQuote.maps_url && (
                             <a href={deliveryQuote.maps_url} target="_blank" rel="noopener noreferrer" className="quote-delivery-verify">
-                              📍 ver el punto leído ↗
+                              Ver el punto leído
                             </a>
                           )}
                         </div>
@@ -1987,7 +2027,6 @@ export default function QuoteTool({ token, user }) {
                   </div>
                 </div>
               )}
-            </div>
           </section>
 
           {/* ── Buscador de productos ───────────────────────────────────── */}
@@ -2013,19 +2052,19 @@ export default function QuoteTool({ token, user }) {
           <section className="card qt-card qt-ticket" ref={ticketRef} aria-label="Cotización">
             <div className="qt-card-head">
               <h3 className="qt-title">Cotización</h3>
-              <div className="qt-seg" role="group" aria-label="Tipo de venta">
-                <button type="button" className={ventaType === 'sf' ? 'active' : ''} onClick={() => setVentaType('sf')}>Sin factura</button>
-                <button type="button" className={ventaType === 'cf' ? 'active' : ''} onClick={() => setVentaType('cf')}>Con factura</button>
+              <div className="seg" role="group" aria-label="Tipo de venta">
+                <button type="button" aria-pressed={ventaType === 'sf'} onClick={() => setVentaType('sf')}>Sin factura</button>
+                <button type="button" aria-pressed={ventaType === 'cf'} onClick={() => setVentaType('cf')}>Con factura</button>
               </div>
             </div>
 
             <div className="qt-ticket-body">
               {rows.length === 0 ? (
                 <div className="qt-empty">
-                  <span>Aún no hay productos. Búscalos o toca uno de los más cotizados.</span>
+                  <span>Aún no hay productos.</span>
                   {lastOrder && (
                     <button type="button" className="quote-repeat-btn" onClick={() => loadRowsFromItems(lastOrder.items)}>
-                      ↻ Repetir su último pedido · {lastOrder.items.length} producto{lastOrder.items.length === 1 ? '' : 's'} · {Number(lastOrder.total || 0).toFixed(0)} Bs
+                      <NavIcon name="repeat" size={17} /> Repetir su último pedido · {lastOrder.items.length} producto{lastOrder.items.length === 1 ? '' : 's'} · {Number(lastOrder.total || 0).toFixed(0)} Bs
                     </button>
                   )}
                 </div>
@@ -2083,7 +2122,7 @@ export default function QuoteTool({ token, user }) {
                             </small>
                           )}
                         </span>
-                        <button type="button" className="qt-line-del" onClick={() => removeRow(row.id)} aria-label={`Quitar ${label}`} title="Quitar">✕</button>
+                        <button type="button" className="qt-line-del" onClick={() => removeRow(row.id)} aria-label={`Quitar ${label}`} title="Quitar"><NavIcon name="close" size={15} /></button>
                       </li>
                     );
                   })}
@@ -2124,7 +2163,7 @@ export default function QuoteTool({ token, user }) {
                     if (promo.tool === 'envio_gratis') {
                       return (
                         <div key={promo.id} className={`quote-promo-chip ${isSelected ? 'is-selected' : ''} ${isSelected && reachesMin ? 'is-earned' : ''}`}>
-                          🚚 <strong>{promo.name}</strong>
+                          <NavIcon name="truck" size={16} /> <strong>{promo.name}</strong>
                           {minTotal > 0 && ` · desde ${minTotal} Bs`}
                           {promo.ends_on && ` · hasta ${promo.ends_on.split('-').reverse().join('/')}`}
                           {minTotal > 0 && !reachesMin && total > 0 && ` — faltan ${(minTotal - total).toFixed(0)} Bs`}
@@ -2136,7 +2175,7 @@ export default function QuoteTool({ token, user }) {
                     if (promo.tool === 'cupon') {
                       return (
                         <div key={promo.id} className={`quote-promo-chip is-cupon ${isSelected ? 'is-selected' : ''} ${isSelected && reachesMin && total > 0 ? 'is-earned' : ''}`}>
-                          🎫 <strong>{promo.name}</strong>
+                          <NavIcon name="tag" size={16} /> <strong>{promo.name}</strong>
                           {` · esta compra gana un cupón del ${Number(config.discount_percent || 0)}% para la próxima`}
                           {minTotal > 0 && ` (desde ${minTotal} Bs)`}
                           {minTotal > 0 && !reachesMin && total > 0 && ` — faltan ${(minTotal - total).toFixed(0)} Bs`}
@@ -2155,7 +2194,7 @@ export default function QuoteTool({ token, user }) {
                         : gifts.map((gift) => `${gift.qty}× ${gift.name}`).join(' + ');
                       return (
                         <div key={promo.id} className={`quote-promo-chip is-regalo ${isSelected ? 'is-selected' : ''} ${isSelected && earned ? 'is-earned' : ''}`}>
-                          🎁 <strong>{promo.name}</strong>
+                          <NavIcon name="gift" size={16} /> <strong>{promo.name}</strong>
                           {bundleLabel && ` · ${isChoiceMode ? '' : 'incluye '}${bundleLabel}`}
                           {minTotal > 0 && ` · desde ${minTotal} Bs`}
                           {promo.ends_on && ` · hasta ${promo.ends_on.split('-').reverse().join('/')}`}
@@ -2186,7 +2225,7 @@ export default function QuoteTool({ token, user }) {
                       const earned = isSelected && reachesMin && accessoriesSubtotal > 0;
                       return (
                         <div key={promo.id} className={`quote-promo-chip is-dcto-acc ${isSelected ? 'is-selected' : ''} ${earned ? 'is-earned' : ''}`}>
-                          🔩 <strong>{promo.name}</strong>
+                          <NavIcon name="percent" size={16} /> <strong>{promo.name}</strong>
                           {` · ${pct}% de descuento en todos los accesorios`}
                           {minTotal > 0 && ` · desde ${minTotal} Bs`}
                           {promo.ends_on && ` · hasta ${promo.ends_on.split('-').reverse().join('/')}`}
@@ -2206,11 +2245,11 @@ export default function QuoteTool({ token, user }) {
                         : (perTicket > 0 ? Math.max(1, Math.min(cap, Math.floor(total / perTicket))) : 1);
                       return (
                         <div key={promo.id} className={`quote-promo-chip is-sorteo ${isSelected ? 'is-selected' : ''} ${isSelected && earned > 0 ? 'is-earned' : ''}`}>
-                          🎟️ <strong>{promo.name}</strong>
+                          <NavIcon name="ticket" size={16} /> <strong>{promo.name}</strong>
                           {minTotal > 0 && ` · participa desde ${minTotal} Bs`}
                           {perTicket > 0 && ` · 1 ticket por cada ${perTicket} Bs`}
                           {earned > 0 && isSelected
-                            ? ` — este pedido gana ${earned} ticket${earned > 1 ? 's' : ''} 🎉`
+                            ? ` — este pedido gana ${earned} ticket${earned > 1 ? 's' : ''}`
                             : (minTotal > 0 && total > 0 && !reachesMin ? ` — faltan ${(minTotal - total).toFixed(0)} Bs` : '')}
                           {applyControl('Aplicar')}
                         </div>
@@ -2227,7 +2266,7 @@ export default function QuoteTool({ token, user }) {
               {(customerCoupon || selectedCouponCode) && (
                 selectedCouponCode ? (
                   <div className={`quote-coupon-chip qt-coupon ${couponInUse ? 'is-applied' : ''}`}>
-                    🎫 <strong>{selectedCouponCode}</strong> {couponInUse ? 'aplicado' : `no se canjea: ${quoteCampaign?.name} ya descuenta ${quoteCampaign?.percent}%`}
+                    <NavIcon name="tag" size={16} /> <strong>{selectedCouponCode}</strong> {couponInUse ? 'aplicado' : `no se canjea: ${quoteCampaign?.name} ya descuenta ${quoteCampaign?.percent}%`}
                     {customerCoupon?.code === selectedCouponCode && customerCoupon?.discount_percent
                       ? ` (${customerCoupon.discount_percent}% dcto)` : ''}
                     <button
@@ -2244,7 +2283,7 @@ export default function QuoteTool({ token, user }) {
                   </div>
                 ) : (
                   <div className="quote-coupon-chip qt-coupon">
-                    🎫 Este cliente tiene el cupón <strong>{customerCoupon.code}</strong> ({customerCoupon.discount_percent}% dcto
+                    <NavIcon name="tag" size={16} /> Este cliente tiene el cupón <strong>{customerCoupon.code}</strong> ({customerCoupon.discount_percent}% dcto
                     {customerCoupon.expires_on ? ` · vence ${customerCoupon.expires_on.split('-').reverse().join('/')}` : ''})
                     {couponHeldByCampaign ? (
                       <span> — {quoteCampaign.name} ya descuenta {quoteCampaign.percent}% y no se suman: lo conserva para otra compra.</span>
@@ -2305,7 +2344,7 @@ export default function QuoteTool({ token, user }) {
               )}
               {quoteCampaign && (
                 <div className="qt-campaign" role="status">
-                  <strong>🎄 {quoteCampaign.name}: {quoteCampaign.percent}% en todos los productos</strong>
+                  <strong>{quoteCampaign.name}: {quoteCampaign.percent}% en todos los productos</strong>
                   <span>Se aplica solo a esta cotización ({quoteCampaign.datesLabel}). No se suma con otros descuentos, cupones ni regalos.</span>
                 </div>
               )}
@@ -2325,8 +2364,8 @@ export default function QuoteTool({ token, user }) {
                     aria-controls="qt-discount-editor"
                   >
                     {campaignLeads
-                      ? `🎄 ${quoteCampaign.name} ${quoteCampaign.percent}%`
-                      : (hasDiscount ? (quoteCampaign ? `Descuento (reemplaza a ${quoteCampaign.name})` : 'Descuento') : '+ Descuento')} {showDiscount ? '▴' : '▾'}
+                      ? `${quoteCampaign.name} ${quoteCampaign.percent}%`
+                      : (hasDiscount ? (quoteCampaign ? `Descuento (reemplaza a ${quoteCampaign.name})` : 'Descuento') : 'Agregar descuento')} <Caret open={showDiscount} />
                   </button>
                   {hasDiscount && (
                     <strong>−{discountAmountApplied.toFixed(2)} Bs ({effectiveDiscountPercent.toFixed(1)}%)</strong>
@@ -2334,9 +2373,9 @@ export default function QuoteTool({ token, user }) {
                 </div>
                 {showDiscount && (
                   <div className="qt-discount-editor" id="qt-discount-editor">
-                    <label>Descuento %<input {...discountFieldProps('percent')} aria-label="Descuento en porcentaje" /></label>
+                    <label>Descuento %<input autoFocus={!isMobile} {...discountFieldProps('percent')} aria-label="Descuento en porcentaje" /></label>
                     <label>Descuento Bs<input {...discountFieldProps('amount')} aria-label="Descuento en bolivianos" /></label>
-                    <label>Total objetivo Bs<input {...discountFieldProps('target')} aria-label="Total objetivo en bolivianos" /></label>
+                    <label>Total final Bs<input {...discountFieldProps('target')} aria-label="Total objetivo en bolivianos" /></label>
                     {quoteCampaign && (
                       <p className="qt-discount-note">
                         {quoteCampaign.name} ya descuenta {quoteCampaign.percent}%. Un descuento mayor lo reemplaza; uno menor no cambia nada. No se suman.
@@ -2363,27 +2402,28 @@ export default function QuoteTool({ token, user }) {
                 )}
               </div>
               {isWide && totalAndSave}
-              {/* Venta de mostrador: guardar ya cobrada, sin pasar por Historial. */}
-              <div className="qt-paid-row">
-                <button
-                  type="button"
-                  className={`btn qt-paid-btn ${canSave ? '' : 'is-blocked'}`}
-                  disabled={isSaving}
-                  onClick={() => saveAndGeneratePDF({ paid: true })}
-                >
-                  💵 Guardar como pagado
-                </button>
-                <select className="form-select qt-paid-method" value={payMethod} onChange={(e) => setPayMethod(e.target.value)} aria-label="Método de pago">
-                  <option value="QR">QR</option>
-                  <option value="Efectivo">Efectivo</option>
-                </select>
+              {/* Venta de mostrador: un toque la guarda ya cobrada, con su método. */}
+              <div className="qt-paid-row" role="group" aria-labelledby="qt-paid-label">
+                <span id="qt-paid-label">¿Ya pagó? Guardar como pagado</span>
+                {[['QR', 'qr'], ['Efectivo', 'cash']].map(([method, icon]) => (
+                  <button
+                    key={method}
+                    type="button"
+                    className={`qt-paid-btn ${canSave ? '' : 'is-blocked'}`}
+                    disabled={isSaving}
+                    onClick={() => saveAndGeneratePDF({ paidWith: method })}
+                    title={`Guardar como pagado con ${method}`}
+                  >
+                    <NavIcon name={icon} size={17} /> {method}
+                  </button>
+                ))}
               </div>
               {showBlockers && (
                 <div className="quote-save-blockers">
-                  <strong>Para guardar falta:</strong>
-                  <ul>
-                    {saveBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
-                  </ul>
+                  <span>Para guardar falta:</span>
+                  {saveBlockers.map((blocker) => (
+                    <button key={blocker.key} type="button" title={blocker.text} onClick={() => goToBlocker(blocker)}>{blocker.label}</button>
+                  ))}
                 </div>
               )}
             </div>

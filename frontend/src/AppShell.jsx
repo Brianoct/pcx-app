@@ -9,6 +9,7 @@ import BottomNav from './BottomNav';
 import NavSummaryProvider from './NavSummaryProvider';
 import { getSearchItems, getSidebarSections, usesNewHome } from './navConfig';
 import './shell.css';
+import './stock.css';
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
 const money = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
