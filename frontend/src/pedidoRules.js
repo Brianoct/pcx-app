@@ -64,8 +64,7 @@ export const labelNotes = (quote) => {
   if (notes.startsWith(SITE_START)) {
     for (const pattern of INTERNAL) notes = notes.replace(pattern, '').replace(/\s+/g, ' ').trim();
   }
-  const pickup = deliveryInfo(quote)?.kind === 'pickup' ? 'RECOJO EN TIENDA' : '';
-  return [pickup, notes].filter(Boolean).join('. ');
+  return notes;
 };
 
 // Clave de cada línea de la lista, igual a backend/lib/packing.js. Se usa
@@ -79,4 +78,13 @@ export const withPackKeys = (items) => {
     seen.set(base, n);
     return { ...item, key: `${base}|${n}` };
   });
+};
+
+// Productos por paquete: «1 × Gancho (Docena)» son 12 piezas, no una.
+export const packText = (item) => {
+  const label = `${item.displayName || ''} ${item.pack_label || ''}`;
+  const qty = Number(item.qty) || 1;
+  if (/media docena/i.test(label)) return `${qty} ${qty === 1 ? 'media docena' : 'medias docenas'} = ${qty * 6} piezas`;
+  if (/\bdocena\b/i.test(label)) return `${qty} ${qty === 1 ? 'docena' : 'docenas'} = ${qty * 12} piezas`;
+  return Number(item.pack_pieces) > 1 ? `Son ${qty * Number(item.pack_pieces)} piezas` : '';
 };

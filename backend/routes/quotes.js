@@ -14,7 +14,7 @@ const { createHttpError, getUserDisplayName } = require('../lib/util');
 const { SITE_VENDOR, canSeeUnassignedSiteQuotes } = require('../lib/siteQuote');
 const { flagWrongNumber, returnTurnForQuote, unflagWrongNumber } = require('../lib/sitePhoneCheck');
 const { setReviewFlag } = require('../lib/quoteReview');
-const { assertChecklistDone, buildPackingItems, canSkipChecklist, isPacked } = require('../lib/packing');
+const { addPackSizes, assertChecklistDone, buildPackingItems, canSkipChecklist, isPacked, parsePackageCount } = require('../lib/packing');
 const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
 
 const router = express.Router();
@@ -536,7 +536,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
                       q.gift_name, q.gift_sku, q.gift_qty, q.gift_items, q.promos, q.ciudad, q.dest_geo_id,
                       q.delivery_fee_bs, q.delivery_label, q.delivery_gps,
-                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, u.phone AS vendor_phone, u.phone AS seller_phone${auditSelect}
+                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, q.package_count, u.phone AS vendor_phone, u.phone AS seller_phone${auditSelect}
                FROM quotes q
                LEFT JOIN users u ON u.id = q.user_id${auditJoin}
                ORDER BY q.created_at DESC`;
@@ -550,7 +550,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
                       q.gift_name, q.gift_sku, q.gift_qty, q.gift_items, q.promos, q.ciudad, q.dest_geo_id,
                       q.delivery_fee_bs, q.delivery_label, q.delivery_gps,
-                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, u.phone AS vendor_phone, u.phone AS seller_phone
+                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, q.package_count, u.phone AS vendor_phone, u.phone AS seller_phone
                FROM quotes q
                LEFT JOIN users u ON u.id = q.user_id
                WHERE q.store_location = $1
@@ -569,7 +569,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
                       q.gift_name, q.gift_sku, q.gift_qty, q.gift_items, q.promos, q.ciudad, q.dest_geo_id,
                       q.delivery_fee_bs, q.delivery_label, q.delivery_gps,
-                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, u.phone AS vendor_phone, u.phone AS seller_phone
+                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, q.package_count, u.phone AS vendor_phone, u.phone AS seller_phone
                FROM quotes q
                LEFT JOIN users u ON u.id = q.user_id
                WHERE q.user_id = $1
@@ -700,7 +700,7 @@ const loadChecklistQuote = async (req) => {
 router.get('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
   try {
     const quote = await loadChecklistQuote(req);
-    const items = await buildPackingItems(pool, quote);
+    const items = await addPackSizes(pool, await buildPackingItems(pool, quote));
     const checkedKeys = new Set(Array.isArray(quote.prep_checked) ? quote.prep_checked : []);
     const giftItemsList = normalizeGiftItems(quote.gift_items);
 
@@ -807,6 +807,21 @@ router.patch('/api/quotes/:id/checklist', authenticateToken, async (req, res) =>
   }
 });
 
+// Bultos en que va el pedido.
+router.patch('/api/quotes/:id/packages', authenticateToken, async (req, res) => {
+  const count = parsePackageCount(req.body?.count);
+  if (count === null) return res.status(400).json({ error: 'Los bultos deben ser entre 1 y 20' });
+  try {
+    const quote = await loadChecklistQuote(req);
+    await pool.query('UPDATE quotes SET package_count = $2 WHERE id = $1', [quote.id, count]);
+    return res.json({ package_count: count });
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error('Error guardando bultos:', err.message);
+    return res.status(500).json({ error: 'No se pudieron guardar los bultos' });
+  }
+});
+
 // ─── UPDATE quote status (stock sale al cobrar y vuelve al regresar a Cotizado)
 router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
   const { status } = req.body;
@@ -877,8 +892,8 @@ router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
     }
 
     const updateRes = await client.query(
-      'UPDATE quotes SET status = $1, updated_by_user_id = $3, updated_by_at = NOW() WHERE id = $2 RETURNING status',
-      [status, req.params.id, req.user.id]
+      'UPDATE quotes SET status = $1, updated_by_user_id = $3, updated_by_at = NOW(), package_count = COALESCE($4, package_count) WHERE id = $2 RETURNING status',
+      [status, req.params.id, req.user.id, parsePackageCount(req.body?.package_count)]
     );
 
     // Comisión: cobro, envío o reverso según el nuevo estado.
