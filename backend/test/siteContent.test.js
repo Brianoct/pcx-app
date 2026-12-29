@@ -1,0 +1,27 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { DEFAULT_HOME, ensureSections, sanitizeHomeContent } = require('../lib/site');
+
+const copy = (value) => JSON.parse(JSON.stringify(value));
+
+test('contenido guardado antes: recibe la guía, las preguntas, el envío y el horario', () => {
+  const old = copy(DEFAULT_HOME);
+  for (const key of ['guide', 'info', 'shipping', 'hours', 'holidays']) delete old[key];
+  assert.deepStrictEqual(ensureSections(old).info, DEFAULT_HOME.info);
+  assert.deepStrictEqual(ensureSections(old).guide, DEFAULT_HOME.guide);
+  assert.ok(ensureSections(old).shipping && ensureSections(old).hours && ensureSections(old).holidays);
+});
+
+test('lo que Marketing escribió no se pisa, ni una lista vaciada a propósito', () => {
+  const mine = { ...copy(DEFAULT_HOME), info: [], shipping: { national: '50', local: '20' } };
+  const saved = ensureSections(sanitizeHomeContent(mine));
+  assert.deepStrictEqual(saved.info, []);
+  assert.deepStrictEqual(saved.shipping, { national: '50', local: '20' });
+});
+
+test('el contenido inicial del sitio es copia fiel del servidor', () => {
+  const file = fs.readFileSync(path.join(__dirname, '../../frontend/src/siteDefaults.js'), 'utf8');
+  assert.deepStrictEqual(JSON.parse(file.slice(file.indexOf('= {') + 2, file.lastIndexOf(';'))), copy(DEFAULT_HOME));
+});

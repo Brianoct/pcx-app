@@ -384,7 +384,7 @@ function ProductSheet({ item, items, cart, board, gift, sfTotal, onSet, onQuote,
 // Primero el cliente guarda la cotización en PCX (queda con un número y
 // ventas la encuentra sin volver a escribirla); después, si quiere, abre
 // WhatsApp con un aviso que revisa y envía él. Nada se confirma aquí.
-function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGiftSku, message, waUrl, number, percent, promoApplied = false, promoName = '', onSet, onOpenPromo, onSent, onClose, preview, saved, saving, saveError, onSave, helpUrl }) {
+function QuoteSheet({ shipping, lines, totals, cart, setCart, board, gift, giftSku, setGiftSku, message, waUrl, number, percent, promoApplied = false, promoName = '', onSet, onOpenPromo, onSent, onClose, preview, saved, saving, saveError, onSave, helpUrl }) {
   const [copied, setCopied] = useState(false);
   const line = lineDef(cartLine(lines));
   const progress = giftProgress(gift, totals.sf);
@@ -443,7 +443,7 @@ function QuoteSheet({ lines, totals, cart, setCart, board, gift, giftSku, setGif
   const goodsTotal = cart.invoice ? referenceSubtotal(totals, cart.invoice, percent) : 0;
   const shownTotal = Math.round((goodsTotal + (ship ? ship.fee : 0)) * 100) / 100;
   const shownDiffers = Boolean(saved) && Math.abs(saved.total - shownTotal) > 0.005;
-  const note = deliveryNote(cart);
+  const note = deliveryNote(cart, shipping);
   const copy = async () => {
     try { await navigator.clipboard.writeText(message); setCopied(true); } catch { setCopied(false); }
   };
@@ -966,6 +966,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
       )}
       {quoteOpen && !promoOpen && (
         <QuoteSheet
+          shipping={content?.shipping}
           lines={lines} totals={totals} cart={cart} setCart={setCart} board={liveBoard} gift={gift} giftSku={giftSku} setGiftSku={setGiftSku}
           message={message} waUrl={waUrl} number={number} percent={percent} promoApplied={promoApplied} promoName={campaign?.name || ''} onSet={setQty} onOpenPromo={() => setPromoOpen(true)}
           onSent={() => { setSent(true); track('send', { units: totals.units, total: cart.invoice === 'cf' ? totals.cf : totals.sf, line: orderLine }); }}

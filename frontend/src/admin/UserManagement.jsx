@@ -4,6 +4,7 @@ import { apiRequest } from '../apiClient';
 import { ROLE_OPTIONS, buildAccessForUser } from '../roleAccess';
 import { waLink } from '../crmRules';
 import { ageText } from '../historyRow';
+import { birthText } from '../profileRules';
 import { passwordMessage } from '../login/loginRules';
 import AdminSheet, { Field, Search } from './AdminSheet';
 import AccessGrid from './AccessGrid';
@@ -133,6 +134,18 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
         {custom && <button type="button" className="stk-link" onClick={() => { setAccess(fromRole); setDirty(true); }}>Volver a los de {roleLabel(form.role)}</button>}
         <AccessGrid access={current} onToggle={(key) => { setAccess({ ...current, [key]: !current[key] }); setDirty(true); }} />
       </details>
+
+      {!isNew && (
+        <details className="ad-fold">
+          <summary>Datos personales</summary>
+          <p className="ad-soft">Los llena cada persona en su Perfil.</p>
+          <ul className="ad-facts">
+            <li><span>Carnet</span>{user.national_id || 'Sin llenar'}</li>
+            <li><span>Nacimiento</span>{birthText(user.birth_date) || 'Sin llenar'}</li>
+            <li><span>En una emergencia</span>{user.emergency_contact_name || user.emergency_contact_phone ? <div>{user.emergency_contact_name} {user.emergency_contact_phone && <a href={`tel:${user.emergency_contact_phone}`}>{user.emergency_contact_phone}</a>}</div> : 'Sin llenar'}</li>
+          </ul>
+        </details>
+      )}
 
       {!isNew && user.is_active && (
         <details className="ad-fold">

@@ -14,7 +14,8 @@ router.get('/api/users', authenticateToken, requireRole(['admin']), async (req, 
   try {
     const result = await pool.query(
       `SELECT id, email, display_name, role, city, phone, panel_access, created_at, is_active, in_round_robin, password_help_at,
-              avatar_url, payment_qr_url, payment_info, national_id
+              avatar_url, payment_qr_url, payment_info, national_id, to_char(birth_date, 'YYYY-MM-DD') AS birth_date,
+              emergency_contact_name, emergency_contact_phone
        FROM users ORDER BY created_at DESC`
     );
     res.json(result.rows.map((u) => ({ ...u, panel_access: sanitizePanelAccess(u.panel_access, u.role) })));

@@ -218,14 +218,15 @@ export const localShip = (cart = {}) => {
 // Lo que se sabe del costo de la entrega elegida. Sin ubicación son rangos de
 // referencia que no se suman y PCX confirma en el chat; con la ubicación del
 // cliente, la entrega local tiene precio exacto y va en el total.
-export const deliveryNote = (cart = {}) => {
+// `shipping`: los rangos escritos en Sitio web.
+export const deliveryNote = (cart = {}, shipping = {}) => {
   const { city = '', delivery = '' } = cart;
   const mode = deliveryMode({ city, delivery });
   if (mode === 'recojo') return 'Recoges tu pedido en la tienda. PCX te confirma cuándo estará listo.';
   const ship = localShip(cart);
   if (ship) return `Entrega local en ${city}: ${formatBs(ship.fee)} según tu ubicación (${ship.km} km). Ya está sumado al total.`;
-  if (mode === 'entrega' && STORE_CITIES.includes(city)) return `Entrega local en ${city}: Bs 30 a 65. No está en el subtotal; PCX te confirma el costo.`;
-  if (mode === 'entrega') return 'Envío nacional: Bs 40 a 60 aprox. No está en el subtotal; PCX te confirma el costo.';
+  if (mode === 'entrega' && STORE_CITIES.includes(city)) return `Entrega local en ${city}: Bs ${shipping?.local || '30 a 65'}. No está en el subtotal; PCX te confirma el costo.`;
+  if (mode === 'entrega') return `Envío nacional: Bs ${shipping?.national || '40 a 60'} aprox. No está en el subtotal; PCX te confirma el costo.`;
   return '';
 };
 

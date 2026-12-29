@@ -25,7 +25,7 @@ const Purchases = lazy(() => import('./finance/Purchases'));
 const Campaigns = lazy(() => import('./marketing/Campaigns'));
 const Results = lazy(() => import('./marketing/Results'));
 const Promos = lazy(() => import('./marketing/Promos'));
-const SiteEditor = lazy(() => import('./SiteEditor'));
+const SiteEditor = lazy(() => import('./site/SiteEditor'));
 const ForjaPanel = lazy(() => import('./ForjaPanel'));
 const CrmPanel = lazy(() => import('./CrmPanel'));
 const LocalDelivery = lazy(() => import('./warehouse/LocalDelivery'));
@@ -194,7 +194,7 @@ export const NAV_ITEMS = [
     path: '/sitio-web',
     label: 'Sitio web',
     routeAccess: ['sitio_web', 'admin'],
-    render: (ctx) => <SiteEditor token={ctx.token} />
+    render: (ctx) => <SiteEditor token={ctx.token} canOpen={(path) => NAV_ITEMS.some((item) => item.path === path && allowsAny(ctx.access, item.routeAccess))} />
   },
   {
     path: '/calendario',

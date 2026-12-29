@@ -138,6 +138,33 @@ const DEFAULT_HOME = {
     }
   ],
   footer: { text: 'PCX · Hecho en Bolivia · Cochabamba · Santa Cruz' },
+  // Guía «Cómo elegir», preguntas de envíos y pagos, y horario de Contacto.
+  guide: {
+    acero: 'Para herramientas: talleres mecánicos, garajes, carpinterías y fábricas.',
+    armonia: 'Para la casa y la oficina: escritorio y home office, cocina, entrada con llaves y bolsos, manualidades y costura, cuarto de los niños, baño y lavandería.',
+    sizes: [
+      { place: 'Garaje de casa', pick: '1 tablero grande (94x95 cm) o 2 medianos (61x95 cm)' },
+      { place: 'Taller pequeño', pick: '2 tableros grandes (94x95 cm)' },
+      { place: 'Escobas, trapeadores, trapos o mochilas', pick: 'El tablero angosto (10x99 cm)' }
+    ],
+    facts: [
+      { title: 'Se montan uno al lado del otro', text: 'Puedes cubrir toda una pared y ampliar más adelante.' },
+      { title: 'Cada tablero soporta de 30 a 40 kg', text: 'Acero al carbono con pintura electrostática.' },
+      { title: 'No incluye tornillos ni tarugos', text: 'Dependen del tipo de pared. Los consigues en cualquier ferretería.' }
+    ]
+  },
+  info: [
+    { q: '¿Hacen envíos?', a: 'A toda Bolivia. La mayoría llega al día siguiente. El envío lo paga el cliente y suele costar entre 40 y 60 Bs.' },
+    { q: '¿Puedo recoger o pedir entrega en mi ciudad?', a: 'En Cochabamba y Santa Cruz puedes recoger tu pedido o pedir entrega dentro de la ciudad, que cuesta entre 30 y 65 Bs.' },
+    { q: '¿Cómo pago?', a: 'Con QR o en efectivo. El pago se hace antes del envío.' },
+    { q: '¿Dan factura?', a: 'Sí. Al armar tu pedido eliges primero si la necesitas y ves el precio que corresponde, con o sin factura.' },
+    { q: '¿Y si algo llega dañado?', a: 'Te enviamos la pieza nueva.' }
+  ],
+  shipping: { national: '40 a 60', local: '30 a 65' },
+  hours: [
+    { days: 'Lunes a jueves', hours: '8:00 – 12:00 y 13:00 – 17:00' },
+    { days: 'Viernes', hours: '8:00 – 16:00' }
+  ],
   // Navidad y Año Nuevo 2026: una promo por semana (ver frontend/src/holidays.js
   // para las fechas). Marketing escribe cada promo y sube las dos fotos.
   holidays: {
@@ -238,8 +265,10 @@ const fixMovedStores = (content) => {
 const ensureSections = (content) => {
   if (!content || !Array.isArray(content.sections)) return content;
   content = fixMovedStores(content);
-  // Contenido guardado antes de la campaña de Navidad y Año Nuevo.
-  if (!content.holidays || typeof content.holidays !== 'object') content = { ...content, holidays: JSON.parse(JSON.stringify(DEFAULT_HOME.holidays)) };
+  // Partes que se agregaron después: el contenido ya guardado no las trae.
+  for (const key of ['holidays', 'guide', 'info', 'shipping', 'hours']) {
+    if (!content[key] || typeof content[key] !== 'object') content = { ...content, [key]: JSON.parse(JSON.stringify(DEFAULT_HOME[key])) };
+  }
   // La página de catálogos PDF se retiró: el contenido guardado ya no los lleva.
   if ('catalogs' in content) { const { catalogs: _retired, ...rest } = content; content = rest; }
   const present = new Set(content.sections.map((s) => s?.type));

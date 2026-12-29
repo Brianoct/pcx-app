@@ -1,457 +1,213 @@
-import { useMemo, useRef, useState } from 'react';
-import { API_BASE, apiRequest } from './apiClient';
+import { useRef, useState } from 'react';
+import { API_BASE } from './apiClient';
 import { useAuth } from './authContext';
-import { useOutbox } from './OutboxProvider';
-import { useToast } from './ui/toastContext';
+import AdminSheet, { Field } from './admin/AdminSheet';
+import useAdminSave from './admin/useAdminSave';
+import { roleLabel } from './admin/adminRules';
+import NavIcon from './NavIcon';
+import { shrinkPhoto } from './photo';
+import { MONTHS, birthParts, birthText, birthValue, daysIn, initials, listText, missingData } from './profileRules';
+import './stock.css';
+import './crm.css';
+import './admin/admin.css';
+import './profile.css';
 
 const assetUrl = (path) => {
   const raw = String(path || '').trim();
-  if (!raw) return '';
-  if (raw.startsWith('http') || raw.startsWith('data:')) return raw;
+  if (!raw || raw.startsWith('http') || raw.startsWith('data:')) return raw;
   return `${String(API_BASE || '').replace(/\/+$/, '')}${raw}`;
 };
+const THIS_YEAR = new Date().getFullYear();
+const YEARS = Array.from({ length: 85 }, (_, i) => String(THIS_YEAR - 15 - i));
+const digits = (value) => value.replace(/\D/g, '').slice(0, 8);
 
-const initialsOf = (name = '', email = '') => {
-  const source = String(name || '').trim() || String(email || '').split('@')[0];
-  const parts = source.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+const GROUPS = {
+  datos: { title: 'Mis datos', keys: ['display_name', 'national_id', 'birth_date'] },
+  contacto: { title: 'Contacto', keys: ['email', 'phone', 'emergency_contact_name', 'emergency_contact_phone'] },
+  pago: { title: 'Datos de la cuenta', keys: ['payment_info'] }
 };
 
-const fileToDataUrl = (file) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(String(reader.result || ''));
-  reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
-  reader.readAsDataURL(file);
-});
+// Edita una parte y manda solo esa: lo demás no se pisa con datos viejos.
+function EditSheet({ group, user, save, saving, toast, onClose, onUserUpdated }) {
+  const { title, keys } = GROUPS[group];
+  const [form, setForm] = useState(() => Object.fromEntries(keys.map((key) => [key, user?.[key] || ''])));
+  const [birth, setBirth] = useState(() => birthParts(user?.birth_date));
+  const [dirty, setDirty] = useState(false);
+  const change = (patch) => { setForm((prev) => ({ ...prev, ...patch })); setDirty(true); };
+  const changeBirth = (patch) => { setBirth((prev) => ({ ...prev, ...patch })); setDirty(true); };
+  const input = (key) => ({ value: form[key], onChange: (event) => change({ [key]: event.target.value }) });
 
-// Downscale in the browser before uploading: a phone photo of 4–8MB becomes
-// tens of KB, which is what lets us store these images in the database.
-const downscaleImage = (file, { maxDim, mimeType, quality }) => new Promise((resolve, reject) => {
-  const objectUrl = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    URL.revokeObjectURL(objectUrl);
-    try {
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const width = Math.max(1, Math.round(img.width * scale));
-      const height = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (mimeType === 'image/jpeg') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, width, height);
-      }
-      ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL(mimeType, quality));
-    } catch (err) {
-      reject(err);
+  const submit = async () => {
+    const body = Object.fromEntries(keys.map((key) => [key, String(form[key]).trim() || null]));
+    if (group === 'datos') {
+      body.birth_date = birthValue(birth);
+      if (body.birth_date === undefined) { toast.error('Completa el día, el mes y el año, o deja los tres vacíos.'); return; }
     }
-  };
-  img.onerror = () => {
-    URL.revokeObjectURL(objectUrl);
-    reject(new Error('No se pudo procesar la imagen'));
-  };
-  img.src = objectUrl;
-});
-
-const MONTHS = [
-  ['01', 'enero'], ['02', 'febrero'], ['03', 'marzo'], ['04', 'abril'],
-  ['05', 'mayo'], ['06', 'junio'], ['07', 'julio'], ['08', 'agosto'],
-  ['09', 'septiembre'], ['10', 'octubre'], ['11', 'noviembre'], ['12', 'diciembre']
-];
-const CURRENT_YEAR = new Date().getFullYear();
-const BIRTH_YEARS = Array.from({ length: 85 }, (_, i) => String(CURRENT_YEAR - 15 - i));
-
-const formatMemberSince = (value) => {
-  if (!value) return null;
-  try {
-    return new Date(value).toLocaleDateString('es-BO', { year: 'numeric', month: 'long' });
-  } catch {
-    return null;
-  }
-};
-
-export default function ProfilePanel({ token, user, onUserUpdated }) {
-  const { renewSession } = useAuth();
-  const toast = useToast();
-  const { enqueueWrite, isOnline } = useOutbox();
-
-  const [form, setForm] = useState({
-    display_name: user?.display_name || '',
-    email: user?.email || '',
-    phone: user?.phone || '',
-    city: user?.city || '',
-    national_id: user?.national_id || '',
-    emergency_contact_name: user?.emergency_contact_name || '',
-    emergency_contact_phone: user?.emergency_contact_phone || '',
-    payment_info: user?.payment_info || ''
-  });
-  // Birth date parts kept independently so each Día/Mes/Año select persists on
-  // its own (composed into YYYY-MM-DD only when saving).
-  const [birth, setBirth] = useState(() => {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(user?.birth_date || '');
-    return m ? { y: m[1], m: m[2], d: m[3] } : { y: '', m: '', d: '' };
-  });
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [uploading, setUploading] = useState('');
-
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [savingPassword, setSavingPassword] = useState(false);
-
-  const avatarInputRef = useRef(null);
-  const qrInputRef = useRef(null);
-
-  const roleLabel = useMemo(() => String(user?.role || 'Usuario'), [user?.role]);
-  const memberSince = useMemo(() => formatMemberSince(user?.created_at), [user?.created_at]);
-  const avatarSrc = assetUrl(user?.avatar_url);
-  const qrSrc = assetUrl(user?.payment_qr_url);
-
-  const setField = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
-
-  // Birth date via Día/Mes/Año selects (Bolivia reads day-first, and this is
-  // locale-proof unlike a native <input type="date">).
-  const daysInMonth = birth.m ? new Date(Number(birth.y || 2000), Number(birth.m), 0).getDate() : 31;
-  const setBirthPart = (part, value) => {
-    setBirth((prev) => {
-      const next = { ...prev, [part]: value };
-      // Clamp the day if the new month/year has fewer days (e.g. Feb 30 -> 28/29).
-      if (next.m && next.d) {
-        const maxD = new Date(Number(next.y || 2000), Number(next.m), 0).getDate();
-        if (Number(next.d) > maxD) next.d = String(maxD).padStart(2, '0');
-      }
-      return next;
-    });
-  };
-  // Compose parts into YYYY-MM-DD, or null if incomplete.
-  const composedBirthDate = (birth.y && birth.m && birth.d) ? `${birth.y}-${birth.m}-${birth.d}` : null;
-
-  const saveProfile = async (event) => {
-    event.preventDefault();
-    setSavingProfile(true);
-    try {
-      const payload = {
-        display_name: String(form.display_name || '').trim() || null,
-        email: String(form.email || '').trim(),
-        phone: form.phone ? String(form.phone).trim() : null,
-        city: form.city ? String(form.city).trim() : null,
-        national_id: form.national_id ? String(form.national_id).trim() : null,
-        birth_date: composedBirthDate,
-        emergency_contact_name: form.emergency_contact_name ? String(form.emergency_contact_name).trim() : null,
-        emergency_contact_phone: form.emergency_contact_phone ? String(form.emergency_contact_phone).trim() : null,
-        payment_info: form.payment_info ? String(form.payment_info).trim() : null
-      };
-      if (!isOnline) {
-        enqueueWrite({
-          label: 'Actualizar perfil',
-          path: '/api/me',
-          options: { method: 'PATCH', token, body: payload, retries: 0 },
-          meta: { type: 'profile_update', email: payload.email }
-        });
-        if (typeof onUserUpdated === 'function') onUserUpdated({ ...user, ...payload });
-        toast.info('Sin conexión: actualización de perfil en cola.');
-        return;
-      }
-      const data = await apiRequest('/api/me', { method: 'PATCH', token, body: payload, retries: 0 });
-      if (data?.user && typeof onUserUpdated === 'function') onUserUpdated(data.user);
-      toast.success('Perfil actualizado correctamente');
-    } catch (err) {
-      toast.error('Error: ' + (err.message || 'No se pudo actualizar el perfil'));
-    } finally {
-      setSavingProfile(false);
-    }
-  };
-
-  const uploadAsset = async (kind, file) => {
-    if (!file) return;
-    if (!isOnline) {
-      toast.error('Necesitas conexión para subir imágenes.');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('La imagen supera 5MB. Usa una más liviana.');
-      return;
-    }
-    setUploading(kind);
-    try {
-      // Avatars compress well as JPEG; QRs stay PNG so the modules keep sharp
-      // edges and remain scannable.
-      let dataUrl;
-      try {
-        dataUrl = kind === 'qr'
-          ? await downscaleImage(file, { maxDim: 1000, mimeType: 'image/png' })
-          : await downscaleImage(file, { maxDim: 640, mimeType: 'image/jpeg', quality: 0.85 });
-      } catch {
-        dataUrl = await fileToDataUrl(file);
-      }
-      const data = await apiRequest('/api/me/asset', {
-        method: 'POST',
-        token,
-        body: { kind, data_url: dataUrl },
-        retries: 0
-      });
-      if (data?.user && typeof onUserUpdated === 'function') onUserUpdated(data.user);
-      toast.success(kind === 'qr' ? 'QR de pago actualizado' : 'Foto actualizada');
-    } catch (err) {
-      toast.error('Error: ' + (err.message || 'No se pudo subir la imagen'));
-    } finally {
-      setUploading('');
-    }
-  };
-
-  const clearAsset = async (kind) => {
-    if (!isOnline) {
-      toast.error('Necesitas conexión para eliminar imágenes.');
-      return;
-    }
-    setUploading(kind);
-    try {
-      const data = await apiRequest('/api/me/asset', {
-        method: 'POST',
-        token,
-        body: { kind, clear: true },
-        retries: 0
-      });
-      if (data?.user && typeof onUserUpdated === 'function') onUserUpdated(data.user);
-      toast.success('Imagen eliminada');
-    } catch (err) {
-      toast.error('Error: ' + (err.message || 'No se pudo eliminar la imagen'));
-    } finally {
-      setUploading('');
-    }
-  };
-
-  const savePassword = async (event) => {
-    event.preventDefault();
-    if (!currentPassword || !newPassword) {
-      toast.error('Completa contraseña actual y nueva contraseña');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      toast.error('La confirmación no coincide con la nueva contraseña');
-      return;
-    }
-    setSavingPassword(true);
-    try {
-      const body = {
-        current_password: currentPassword,
-        new_password: newPassword,
-        confirm_password: confirmPassword
-      };
-      // Nunca en cola: quedaría escrita en el equipo hasta volver el internet.
-      if (!isOnline) { toast.error('Sin conexión: cambiar la contraseña necesita internet.'); return; }
-      const data = await apiRequest('/api/me/password', { method: 'PATCH', token, body, retries: 0 });
-      renewSession(data.token, data.user);
-      setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
-      toast.success('Contraseña cambiada. Se cerró tu sesión en los demás equipos.');
-    } catch (err) {
-      toast.error('Error: ' + (err.message || 'No se pudo actualizar la contraseña'));
-    } finally {
-      setSavingPassword(false);
-    }
+    if (body.phone && body.phone.length !== 8) { toast.error('El celular debe tener 8 dígitos.'); return; }
+    const res = await save({ path: '/api/me', body, label: 'Actualizar perfil', done: 'Perfil guardado' });
+    if (!res) return;
+    onUserUpdated(res.user || { ...user, ...body });
+    onClose();
   };
 
   return (
-    <div className="container profile-page">
-      {/* Hero: avatar + identity */}
-      <div className="card profile-hero">
-        <div className="profile-avatar-wrap">
-          <div className="profile-avatar">
-            {avatarSrc
-              ? <img src={avatarSrc} alt="Foto de perfil" />
-              : <span className="profile-avatar-initials">{initialsOf(user?.display_name, user?.email)}</span>}
-          </div>
-          <input
-            ref={avatarInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            style={{ display: 'none' }}
-            onChange={(e) => { uploadAsset('avatar', e.target.files?.[0]); e.target.value = ''; }}
-          />
-          <button
-            type="button"
-            className="profile-avatar-edit"
-            onClick={() => avatarInputRef.current?.click()}
-            disabled={uploading === 'avatar'}
-            aria-label="Cambiar foto"
-            title="Cambiar foto"
-          >
-            {uploading === 'avatar' ? 'Subiendo…' : '✎ Cambiar foto'}
-          </button>
-        </div>
-        <div className="profile-hero-info">
-          <div className="profile-hero-name">{user?.display_name || user?.email || 'Usuario'}</div>
-          <div className="profile-hero-meta">
-            <span className="ui-chip">{roleLabel}</span>
-            {memberSince && <span className="profile-hero-since">Miembro desde {memberSince}</span>}
-          </div>
-          {avatarSrc && (
-            <button
-              type="button"
-              className="profile-linkbtn"
-              onClick={() => clearAsset('avatar')}
-              disabled={uploading === 'avatar'}
-            >
-              Quitar foto
-            </button>
-          )}
-        </div>
-      </div>
-
-      <form onSubmit={saveProfile}>
-        {/* Datos personales */}
-        <div className="card">
-          <h3 className="profile-section-title">Datos personales</h3>
-          <div className="quote-edit-grid">
-            <label>
-              Nombre visible
-              <input type="text" value={form.display_name} onChange={setField('display_name')} placeholder="Ej: Willy" />
-            </label>
-            <label>
-              Carnet de Identidad (CI)
-              <input type="text" value={form.national_id} onChange={setField('national_id')} placeholder="Ej: 7654321 CB" />
-            </label>
-            <label>
-              Fecha de nacimiento
-              <div className="dob-row">
-                <select aria-label="Día" value={birth.d} onChange={(e) => setBirthPart('d', e.target.value)}>
-                  <option value="">Día</option>
-                  {Array.from({ length: daysInMonth }, (_, i) => String(i + 1).padStart(2, '0')).map((d) => (
-                    <option key={d} value={d}>{Number(d)}</option>
-                  ))}
-                </select>
-                <select aria-label="Mes" value={birth.m} onChange={(e) => setBirthPart('m', e.target.value)}>
-                  <option value="">Mes</option>
-                  {MONTHS.map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-                <select aria-label="Año" value={birth.y} onChange={(e) => setBirthPart('y', e.target.value)}>
-                  <option value="">Año</option>
-                  {BIRTH_YEARS.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </div>
-            </label>
-            <label>
-              Ciudad
-              <input type="text" value={form.city} onChange={setField('city')} placeholder="Ej: Santa Cruz" />
-            </label>
-          </div>
-        </div>
-
-        {/* Contacto */}
-        <div className="card">
-          <h3 className="profile-section-title">Contacto</h3>
-          <div className="quote-edit-grid">
-            <label>
-              Correo
-              <input type="email" value={form.email} onChange={setField('email')} required />
-            </label>
-            <label>
-              Teléfono (8 dígitos)
-              <input type="text" value={form.phone} onChange={setField('phone')} placeholder="Ej: 77778888" />
-            </label>
-            <label>
-              Contacto de emergencia
-              <input type="text" value={form.emergency_contact_name} onChange={setField('emergency_contact_name')} placeholder="Nombre" />
-            </label>
-            <label>
-              Teléfono de emergencia
-              <input type="text" value={form.emergency_contact_phone} onChange={setField('emergency_contact_phone')} placeholder="Ej: 77778888" />
-            </label>
-          </div>
-        </div>
-
-        {/* Pago — highlighted */}
-        <div className="card profile-pay-card">
-          <h3 className="profile-section-title">Pago de fin de mes</h3>
-          <p className="profile-pay-hint">
-            Sube tu QR de pago y datos de tu cuenta para que Administración pueda pagarte sin demoras.
-          </p>
-          <div className="profile-pay-grid">
-            <div className="profile-qr-box">
-              {qrSrc ? (
-                <img src={qrSrc} alt="QR de pago" className="profile-qr-img" />
-              ) : (
-                <div className="profile-qr-empty">Sin QR cargado</div>
-              )}
-              <input
-                ref={qrInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                style={{ display: 'none' }}
-                onChange={(e) => { uploadAsset('qr', e.target.files?.[0]); e.target.value = ''; }}
-              />
-              <div className="profile-qr-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => qrInputRef.current?.click()}
-                  disabled={uploading === 'qr'}
-                >
-                  {uploading === 'qr' ? 'Subiendo…' : (qrSrc ? 'Cambiar QR' : 'Subir QR')}
-                </button>
-                {qrSrc && (
-                  <button
-                    type="button"
-                    className="profile-linkbtn"
-                    onClick={() => clearAsset('qr')}
-                    disabled={uploading === 'qr'}
-                  >
-                    Quitar
-                  </button>
-                )}
+    <AdminSheet title={title} dirty={dirty} onClose={onClose} onSubmit={submit} footer={<button type="submit" className="btn btn-primary crm-main-btn" disabled={saving}>{saving ? 'Guardando…' : 'Guardar'}</button>}>
+      <div className="ad-fields">
+        {group === 'datos' && (
+          <>
+            <Field label="Nombre" hint="Así te ve el equipo." wide><input type="text" autoComplete="name" {...input('display_name')} /></Field>
+            <Field label="Carnet de identidad" wide><input type="text" placeholder="Ej.: 7654321 CB" {...input('national_id')} /></Field>
+            <div className="ad-field is-wide">
+              <span>Fecha de nacimiento</span>
+              <div className="pf-birth">
+                <select aria-label="Día" value={birth.d} onChange={(event) => changeBirth({ d: event.target.value })}><option value="">Día</option>{Array.from({ length: daysIn(birth) }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select>
+                <select aria-label="Mes" value={birth.m} onChange={(event) => changeBirth({ m: event.target.value })}><option value="">Mes</option>{MONTHS.map((month, i) => <option key={month} value={i + 1}>{month}</option>)}</select>
+                <select aria-label="Año" value={birth.y} onChange={(event) => changeBirth({ y: event.target.value })}><option value="">Año</option>{YEARS.map((year) => <option key={year}>{year}</option>)}</select>
               </div>
             </div>
-            <label className="profile-pay-info">
-              Datos de la cuenta / alias
-              <textarea
-                rows={4}
-                value={form.payment_info}
-                onChange={setField('payment_info')}
-                placeholder={'Ej: Banco Unión\nCuenta: 10000012345\nTitular: Willy Huanca'}
-              />
-            </label>
-          </div>
-        </div>
-
-        <div className="card" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="submit" className="btn btn-primary" disabled={savingProfile}>
-            {savingProfile ? 'Guardando...' : 'Guardar perfil'}
-          </button>
-        </div>
-      </form>
-
-      {/* Seguridad */}
-      <div className="card">
-        <h3 className="profile-section-title">Cambiar contraseña</h3>
-        <form onSubmit={savePassword} className="quote-edit-grid">
-          <label>
-            Contraseña actual
-            <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
-          </label>
-          <label>
-            Nueva contraseña (mín. 6)
-            <input type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} minLength={6} required />
-          </label>
-          <label style={{ gridColumn: '1 / -1' }}>
-            Confirmar nueva contraseña
-            <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} minLength={6} required />
-          </label>
-          <div className="quote-edit-actions" style={{ gridColumn: '1 / -1', marginTop: '6px' }}>
-            <button type="submit" className="btn btn-primary" disabled={savingPassword}>
-              {savingPassword ? 'Actualizando...' : 'Cambiar contraseña'}
-            </button>
-          </div>
-        </form>
+          </>
+        )}
+        {group === 'contacto' && (
+          <>
+            <Field label="Celular (8 dígitos)" wide><input type="tel" inputMode="numeric" value={form.phone} onChange={(event) => change({ phone: digits(event.target.value) })} /></Field>
+            <Field label="Correo" hint="Con este correo entras a la app." wide><input type="email" required autoComplete="email" {...input('email')} /></Field>
+            <Field label="En una emergencia, llamar a" wide><input type="text" placeholder="Nombre y parentesco" {...input('emergency_contact_name')} /></Field>
+            <Field label="Su celular" wide><input type="tel" inputMode="tel" {...input('emergency_contact_phone')} /></Field>
+          </>
+        )}
+        {group === 'pago' && <Field label="Banco, número de cuenta y titular" hint="Por si el QR no funciona." wide><textarea rows={4} maxLength={200} {...input('payment_info')} /></Field>}
       </div>
+    </AdminSheet>
+  );
+}
+
+function PasswordSheet({ save, saving, toast, onClose }) {
+  const { renewSession } = useAuth();
+  const [form, setForm] = useState({ current: '', next: '' });
+  const [show, setShow] = useState(false);
+  const type = show ? 'text' : 'password';
+  const submit = async () => {
+    if (form.current === form.next) { toast.error('La contraseña nueva debe ser distinta.'); return; }
+    // Nunca en cola: quedaría escrita en el equipo hasta volver el internet.
+    const res = await save({ path: '/api/me/password', body: { current_password: form.current, new_password: form.next }, queue: false, done: 'Contraseña cambiada. Se cerró tu sesión en los demás equipos.' });
+    if (!res) return;
+    renewSession(res.token, res.user);
+    onClose();
+  };
+  return (
+    <AdminSheet title="Cambiar contraseña" subtitle="Se cierra tu sesión en los demás equipos" dirty={Boolean(form.current || form.next)} onClose={onClose} onSubmit={submit} footer={<button type="submit" className="btn btn-primary crm-main-btn" disabled={saving}>{saving ? 'Cambiando…' : 'Cambiar contraseña'}</button>}>
+      <div className="ad-fields">
+        <Field label="Contraseña actual" wide><input type={type} required autoComplete="current-password" value={form.current} onChange={(event) => setForm({ ...form, current: event.target.value })} /></Field>
+        <Field label="Contraseña nueva" hint="Mínimo 6 caracteres." wide><input type={type} required minLength={6} autoComplete="new-password" value={form.next} onChange={(event) => setForm({ ...form, next: event.target.value })} /></Field>
+      </div>
+      <button type="button" className="stk-link" aria-pressed={show} onClick={() => setShow(!show)}>{show ? 'Ocultar contraseñas' : 'Ver lo que escribo'}</button>
+    </AdminSheet>
+  );
+}
+
+const Row = ({ label, value, empty = 'Falta', note }) => (
+  <div><dt>{label}</dt><dd className={value ? '' : 'is-empty'}>{value || empty}{note && <small>{note}</small>}</dd></div>
+);
+
+export default function ProfilePanel({ token, user, onUserUpdated }) {
+  const { save, saving, toast } = useAdminSave(token);
+  const [open, setOpen] = useState('');
+  const [uploading, setUploading] = useState('');
+  const faceInput = useRef(null);
+  const qrInput = useRef(null);
+  const face = assetUrl(user?.avatar_url);
+  const qr = assetUrl(user?.payment_qr_url);
+  const missing = missingData(user);
+  const since = user?.created_at ? new Date(user.created_at).toLocaleDateString('es-BO', { month: 'long', year: 'numeric' }) : '';
+
+  const sendImage = async (kind, body, done) => {
+    const res = await save({ path: '/api/me/asset', method: 'POST', body: { kind, ...body }, queue: false, done });
+    if (res?.user) onUserUpdated(res.user);
+  };
+  const upload = async (kind, event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setUploading(kind);
+    try {
+      // El QR va en PNG: con los bordes nítidos se puede escanear.
+      const data = await shrinkPhoto(file, kind === 'qr' ? { maxDim: 1000, type: 'image/png' } : { maxDim: 640, type: 'image/jpeg', quality: 0.85 });
+      await sendImage(kind, { data_url: data }, kind === 'qr' ? 'QR guardado' : 'Foto guardada');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setUploading('');
+    }
+  };
+  const remove = (kind) => {
+    if (window.confirm(kind === 'qr' ? '¿Quitar tu QR de pago? Administración no podrá pagarte con él.' : '¿Quitar tu foto?')) sendImage(kind, { clear: true }, kind === 'qr' ? 'QR quitado' : 'Foto quitada');
+  };
+  const edit = (group) => <button type="button" className="stk-link" onClick={() => setOpen(group)}>Editar</button>;
+
+  return (
+    <div className="pf">
+      <div className="pf-head">
+        <button type="button" className={`pf-face ${uploading === 'avatar' ? 'is-busy' : ''}`} aria-label="Cambiar foto" disabled={Boolean(uploading)} onClick={() => faceInput.current?.click()}>
+          {face ? <img src={face} alt="" /> : initials(user?.display_name, user?.email)}
+          <span><NavIcon name="plus" size={16} /></span>
+        </button>
+        <div>
+          <h2>{user?.display_name || user?.email}</h2>
+          <p>{[roleLabel(user?.role), user?.city, since && `desde ${since}`].filter(Boolean).join(' · ')}</p>
+          {face && <button type="button" className="stk-link" onClick={() => remove('avatar')}>Quitar foto</button>}
+        </div>
+        <input ref={faceInput} type="file" accept="image/*" hidden aria-label="Foto de perfil" onChange={(event) => upload('avatar', event)} />
+      </div>
+      {missing.length > 0 && <p className="ad-note is-warn">Te falta {listText(missing)}.</p>}
+
+      <div className="pf-grid">
+        <section className="pf-card">
+          <header><h3>Cómo te pagamos</h3></header>
+          {qr ? (
+            <div className="pf-qr">
+              <img src={qr} alt="Tu QR de pago" />
+              <div>
+                <button type="button" className="crm-second-btn" disabled={Boolean(uploading)} onClick={() => qrInput.current?.click()}>{uploading === 'qr' ? 'Subiendo…' : 'Cambiar QR'}</button>
+                <button type="button" className="stk-link" onClick={() => remove('qr')}>Quitar</button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p>Descarga tu QR de cobro en la app de tu banco, sin monto fijo, y súbelo aquí. Con él te pagan la comisión a fin de mes.</p>
+              <div className="pf-qr"><button type="button" className="btn btn-primary crm-main-btn" disabled={Boolean(uploading)} onClick={() => qrInput.current?.click()}>{uploading === 'qr' ? 'Subiendo…' : 'Subir mi QR'}</button></div>
+            </>
+          )}
+          <input ref={qrInput} type="file" accept="image/*" hidden aria-label="QR de pago" onChange={(event) => upload('qr', event)} />
+          <header><h3>Datos de la cuenta</h3>{edit('pago')}</header>
+          <p style={{ whiteSpace: 'pre-line' }}>{user?.payment_info || 'Opcional, por si el QR no funciona.'}</p>
+        </section>
+
+        <div className="pf-grid" style={{ gridTemplateColumns: 'minmax(0, 1fr)', marginTop: 0 }}>
+          <section className="pf-card">
+            <header><h3>Contacto</h3>{edit('contacto')}</header>
+            <dl>
+              <Row label="Celular" value={user?.phone} />
+              <Row label="Correo" value={user?.email} />
+              <Row label="En una emergencia" value={user?.emergency_contact_name} note={user?.emergency_contact_phone} />
+            </dl>
+          </section>
+          <section className="pf-card">
+            <header><h3>Mis datos</h3>{edit('datos')}</header>
+            <dl>
+              <Row label="Nombre" value={user?.display_name} />
+              <Row label="Carnet" value={user?.national_id} />
+              <Row label="Nacimiento" value={birthText(user?.birth_date)} empty="Sin fecha" />
+              <Row label="Ciudad" value={user?.city} note="La cambia Admin." />
+            </dl>
+          </section>
+          <section className="pf-card">
+            <header><h3>Contraseña</h3><button type="button" className="stk-link" onClick={() => setOpen('clave')}>Cambiar</button></header>
+          </section>
+        </div>
+      </div>
+
+      {GROUPS[open] && <EditSheet key={open} group={open} user={user} save={save} saving={saving} toast={toast} onClose={() => setOpen('')} onUserUpdated={onUserUpdated} />}
+      {open === 'clave' && <PasswordSheet save={save} saving={saving} toast={toast} onClose={() => setOpen('')} />}
     </div>
   );
 }

@@ -22,15 +22,14 @@ const readOverride = () => {
   return match ? match[1] : '';
 };
 
-// Devuelve la semana activa o null. `force`: muestra la campaña aunque aún no
-// empiece o ya haya terminado (vista previa del editor).
-export const getHolidays = (now = Date.now(), { override = readOverride(), force = false } = {}) => {
+// Devuelve la semana activa o null.
+export const getHolidays = (now = Date.now(), { override = readOverride() } = {}) => {
   if (override === 'off') return null;
   let index = -1;
   if (override) index = Number(override) - 1;
   else if (now >= HOLIDAY_WEEKS[0].startsAt && now < HOLIDAYS_END) {
     HOLIDAY_WEEKS.forEach((week, i) => { if (now >= week.startsAt) index = i; });
-  } else if (force) index = now >= HOLIDAYS_END ? HOLIDAY_WEEKS.length - 1 : 0;
+  }
   if (index < 0) return null;
   return {
     index,
