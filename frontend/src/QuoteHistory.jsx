@@ -8,7 +8,8 @@ import { apiRequest } from './apiClient';
 import { useOutbox } from './OutboxProvider';
 import { useToast } from './ui/toastContext';
 import { useNavigate } from 'react-router-dom';
-import { matchesQuoteSearch } from './quoteSearch';
+import { ORIGIN_OPTIONS, activeFilterChips, inDateRange, matchesOrigin, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
+import { DateRange, FilterChips, ScopedSearch } from './QuoteFilters';
 const QUOTE_STATUS_OPTIONS = ['Cotizado', 'Confirmado', 'Pagado', 'Embalado', 'Enviado'];
 const STORE_OPTIONS = ['Cochabamba', 'Santa Cruz'];
 const DEPARTMENT_OPTIONS = ['Beni', 'Chuquisaca', 'Cochabamba', 'La Paz', 'Oruro', 'Pando', 'Potosí', 'Santa Cruz', 'Tarija'];
@@ -43,6 +44,10 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
   const [quotes, setQuotes] = useState([]);
   const [filteredQuotes, setFilteredQuotes] = useState([]);
   const [reviewOnly, setReviewOnly] = useState(false);
+  const [searchScope, setSearchScope] = useState('all');
+  const [originFilter, setOriginFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [vendorFilter, setVendorFilter] = useState('');
@@ -207,8 +212,11 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     let filtered = quotes;
 
     if (searchTerm.trim()) {
-      filtered = filtered.filter((q) => matchesQuoteSearch(q, searchTerm));
+      filtered = rankQuoteSearch(filtered.filter((q) => matchesQuoteSearch(q, searchTerm, searchScope)), searchTerm, searchScope);
     }
+
+    if (originFilter) filtered = filtered.filter((q) => matchesOrigin(q, originFilter));
+    if (dateFrom || dateTo) filtered = filtered.filter((q) => inDateRange(q, dateFrom, dateTo));
 
     if (vendorFilter) {
       filtered = filtered.filter((q) => (q.vendor || '') === vendorFilter);
@@ -224,7 +232,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
 
     setFilteredQuotes(filtered);
     setCurrentPage(1);
-  }, [searchTerm, vendorFilter, statusFilter, reviewOnly, quotes]);
+  }, [searchTerm, searchScope, vendorFilter, statusFilter, originFilter, dateFrom, dateTo, reviewOnly, quotes]);
 
   const vendorOptions = useMemo(() => {
     const unique = Array.from(new Set(
@@ -241,6 +249,18 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     setStatusFilter('');
     setVendorFilter('');
     setReviewOnly(false);
+    setOriginFilter('');
+    setDateFrom('');
+    setDateTo('');
+  };
+  const filterChips = activeFilterChips({ search: searchTerm, scope: searchScope, vendor: vendorFilter, status: statusFilter, origin: originFilter, from: dateFrom, to: dateTo, review: reviewOnly });
+  const removeFilter = (key) => {
+    if (key === 'search') setSearchTerm('');
+    if (key === 'vendor') setVendorFilter('');
+    if (key === 'status') setStatusFilter('');
+    if (key === 'origin') setOriginFilter('');
+    if (key === 'dates') { setDateFrom(''); setDateTo(''); }
+    if (key === 'review') setReviewOnly(false);
   };
 
   const updateStatus = async (quoteId, newStatus) => {
@@ -1386,13 +1406,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     <div className="container">
       {/* Filter Bar */}
       <div className="filter-bar">
-        <input
-          className="filter-input"
-          type="text"
-          placeholder="Buscar por cliente, teléfono o N.º de cotización..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
+        <ScopedSearch term={searchTerm} scope={searchScope} onTerm={setSearchTerm} onScope={setSearchScope} />
 
         <select
           className="filter-select"
@@ -1420,6 +1434,11 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
           <option value="Enviado">Enviado</option>
         </select>
 
+        <select className="filter-select" value={originFilter} onChange={(e) => setOriginFilter(e.target.value)} aria-label="Origen">
+          {ORIGIN_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+        </select>
+        <DateRange from={dateFrom} to={dateTo} onFrom={setDateFrom} onTo={setDateTo} />
+
         <button
           className="btn btn-danger"
           onClick={clearFilters}
@@ -1436,6 +1455,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
           🚩 Para revisar{reviewCount > 0 ? ` (${reviewCount})` : ''}
         </button>
       </div>
+      <FilterChips chips={filterChips} shown={filteredQuotes.length} total={quotes.length} onRemove={removeFilter} onClear={clearFilters} />
 
       {totalQuotes === 0 ? (
         <p style={{ textAlign: 'center', color: '#78716c' }}>
