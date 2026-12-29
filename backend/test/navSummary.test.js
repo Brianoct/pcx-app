@@ -84,3 +84,16 @@ test('buscar respeta permisos y no deja pasar comodines', async () => {
   await searchEverything(none, { id: 1, role: 'Admin' }, 'a', { canSeeCustomers: true });
   assert.equal(none.calls.length, 0, 'una letra no busca');
 });
+
+test('seguimientos: solo para quien edita clientes; al vendedor, los suyos primero', async () => {
+  const none = await buildNavSummary(fakeDb(), { id: 7, role: 'Ventas', city: 'Cochabamba' });
+  assert.equal(none.followups, null);
+  const db = fakeDb();
+  const out = await buildNavSummary(db, { id: 7, role: 'Ventas', city: 'Cochabamba' }, { canEditCustomers: true });
+  assert.equal(out.followups.count, 2);
+  const list = db.calls.find((c) => /follow_up_note/.test(c.sql));
+  assert.deepEqual(list.params, [7, true]);
+  const lead = fakeDb();
+  await buildNavSummary(lead, { id: 8, role: 'Ventas Lider' }, { canEditCustomers: true });
+  assert.deepEqual(lead.calls.find((c) => /follow_up_note/.test(c.sql)).params, [8, false]);
+});

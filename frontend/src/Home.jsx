@@ -1,105 +1,108 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { areaForRole } from './campaignShared';
+import { apiRequest } from './apiClient';
+import { areaForRole, formatCampaignDate } from './campaignShared';
+import { waLink } from './crmRules';
+import { boliviaNow, longDate } from './dayPlanRules';
 import { ageText } from './historyRow';
+import MarketingMonth from './home/MarketingMonth';
+import MyDay from './home/MyDay';
+import SalesMonth from './home/SalesMonth';
+import { nextCampaign, productionOf, todayCards } from './home/homeRules';
 import NavIcon from './NavIcon';
-import { COSTING_PATH, NAV_ICON_BY_PATH, getSearchItems, getSidebarSections } from './navConfig';
+import { COSTING_PATH, NAV_ICON_BY_PATH, allowsAny, getSearchItems, getSidebarSections } from './navConfig';
 import { quotePath } from './navSearch';
 import { useNavSummary } from './navSummaryContext';
 
-const QUICK = ['/cotizar', '/pedidos', '/history', '/inventory', '/produccion-kanban', COSTING_PATH];
-const QUICK_STORE = ['/pedidos', '/inventory', '/recepcion', '/envio-local', '/cotizar', '/calendario'];
+const QUICK = {
+  admin: ['/cotizar', '/pedidos', '/history', '/inventory', '/produccion-kanban', COSTING_PATH],
+  almacen: ['/pedidos', '/inventory', '/recepcion', '/envio-local', '/cotizar', '/calendario']
+};
+const REFRESH_MS = 60000;
 
 const firstName = (user) => String(user?.display_name || user?.email || '').trim().split(/[\s@]/)[0] || '';
-const todayText = () => {
-  const text = new Intl.DateTimeFormat('es-BO', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  return text.charAt(0).toUpperCase() + text.slice(1);
+
+// Un dato propio del puesto. Se repite cada minuto con la app a la vista; si
+// falla, queda lo último que llegó.
+const useArea = (path, token) => {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!path) return undefined;
+    let active = true;
+    const load = () => {
+      if (document.hidden) return;
+      apiRequest(path, { token }).then((res) => { if (active) { setData(res); setFailed(false); } }).catch(() => { if (active) setFailed(true); });
+    };
+    load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => { active = false; clearInterval(timer); };
+  }, [path, token]);
+  return { data, failed };
 };
 
-// Tarjetas de «Para hoy»: solo las que el servidor manda para esta persona.
-const todayCards = (summary) => {
-  const { orders, web, stock } = summary;
-  return [
-    orders && {
-      key: 'prep', icon: 'package', label: 'Por preparar', value: orders.prep, to: '/pedidos?etapa=prep', urgent: orders.late > 0,
-      detail: orders.late > 0 ? `${orders.late} con más de 24 h` : orders.prep > 0 ? 'todos de las últimas 24 h' : 'al día'
-    },
-    orders && {
-      key: 'ship', icon: 'truck', label: 'Por enviar', value: orders.ship, to: '/pedidos?etapa=ship',
-      detail: orders.packages > 0 ? `${orders.packages} ${orders.packages === 1 ? 'bulto' : 'bultos'}` : orders.ship > 0 ? 'ya embalados' : 'al día'
-    },
-    web && {
-      key: 'web', icon: 'globe', label: 'Pedidos web', value: web.count, to: '/history?ver=web', urgent: web.count > 0,
-      detail: web.count > 0 ? 'sin cerrar · 48 h' : 'al día'
-    },
-    stock && {
-      key: 'stock', icon: 'alert', label: 'Stock bajo', value: stock.count, to: '/inventory?ver=bajo',
-      detail: stock.count === 1 ? 'producto' : 'productos'
-    }
-  ].filter(Boolean);
-};
+function CampaignLine({ token }) {
+  const navigate = useNavigate();
+  const { data } = useArea('/api/campaigns', token);
+  const today = boliviaNow().date;
+  const next = nextCampaign(data?.campaigns || [], today);
+  if (!next) return null;
+  const live = next.kind === 'live';
+  const isToday = next.start_date === today;
+  return (
+    <button type="button" className={`hm-campaign ${live && isToday ? 'is-now' : ''}`} onClick={() => navigate(live ? '/live' : '/campanas')}>
+      <NavIcon name="megaphone" size={17} />
+      <span>
+        <b>{live ? (isToday ? 'Live hoy' : 'Próximo live') : 'Campaña'}: {next.name}</b>
+        {' · '}{live ? [!isToday && formatCampaignDate(next.start_date), next.live_time].filter(Boolean).join(' · ') || 'hoy' : `hasta el ${formatCampaignDate(next.end_date)}`}
+      </span>
+      <NavIcon name="chevron" size={16} />
+    </button>
+  );
+}
 
-// Inicio de Admin y Almacén: lo que pide atención hoy, con un toque a cada
-// lista. Las cuentas salen del mismo resumen que el menú y la campana.
-export default function Home({ user, role, access, features }) {
+// Inicio de todo el equipo: lo que pide atención hoy, el plan propio y los
+// números del puesto. Las cuentas salen del mismo resumen que el menú.
+export default function Home({ token, user, role, access, features }) {
   const navigate = useNavigate();
   const { summary, failed, refresh } = useNavSummary({ fresh: true });
-  const isStore = areaForRole(role) === 'almacen';
+  const area = areaForRole(role);
   const items = useMemo(() => getSearchItems(getSidebarSections(access, features)), [access, features]);
   const visible = useMemo(() => new Set(items.map((item) => item.to)), [items]);
-  const quick = (isStore ? QUICK_STORE : QUICK).map((path) => items.find((item) => item.to === path)).filter(Boolean);
-  const cards = summary ? todayCards(summary) : [];
+  const quick = (QUICK[area] || []).map((path) => items.find((item) => item.to === path)).filter(Boolean);
 
-  const lists = summary ? [
-    summary.orders && {
+  const isSales = area === 'ventas' && allowsAny(access, ['cotizar', 'historial_global', 'historial_individual']);
+  const seesSales = area === 'ventas' && allowsAny(access, ['rendimiento_global', 'rendimiento_individual', ...(features?.panel_ventas ? ['cotizar'] : [])]);
+  const { data: sales } = useArea(isSales ? '/api/ventas/dashboard' : '', token);
+  const marketing = useArea(area === 'marketing' && features?.panel_marketing ? '/api/marketing/dashboard' : '', token);
+  const { data: overview } = useArea(area === 'produccion' ? '/api/dashboard/overview' : '', token);
+  const production = productionOf(overview);
+
+  // Una tarjeta solo aparece si la persona puede abrir esa página.
+  const cards = todayCards({ summary, sales, production }).filter((card) => visible.has(card.to.split('?')[0]));
+  const followups = summary?.followups?.items || (marketing.data?.seguimientos?.proximos || []).filter((c) => c.follow_up_at <= boliviaNow().date).slice(0, 5);
+  const showFollowups = Boolean(summary?.followups) && visible.has('/crm') && (area === 'ventas' || followups.length > 0);
+  const today = boliviaNow().date;
+  const openQuote = (row) => { const path = quotePath(row, visible); if (path) navigate(path); };
+
+  const lists = [
+    summary?.orders && {
       key: 'waiting', icon: 'clock', label: 'Pedidos que más esperan', empty: 'No hay pedidos por preparar.', rows: summary.orders.waiting,
-      detail: (row) => ageText(row.waiting_since), late: (row) => row.late,
-      to: (row) => `/pedidos?n=${row.id}`
+      detail: (row) => ageText(row.waiting_since), late: (row) => row.late, open: (row) => navigate(`/pedidos?n=${row.id}`)
     },
-    summary.review && {
-      key: 'review', icon: 'flag', label: 'Marcados para revisar', empty: 'Nada marcado para revisar.', rows: summary.review.items,
-      detail: (row) => row.review_flag_note || ageText(row.review_flag_at), late: () => false,
-      to: (row) => quotePath(row, visible)
+    summary?.review?.count > 0 && {
+      key: 'review', icon: 'flag', label: 'Marcados para revisar', rows: summary.review.items,
+      detail: (row) => row.review_flag_note || ageText(row.review_flag_at), late: () => false, open: openQuote
     }
-  ].filter(Boolean) : [];
-
-  const attention = lists.length > 0 && (
-    <section key="attention" aria-labelledby="home-attention">
-      <h2 id="home-attention">Atención</h2>
-      <div className="hm-lists">
-        {lists.map((list) => (
-          <div key={list.key} className="hm-list">
-            <h3><NavIcon name={list.icon} /> {list.label}</h3>
-            {list.rows.length === 0 ? <p className="hm-empty">{list.empty}</p> : list.rows.map((row) => (
-              <button key={row.id} type="button" className="hm-row" onClick={() => { const path = list.to(row); if (path) navigate(path); }}>
-                <span>#{row.id} {row.customer_name || 'Sin nombre'}</span>
-                <small className={list.late(row) ? 'is-late' : ''}>{list.detail(row)}</small>
-              </button>
-            ))}
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-  const shortcuts = quick.length > 0 && (
-    <section key="quick" aria-labelledby="home-quick">
-      <h2 id="home-quick">Accesos rápidos</h2>
-      <div className="hm-quick">
-        {quick.map((item) => (
-          <button key={item.to} type="button" onClick={() => navigate(item.to)}>
-            <NavIcon name={item.to === COSTING_PATH ? 'calculator' : NAV_ICON_BY_PATH[item.to]} /> {item.label}
-          </button>
-        ))}
-      </div>
-    </section>
-  );
+  ].filter(Boolean);
 
   return (
     <div className="hm">
       <header>
         <h1>Hola, {firstName(user)}</h1>
-        <p>{todayText()}</p>
+        <p>{longDate(today)}</p>
       </header>
+      {allowsAny(access, ['campanas_live', 'admin']) && <CampaignLine token={token} />}
 
       {!summary && (failed ? (
         <p className="hm-status" role="status">No se pudo cargar lo de hoy. <button type="button" onClick={() => refresh({ force: true })}>Reintentar</button></p>
@@ -120,8 +123,71 @@ export default function Home({ user, role, access, features }) {
         </section>
       )}
 
-      {/* Almacén ve primero los pedidos; Admin, sus accesos. */}
-      {isStore ? [attention, shortcuts] : [shortcuts, attention]}
+      <section>
+        <div className="hm-lists">
+          {allowsAny(access, ['calendario', 'admin']) && <MyDay token={token} user={user} />}
+          {(showFollowups || (area === 'marketing' && followups.length > 0)) && (
+            <div className="hm-list">
+              <h3><NavIcon name="clock" /> Seguimientos {summary?.followups && <button type="button" className="stk-link" onClick={() => navigate('/crm?ver=hoy')}>Ver todos</button>}</h3>
+              {followups.length === 0 ? <p className="hm-empty">Ningún cliente por contactar hoy.</p> : followups.map((row) => (
+                <div key={row.id} className="hm-row is-split">
+                  <button type="button" onClick={() => navigate(`/crm?ficha=${row.id}`)} title="Abrir la ficha">
+                    <span>{row.name}</span>
+                    <small className={row.follow_up_at < today ? 'is-late' : ''}>{row.follow_up_at < today ? formatCampaignDate(row.follow_up_at) : 'hoy'}</small>
+                    {row.follow_up_note && <em>{row.follow_up_note}</em>}
+                  </button>
+                  {waLink(row.phone) && <a href={waLink(row.phone)} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp a ${row.name}`} title="Abrir WhatsApp"><NavIcon name="chat" size={17} /></a>}
+                </div>
+              ))}
+            </div>
+          )}
+          {lists.map((list) => (
+            <div key={list.key} className="hm-list">
+              <h3><NavIcon name={list.icon} /> {list.label}</h3>
+              {list.rows.length === 0 ? <p className="hm-empty">{list.empty}</p> : list.rows.map((row) => (
+                <button key={row.id} type="button" className="hm-row" onClick={() => list.open(row)}>
+                  <span>#{row.id} {row.customer_name || 'Sin nombre'}</span>
+                  <small className={list.late(row) ? 'is-late' : ''}>{list.detail(row)}</small>
+                </button>
+              ))}
+            </div>
+          ))}
+          {production && (
+            <div className="hm-list">
+              <h3><NavIcon name="factory" /> Lotes por etapa <button type="button" className="stk-link" onClick={() => navigate('/produccion-kanban')}>Ver el Kanban</button></h3>
+              {production.stages.length === 0 ? <p className="hm-empty">No hay lotes en la planta.</p> : (
+                <dl className="hm-bars">
+                  {production.stages.map((stage) => (
+                    <div key={stage.key}>
+                      <dt>{stage.label}</dt>
+                      <dd>
+                        <span className="hm-meter"><i style={{ width: `${(stage.count / Math.max(...production.stages.map((s) => s.count))) * 100}%` }} /></span>
+                        <b>{stage.count}{stage.stuck > 0 && <em title="Sin moverse en 48 horas"> · {stage.stuck} parados</em>}</b>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {quick.length > 0 && (
+        <section aria-labelledby="home-quick">
+          <h2 id="home-quick">Accesos rápidos</h2>
+          <div className="hm-quick">
+            {quick.map((item) => (
+              <button key={item.to} type="button" onClick={() => navigate(item.to)}>
+                <NavIcon name={item.to === COSTING_PATH ? 'calculator' : NAV_ICON_BY_PATH[item.to]} /> {item.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {seesSales && <SalesMonth token={token} user={user} panel={features?.panel_ventas ? sales : null} />}
+      {marketing.data ? <MarketingMonth data={marketing.data} today={today} /> : marketing.failed && <p className="hm-status">No se pudieron cargar los datos de Marketing.</p>}
     </div>
   );
 }

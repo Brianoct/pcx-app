@@ -59,8 +59,6 @@
 .topbar-menu-btn:hover, .topbar-icon-btn:hover { background: #eef1f5; }
 .topbar-icon-btn { border: 1px solid var(--shell-line); }
 .topbar-title { flex-shrink: 0; margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--shell-ink); white-space: nowrap; }
-.topbar-greet { flex-shrink: 0; display: flex; flex-direction: column; line-height: 1.25; }
-.topbar-greet-sub { font-size: 0.76rem; color: var(--shell-muted); white-space: nowrap; }
 .topbar-search { flex: 1 1 240px; min-width: 0; max-width: 520px; display: flex; align-items: center; justify-content: flex-start; gap: 10px; height: 40px; min-height: 40px; padding: 0 12px; border: 1px solid #d3d9e1; border-radius: 10px; background: #f5f7f9; color: var(--shell-muted); font: inherit; font-size: 0.9rem; font-weight: 400; text-align: left; cursor: text; }
 .topbar-search:hover { border-color: #a9b3c1; }
 .topbar-search svg { flex-shrink: 0; }
@@ -162,8 +160,6 @@
   .topbar-menu-btn, .topbar-quote, .topbar-commission { display: none; }
   .topbar-right { gap: 10px; min-width: 0; }
   .topbar-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .topbar-greet { flex: 1 1 auto; min-width: 0; }
-  .topbar-greet-sub { overflow: hidden; text-overflow: ellipsis; }
   /* Con título a la vista, el buscador se reduce a su lupa. */
   .topbar:not(.is-bare) .topbar-search { flex: 0 0 40px; justify-content: center; padding: 0; background: #fff; border-color: var(--shell-line); color: var(--shell-ink); }
   .topbar:not(.is-bare) .topbar-search-short { display: none; }

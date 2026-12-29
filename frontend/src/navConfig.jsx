@@ -1,10 +1,9 @@
 import { lazy } from 'react';
 import { canAccessPanel } from './roleAccess';
-import { areaForRole } from './campaignShared';
 
 // Route-level code splitting: each panel loads on first visit, keeping the
 // initial bundle small for mobile connections.
-const Dashboard = lazy(() => import('./Dashboard'));
+const Home = lazy(() => import('./Home'));
 const QuoteTool = lazy(() => import('./QuoteTool'));
 const QuoteHistory = lazy(() => import('./QuoteHistory'));
 const AdminDashboard = lazy(() => import('./AdminDashboard'));
@@ -50,7 +49,7 @@ export const NAV_ITEMS = [
     label: 'Inicio',
     routeAccess: null,
     render: (ctx) => (
-      <Dashboard token={ctx.token} user={ctx.user} role={ctx.role} access={ctx.access} features={ctx.features} />
+      <Home token={ctx.token} user={ctx.user} role={ctx.role} access={ctx.access} features={ctx.features} />
     )
   },
   {
@@ -316,10 +315,6 @@ export const getSearchItems = (sections) => {
   const isAdmin = items.some((item) => item.to === '/admin');
   return [...items, { to: '/perfil', label: 'Perfil' }, ...(isAdmin ? [{ to: COSTING_PATH, label: 'Costeo' }] : [])];
 };
-
-// El Inicio nuevo («Para hoy») es de Admin (permiso inicio_nuevo) y de
-// Almacén. Ventas, Marketing y Producción conservan su propio Inicio.
-export const usesNewHome = (access, role) => canAccessPanel(access, 'inicio_nuevo') || areaForRole(role) === 'almacen';
 
 export function getNavLabel(pathname) {
   const item = NAV_ITEMS.find((entry) => entry.path === pathname);

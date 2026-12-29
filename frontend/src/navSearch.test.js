@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getSearchItems, getSidebarSections, usesNewHome } from './navConfig';
+import { getSearchItems, getSidebarSections } from './navConfig';
 import { alertCount, badgeText, badgeTitle, isShortMenu, matchSections, navBadge, phoneTabs, quotePath } from './navSearch';
 import { activeFilterChips, isWebPending } from './quoteSearch';
 import { buildAccessForUser } from './roleAccess';
@@ -33,12 +33,6 @@ describe('menú por puesto', () => {
     expect(paths(menuOf('Ventas', { whatsapp_inbox_ventas: true, panel_ventas: true }))).toContain('/whatsapp');
     expect(paths(menuOf('Ventas Lider'))).not.toContain('/whatsapp');
     expect(isShortMenu(menuOf('Ventas'))).toBe(true);
-  });
-
-  it('el Inicio nuevo es de Admin y Almacén; el resto conserva el suyo', () => {
-    const uses = (role) => usesNewHome(accessOf(role), role);
-    expect(['Admin', 'Almacen', 'Almacen Lider'].map(uses)).toEqual([true, true, true]);
-    expect(['Ventas', 'Ventas Lider', 'Marketing', 'Produccion'].map(uses)).toEqual([false, false, false, false]);
   });
 
   it('barra del celular: tres secciones según el puesto', () => {

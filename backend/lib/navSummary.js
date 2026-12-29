@@ -103,20 +103,42 @@ const loadWhatsApp = async (db, user, inboxAccess) => {
   return { unread: result.rows[0].unread };
 };
 
-const buildNavSummary = async (db, user, { inboxAccess = null } = {}) => {
+// Clientes con seguimiento para hoy o atrasado: la misma cuenta que la vista
+// «Seguimiento» de Clientes. A un vendedor le salen primero los suyos.
+const TODAY_BO = "(NOW() AT TIME ZONE 'America/La_Paz')::date";
+const loadFollowups = async (db, user, access) => {
+  const mine = '(c.assigned_user_id = $1 OR c.created_by = $1)';
+  const due = `c.follow_up_at IS NOT NULL AND c.follow_up_at <= ${TODAY_BO}`;
+  const counts = await db.query(
+    `SELECT COUNT(*)::int AS count, COUNT(*) FILTER (WHERE ${mine})::int AS mine,
+            COUNT(*) FILTER (WHERE c.follow_up_at < ${TODAY_BO})::int AS late
+     FROM customers c WHERE ${due}`,
+    [Number(user.id)]
+  );
+  const items = await db.query(
+    `SELECT c.id, c.name, c.phone, to_char(c.follow_up_at, 'YYYY-MM-DD') AS follow_up_at, c.follow_up_note
+     FROM customers c WHERE ${due}
+     ORDER BY ($2::boolean AND ${mine}) DESC, c.follow_up_at ASC, c.id ASC LIMIT ${LIST_LIMIT}`,
+    [Number(user.id), !access.historial_global]
+  );
+  return { ...counts.rows[0], items: items.rows };
+};
+
+const buildNavSummary = async (db, user, { inboxAccess = null, canEditCustomers = false } = {}) => {
   const access = accessOf(user);
   const scope = quoteScope(user, access);
   // Sin Historial, una marcada que todavía no es pedido no se puede abrir.
   const flagged = `q.review_flag_at IS NOT NULL${canSeeHistory(access) ? '' : ` AND q.status IN ${ORDER_STATUSES}`}`;
   const pedidos = ordersScope(user, access);
-  const [orders, web, review, stock, whatsapp] = await Promise.all([
+  const [orders, web, review, stock, whatsapp, followups] = await Promise.all([
     pedidos ? loadOrders(db, pedidos) : null,
     scope && canSeeHistory(access) ? loadList(db, scope, WEB_PENDING, 'q.created_at, q.vendor', 'q.created_at DESC') : null,
     scope ? loadList(db, scope, flagged, 'q.status, q.review_flag_at, q.review_flag_note', 'q.review_flag_at DESC') : null,
     loadLowStock(db, user, access),
-    loadWhatsApp(db, user, inboxAccess)
+    loadWhatsApp(db, user, inboxAccess),
+    canEditCustomers ? loadFollowups(db, user, access) : null
   ]);
-  return { orders, web, review, stock, whatsapp };
+  return { orders, web, review, stock, whatsapp, followups };
 };
 
 const QUOTE_REF_RE = /^(?:#|n\.?\s?[º°o]\.?)?\s*(\d{1,9})$/i;

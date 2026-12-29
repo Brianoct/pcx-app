@@ -244,7 +244,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     const id = /^\d+$/.test(linkedId || '') ? linkedId : '';
     setSearchScope(id ? 'id' : 'all');
     setSearchTerm(id);
-    setStatusFilter('');
+    setStatusFilter(!id && linkedView === 'porcerrar' ? 'Cotizado' : '');
     setVendorFilter('');
     setOriginFilter('');
     setDateFrom('');
