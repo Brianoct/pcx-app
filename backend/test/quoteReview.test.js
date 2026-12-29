@@ -33,3 +33,9 @@ test('quitar la marca: Admin o quien la puso', async () => {
   await assert.rejects(setReviewFlag(fakeDb(flagged), { quoteId: 7, userId: 9, canSeeAll: true, clear: true }), (e) => e.statusCode === 403);
   await assert.rejects(setReviewFlag(fakeDb({ id: 7, user_id: 5 }), { quoteId: 7, userId: 5, clear: true }), (e) => e.statusCode === 409);
 });
+
+test('almacén marca los pedidos de su ciudad, no los de otra', async () => {
+  const quote = { id: 5, user_id: 9, store_location: 'Cochabamba', review_flag_at: null };
+  await setReviewFlag(fakeDb(quote), { quoteId: 5, userId: 3, storeCity: 'Cochabamba' });
+  await assert.rejects(setReviewFlag(fakeDb(quote), { quoteId: 5, userId: 3, storeCity: 'Santa Cruz' }), (err) => err.statusCode === 403);
+});

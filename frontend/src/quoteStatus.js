@@ -10,3 +10,10 @@ export const statusOptionsFor = (current, options = QUOTE_STATUS_OPTIONS) => (
 export const statusFilterOptions = (quotes = [], options = QUOTE_STATUS_OPTIONS) => (
   quotes.some((q) => q?.status === 'Confirmado') ? [...options, 'Confirmado'] : options
 );
+
+// Embalar y enviar pasan por la lista de Pedidos: en Historial solo se ofrecen
+// a quien puede saltarla, o si el pedido ya está embalado.
+export const historyStatusOptions = (current, canSkip) => {
+  const options = statusOptionsFor(current);
+  return canSkip || ['Embalado', 'Enviado'].includes(current) ? options : options.filter((s) => s !== 'Embalado' && s !== 'Enviado');
+};

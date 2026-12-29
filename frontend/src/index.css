@@ -587,88 +587,6 @@ button, .btn {
   gap: 8px;
 }
 
-.pedidos-action-buttons {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  flex-wrap: nowrap;
-}
-
-.pedidos-table-wrap {
-  overflow: visible;
-  margin-bottom: 16px;
-  border: 1px solid rgba(214, 204, 192, 0.5);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.4);
-  max-height: min(68vh, 680px);
-}
-
-.pedidos-table {
-  width: 100%;
-  min-width: 0;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
-
-.pedidos-th {
-  padding: 12px 8px;
-  background: #ffffff;
-  border-bottom: 1px solid #e7e0d8;
-  font-size: 0.84rem;
-  color: #57534e;
-  white-space: nowrap;
-  position: sticky;
-  top: 0;
-  z-index: 6;
-}
-
-.pedidos-td {
-  padding: 11px 8px;
-  border-bottom: 1px solid #e7e0d8;
-  vertical-align: middle;
-}
-
-.pedidos-row:hover {
-  background: rgba(245, 241, 236, 0.45);
-}
-
-.pedidos-th.center,
-.pedidos-td.center {
-  text-align: center;
-}
-
-.pedidos-td.nowrap {
-  white-space: nowrap;
-}
-
-.pedidos-cell-truncate {
-  display: block;
-  width: 100%;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.pedidos-vendor-link {
-  color: #25D366;
-  text-decoration: none;
-  font-weight: 600;
-  display: inline-block;
-  max-width: 100%;
-}
-
-.pedidos-status-select {
-  width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 6px;
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: #fff;
-}
-
 .history-table-wrap {
   overflow: visible;
   margin-bottom: 16px;
@@ -716,34 +634,6 @@ button, .btn {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.pedidos-action-btn {
-  min-height: 34px;
-  padding: 7px 12px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  font-size: 0.82rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.pedidos-action-btn--prep {
-  background: rgba(16, 185, 129, 0.15);
-  color: #047857;
-  border-color: rgba(5, 150, 105, 0.45);
-  font-weight: 700;
-  min-width: 84px;
-}
-
-.pedidos-action-btn--prep:hover {
-  background: rgba(16, 185, 129, 0.25);
-}
-
-.pedidos-action-btn--prep.is-compact {
-  min-height: 40px;
-  width: 100%;
-  font-size: 0.88rem;
 }
 
 /* Compact header: title, hint and the Clientes button share one row. */
@@ -3653,17 +3543,6 @@ button, .btn {
     width: 100%;
   }
 
-  .mobile-card-actions .pedidos-action-buttons {
-    width: 100%;
-    justify-content: stretch;
-  }
-
-  .mobile-card-actions .pedidos-action-btn {
-    flex: 1 1 0;
-    min-height: 40px;
-    font-size: 0.86rem;
-  }
-
   .quote-edit-overlay {
     padding-top: 60px;
   }
@@ -3734,14 +3613,14 @@ button, .btn {
 }
 
 @media (min-width: 769px) {
-  .pedidos-table-wrap,
+
   .history-table-wrap {
     /* Let table height grow naturally so pagination stays below rows. */
     overflow: visible;
     max-height: none;
   }
 
-  .pedidos-table,
+
   .history-table {
     /* Prevent forced horizontal overflow on desktop. */
     min-width: 0;
@@ -3771,33 +3650,16 @@ button, .btn {
     white-space: nowrap;
   }
 
-  .history-th,
-  .pedidos-th {
+  .history-th {
     font-size: 0.78rem;
     padding: 10px 6px;
   }
 
-  .history-td,
-  .pedidos-td {
+  .history-td {
     font-size: 0.82rem;
     padding: 9px 6px;
   }
 
-  .pedidos-status-select {
-    min-height: 30px;
-    font-size: 0.78rem;
-    padding: 5px 6px;
-  }
-
-  .pedidos-action-btn {
-    min-height: 30px;
-    padding: 5px 8px;
-    font-size: 0.74rem;
-  }
-
-  .pedidos-action-buttons {
-    gap: 6px;
-  }
 }
 
 @media (max-width: 480px) {
@@ -5017,7 +4879,6 @@ img, video, canvas { max-width: 100%; }
   .sync-chip,
   .compras-card-actions .btn,
   .quote-edit-line-remove-btn,
-  .pedidos-action-btn,
   .sidebar-logout,
   .password-toggle-btn { min-height: 40px; }
 }
@@ -5722,48 +5583,6 @@ img, video, canvas { max-width: 100%; }
 .prod-task-skip:hover { color: var(--text-secondary); text-decoration: underline; }
 
 .est-variance-table { min-width: 640px; }
-
-/* Pedidos header: centered title with the pagado-alert toggle on the right */
-.pedidos-title-row {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  margin: 4px 0 12px;
-}
-
-.pedidos-title-row h2 {
-  margin: 0;
-  color: #dc2626;
-}
-
-.pedidos-show-sent { display: inline-flex; align-items: center; gap: 6px; font-size: 0.84rem; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
-.pedidos-sound-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 12px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-secondary);
-  color: var(--text-muted);
-  font-size: 0.78rem;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.pedidos-sound-toggle.is-on {
-  border-color: rgba(22, 163, 74, 0.45);
-  background: rgba(22, 163, 74, 0.08);
-  color: #15803d;
-}
-
-@media (max-width: 640px) {
-  .pedidos-title-row {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    PEDIDOS — "Preparar pedido" dialog (lista de chequeo + etiqueta juntas).
@@ -10345,8 +10164,7 @@ a.public-card:hover { transform: translateY(-2px); border-color: #dc2626; }
 
 /* Fecha en tablas: si la columna queda angosta (modo escritorio en celular),
    la fecha se parte en dos líneas en vez de invadir la columna vecina. */
-.history-td-date,
-.pedidos-td-date {
+.history-td-date {
   white-space: normal;
   overflow-wrap: break-word;
   font-variant-numeric: tabular-nums;
@@ -13098,8 +12916,6 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
   .lp .shop-pgrid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
   .lp .shop-pgrid.is-wide { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 }
-@media (max-width: 380px) {
-}
 
 /* ── Tienda: columna lateral en pantallas anchas y parte baja más compacta ── */
 @media (min-width: 960px) {
@@ -13535,3 +13351,38 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .history-card-actions .history-status { flex: 1 1 auto; min-height: 40px; font-size: 1rem; }
 .history-card-actions .history-pdf { min-height: 40px; padding: 0 16px; }
 .history-card-actions .row-menu-btn { width: 44px; min-height: 40px; }
+
+/* Pedidos: etapas con cantidad y un solo paso siguiente por fila */
+.stage-tabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid #e7e0d8; }
+.stage-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: #57534e; font: inherit; font-size: 0.92rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.stage-tab:hover { color: #1c1917; }
+.stage-tab.is-on { border-bottom-color: #be123c; color: #1c1917; font-weight: 700; }
+.stage-tab-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #eceae7; color: #44403c; font-size: 0.76rem; font-weight: 700; text-align: center; }
+.stage-tab.is-on .stage-tab-count { background: #ffe4e6; color: #9f1239; }
+.pedidos-sound { flex: 0 0 auto; width: 44px; min-height: 42px; padding: 0; border: 1px solid #d6d3d1; border-radius: 10px; background: #fff; font-size: 1rem; cursor: pointer; }
+.pedidos-sound.is-on { border-color: #86efac; background: #f0fdf4; }
+.pedidos-empty { padding: 32px 12px; text-align: center; color: #78716c; }
+.pedido-next { min-height: 34px; padding: 0 12px; border: 1px solid #d6d3d1; border-radius: 8px; background: #fff; color: #292524; font: inherit; font-size: 0.8rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.pedido-next.is-prep { border-color: #1d4ed8; background: #1d4ed8; color: #fff; }
+.pedido-next.is-ship { border-color: #047857; background: #047857; color: #fff; }
+.pedido-next:hover { filter: brightness(0.95); }
+.pedido-next:disabled { opacity: 0.6; cursor: wait; }
+.stage-tab:focus-visible, .pedidos-sound:focus-visible, .pedido-next:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.history-tag.is-pickup { background: #e0f2fe; color: #075985; }
+.history-tag.is-local, .history-tag.is-ship { background: #f5f5f4; color: #57534e; }
+.history-tag.is-stage-prep { background: #dbeafe; color: #1e40af; }
+.history-tag.is-stage-ship { background: #ede9fe; color: #5b21b6; }
+.history-tag.is-stage-sent { background: #d1fae5; color: #065f46; }
+.pedido-vendor { max-width: 100%; }
+.pedido-vendor span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pedido-route { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 0.9rem; color: #1c1917; }
+.pedido-route span { color: #78716c; }
+.pedido-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.pedido-card-foot .pedido-vendor { flex: 0 1 auto; min-width: 0; min-height: 40px; font-size: 0.88rem; }
+.pedido-card-foot .history-actions { flex: 0 0 auto; }
+.pedido-card-foot .pedido-next { min-height: 42px; padding: 0 16px; font-size: 0.92rem; }
+.pedido-card-foot .row-menu-btn { width: 44px; min-height: 42px; }
+.pedidos-prep-warning { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #f9a8d4; border-radius: 10px; background: #fdf2f8; color: #9d174d; font-size: 0.9rem; font-weight: 600; }
+@media (max-width: 480px) {
+  .stage-tab { flex: 1 1 auto; justify-content: center; gap: 5px; padding: 0 4px; font-size: 0.84rem; }
+}

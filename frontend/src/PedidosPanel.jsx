@@ -1,7 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { activeFilterChips, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
 import { FilterChips, FilterMenu, FilterSelect, ScopedSearch } from './QuoteFilters';
-import { statusFilterOptions, statusOptionsFor } from './quoteStatus';
+import RowMenu from './RowMenu';
+import { WhatsAppIcon } from './WhatsAppIcon';
+import { CARDS_MAX_WIDTH, ageText, whatsappLink } from './historyRow';
+import { STAGES, canSkipChecklist, deliveryInfo, labelNotes, pedidoUrgency, sortStage, stageOf, waitingSince, withPackKeys } from './pedidoRules';
 import jsPDF from 'jspdf';
 import logo from './assets/logo.png';
 import { buildAccessForUser, canAccessPanel, normalizeRole } from './roleAccess';
@@ -36,18 +39,12 @@ if (typeof window !== 'undefined') {
 const ALERT_SOUND_PREF_KEY = 'pcx.pedidosAlertSound';
 const PEDIDOS_POLL_MS = 30000;
 
-// Pedidos empieza donde termina la cotización: no ofrece volver a «Cotizado».
-const PEDIDO_STATUS_OPTIONS = ['Pagado', 'Embalado', 'Enviado'];
-
-function PedidosPanel({ token, role, access, onStatusUpdated }) {
+function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
   const toast = useToast();
   const [pedidos, setPedidos] = useState([]);
-  const [filteredPedidos, setFilteredPedidos] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [searchScope, setSearchScope] = useState('all');
-  const [statusFilter, setStatusFilter] = useState('');
-  // Los enviados ya no son trabajo pendiente: se ocultan salvo que se pidan.
-  const [showSent, setShowSent] = useState(false);
+  const [stage, setStage] = useState('prep');
   const [vendorFilter, setVendorFilter] = useState('');
   const [warehouseFilter, setWarehouseFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -56,7 +53,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
   const [prepModal, setPrepModal] = useState(null);
   const [labelCopies, setLabelCopies] = useState(1);
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+    typeof window !== 'undefined' ? window.innerWidth <= CARDS_MAX_WIDTH : false
   );
   // Live alert when a pedido turns Pagado: sound + toast (+ system
   // notification if the tab is in background and permission was granted).
@@ -78,7 +75,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
   const isAlmacenLider = normalizedRole === 'almacen lider';
   const isAdmin = normalizedRole === 'admin';
   const canFilterByWarehouse = isAlmacenLider || isAdmin;
-  const canManageStatus = canAccessPanel(panelAccess, 'pedidosIndividual') || canViewPedidosGlobal;
+  const canSkip = canSkipChecklist(role);
   const vendorOptions = useMemo(() => {
     const uniqueVendors = new Set();
     for (const quote of pedidos) {
@@ -88,7 +85,6 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
     return Array.from(uniqueVendors).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
   }, [pedidos]);
 
-  const normalizePhone = (phone = '') => String(phone).replace(/\D/g, '');
   const normalizeText = (value = '') =>
     String(value || '')
       .toLowerCase()
@@ -126,19 +122,12 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
     if (normalizedName.toUpperCase() === sku) return `${sku} - Componente`;
     return `${sku} - ${normalizedName}`;
   };
-  const buildWhatsAppLink = (phone = '') => {
-    const digits = normalizePhone(phone);
-    if (!digits) return null;
-    const withCountry = digits.startsWith('591') ? digits : `591${digits}`;
-    return `https://wa.me/${withCountry}`;
-  };
-
   useEffect(() => {
     fetchPedidos();
   }, [token, role]);
 
   useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth <= 768);
+    const onResize = () => setIsMobile(window.innerWidth <= CARDS_MAX_WIDTH);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -189,17 +178,17 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
     }
   };
 
+  // Una respuesta que salió antes del último cambio no lo pisa.
+  const fetchSeqRef = useRef(0);
   const fetchPedidos = async ({ silent = false } = {}) => {
+    fetchSeqRef.current += 1;
+    const seq = fetchSeqRef.current;
     if (!silent) setLoading(true);
     try {
       const useTeamView = canViewPedidosGlobal;
       const data = await apiRequest(`/api/quotes${useTeamView ? '?team=true' : ''}`, { token });
-      const filtered = data.filter((q) =>
-        q.status === 'Confirmado' ||
-        q.status === 'Pagado' ||
-        q.status === 'Embalado' ||
-        q.status === 'Enviado'
-      );
+      if (seq !== fetchSeqRef.current) return;
+      const filtered = data.filter((q) => stageOf(q.status));
 
       const pagadoIds = new Set(filtered.filter((q) => q.status === 'Pagado').map((q) => q.id));
       if (knownPagadoIdsRef.current) {
@@ -209,8 +198,6 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
       knownPagadoIdsRef.current = pagadoIds;
 
       setPedidos(filtered);
-      setFilteredPedidos(filtered);
-      if (!silent) setCurrentPage(1);
     } catch (err) {
       if (!silent) {
         setError(err.message);
@@ -257,49 +244,36 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
     }
   };
 
-  // Apply filters (cliente/teléfono + vendedor + estado + almacén)
-  useEffect(() => {
-    let filtered = pedidos;
+  // Vendedor y almacén aplican a todo; la búsqueda mira las tres etapas.
+  const searching = Boolean(searchTerm.trim());
+  const matching = useMemo(() => {
+    const rows = pedidos.filter((q) => (!vendorFilter || String(q.vendor || '').trim() === vendorFilter)
+      && (!warehouseFilter || canonicalWarehouse(q.store_location) === warehouseFilter));
+    return searching ? rankQuoteSearch(rows.filter((q) => matchesQuoteSearch(q, searchTerm, searchScope)), searchTerm, searchScope) : rows;
+  }, [pedidos, vendorFilter, warehouseFilter, searching, searchTerm, searchScope]);
+  const visiblePedidos = useMemo(
+    () => (searching ? matching : sortStage(matching.filter((q) => stageOf(q.status) === stage), stage)),
+    [matching, searching, stage]
+  );
+  // Solo cambiar lo que se busca vuelve a la página 1, no la recarga de datos.
+  useEffect(() => { setCurrentPage(1); }, [searchTerm, searchScope, stage, vendorFilter, warehouseFilter]);
 
-    if (searchTerm.trim()) {
-      filtered = rankQuoteSearch(filtered.filter((q) => matchesQuoteSearch(q, searchTerm, searchScope)), searchTerm, searchScope);
-    }
-
-    if (vendorFilter) {
-      filtered = filtered.filter((q) => String(q.vendor || '').trim() === vendorFilter);
-    }
-
-    if (statusFilter) {
-      filtered = filtered.filter(q => q.status === statusFilter);
-    } else if (!showSent) {
-      filtered = filtered.filter((q) => q.status !== 'Enviado');
-    }
-
-    if (warehouseFilter) {
-      filtered = filtered.filter((q) => canonicalWarehouse(q.store_location) === warehouseFilter);
-    }
-
-    setFilteredPedidos(filtered);
-    setCurrentPage(1);
-  }, [searchTerm, searchScope, statusFilter, vendorFilter, warehouseFilter, showSent, pedidos]);
-
+  const openStage = (key) => {
+    setSearchTerm('');
+    setStage(key);
+  };
   const clearMenuFilters = () => {
-    setShowSent(false);
-    setStatusFilter('');
     setVendorFilter('');
     setWarehouseFilter('');
   };
-  const filterChips = activeFilterChips({ search: searchTerm, scope: searchScope, vendor: vendorFilter, status: statusFilter, warehouse: warehouseFilter });
-  // La búsqueda ya se ve en su caja: no se repite como etiqueta.
-  const menuChips = [...filterChips.filter((chip) => chip.key !== 'search'), ...(showSent ? [{ key: 'sent', label: 'Con enviados' }] : [])];
+  const menuChips = activeFilterChips({ vendor: vendorFilter, warehouse: warehouseFilter });
   const removeFilter = (key) => {
-    if (key === 'sent') setShowSent(false);
     if (key === 'vendor') setVendorFilter('');
-    if (key === 'status') setStatusFilter('');
     if (key === 'warehouse') setWarehouseFilter('');
   };
 
-  const handleStatusChange = async (quoteId, newStatus) => {
+  const handleStatusChange = async (quoteId, newStatus, { checkedKeys } = {}) => {
+    const body = { status: newStatus, ...(checkedKeys ? { checked_keys: checkedKeys } : {}) };
     setUpdatingId(quoteId);
     // Don't alert over a change this same user just made.
     if (newStatus === 'Pagado' && knownPagadoIdsRef.current) {
@@ -313,16 +287,11 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
           options: {
             method: 'PATCH',
             token,
-            body: { status: newStatus },
+            body,
             retries: 0
           }
         });
         setPedidos((prev) => prev.map((q) => (
-          q.id === quoteId
-            ? { ...q, status: newStatus, sync_status: 'queued', sync_action_id: actionId }
-            : q
-        )));
-        setFilteredPedidos((prev) => prev.map((q) => (
           q.id === quoteId
             ? { ...q, status: newStatus, sync_status: 'queued', sync_action_id: actionId }
             : q
@@ -334,14 +303,16 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
       await apiRequest(`/api/quotes/${quoteId}/status`, {
         method: 'PATCH',
         token,
-        body: { status: newStatus }
+        body
       });
 
       if (typeof onStatusUpdated === 'function') {
         onStatusUpdated();
       }
-      await fetchPedidos();
-      toast.success('Estado actualizado correctamente');
+      setPedidos((prev) => prev.map((q) => (q.id === quoteId ? { ...q, status: newStatus } : q)));
+      fetchPedidos({ silent: true });
+      const target = STAGES.find((item) => item.key === stageOf(newStatus));
+      toast.success(`Pedido #${quoteId}: pasó a ${target?.label || newStatus}`);
       return true;
     } catch (err) {
       toast.error('Error al actualizar estado: ' + err.message);
@@ -411,6 +382,12 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
         isCheckable: true
       });
     }
+    const gifts = Array.isArray(quote?.gift_items) && quote.gift_items.length > 0
+      ? quote.gift_items
+      : (quote?.gift_name || quote?.gift_sku ? [{ name: quote.gift_name, sku: quote.gift_sku, qty: quote.gift_qty }] : []);
+    for (const gift of gifts) {
+      expanded.push({ displayName: `REGALO — ${gift.name || gift.sku}`, sku: gift.sku, qty: gift.qty, isCheckable: true, isGift: true });
+    }
     return expanded;
   };
 
@@ -441,7 +418,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
       ? quote.alternative_phone.trim()
       : (quote?.customer_phone || '—'),
     destination: destinationLabel(quote),
-    notes: quote?.shipping_notes ? String(quote.shipping_notes).trim() : ''
+    notes: labelNotes(quote)
   });
 
   const openPrep = async (quote) => {
@@ -452,13 +429,14 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
       items = normalizeChecklistItems(checklistPayload?.items || []);
     } catch (err) {
       console.warn('No se pudo cargar checklist expandido, usando fallback local:', err);
-      items = normalizeChecklistItems(buildChecklistItemsFromQuote(quote));
+      items = withPackKeys(normalizeChecklistItems(buildChecklistItemsFromQuote(quote)));
     }
     if (items.length === 0) {
       toast.error('Este pedido no tiene productos.');
       return;
     }
-    const checked = items.map((item) => (item.isCheckable ? false : true));
+    const packed = stageOf(quote.status) !== 'prep';
+    const checked = items.map((item) => packed || !item.isCheckable || item.checked === true);
     const promoSections = Array.isArray(checklistPayload?.promo_sections) ? checklistPayload.promo_sections : [];
     setLabelCopies(1);
     setPrepModal({
@@ -467,25 +445,55 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
       checked,
       promoSections,
       delivery: checklistPayload?.delivery || null,
-      packed: quote.status === 'Embalado' || quote.status === 'Enviado'
+      packed
     });
   };
 
-  const toggleItem = (index) => {
-    setPrepModal(prev => {
-      if (!prev?.items?.[index]?.isCheckable) return prev;
-      const newChecked = [...prev.checked];
-      newChecked[index] = !newChecked[index];
-      return { ...prev, checked: newChecked };
-    });
+  // Cada marca se guarda al tocarla: cerrar la ventana no pierde el avance.
+  const toggleItem = async (index) => {
+    const item = prepModal?.items?.[index];
+    if (!item?.isCheckable || prepModal.packed) return;
+    const quoteId = prepModal.quote.id;
+    const next = !prepModal.checked[index];
+    const apply = (value) => setPrepModal((prev) => (prev?.quote?.id === quoteId
+      ? { ...prev, checked: prev.checked.map((old, i) => (i === index ? value : old)) }
+      : prev));
+    apply(next);
+    if (!isOnline) return;
+    try {
+      await apiRequest(`/api/quotes/${quoteId}/checklist`, { method: 'PATCH', token, body: { key: item.key, checked: next } });
+    } catch (err) {
+      apply(!next);
+      toast.error(err.message || 'No se pudo guardar la marca');
+    }
   };
 
   const confirmPacking = async () => {
     const quoteId = prepModal?.quote?.id;
     if (!quoteId) return;
-    const ok = await handleStatusChange(quoteId, 'Embalado');
+    const checkedKeys = prepModal.items.filter((item, i) => item.isCheckable && prepModal.checked[i]).map((item) => item.key);
+    const ok = await handleStatusChange(quoteId, 'Embalado', { checkedKeys });
     if (ok) {
       setPrepModal((prev) => (prev ? { ...prev, packed: true } : prev));
+    }
+  };
+
+  // «Para revisar»: la misma marca de Historial, para que Admin decida.
+  const canClearReview = (quote) => isAdmin || (userId != null && Number(quote.review_flag_by) === Number(userId));
+  const toggleReview = async (quote) => {
+    const clear = Boolean(quote.review_flag_at);
+    let note = '';
+    if (clear) {
+      if (!window.confirm(`¿Quitar la marca «Para revisar» del pedido #${quote.id}?`)) return;
+    } else {
+      note = window.prompt(`Marcar el pedido #${quote.id} para que Admin lo revise.\n\n¿Qué pasa con él? (opcional)`, '');
+      if (note === null) return;
+    }
+    try {
+      const out = await apiRequest(`/api/quotes/${quote.id}/review-flag`, { method: 'POST', token, body: clear ? { clear: true } : { note } });
+      setPedidos((prev) => prev.map((q) => (q.id === quote.id ? { ...q, review_flag_at: out.review_flag_at, review_flag_note: out.review_flag_note, review_flag_by: out.review_flag_by, review_flag_by_name: out.review_flag_by_name } : q)));
+    } catch (err) {
+      toast.error(err.message || 'No se pudo marcar el pedido');
     }
   };
 
@@ -568,16 +576,15 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
   if (error) return <div style={{ color: '#dc2626', textAlign: 'center', padding: '50px' }}>Error: {error}</div>;
 
   // Pagination logic
-  const totalPedidos = filteredPedidos.length;
-  const totalPages = Math.ceil(totalPedidos / pedidosPerPage);
-  const startIndex = (currentPage - 1) * pedidosPerPage;
+  const totalPedidos = visiblePedidos.length;
+  const totalPages = Math.max(1, Math.ceil(totalPedidos / pedidosPerPage));
+  const page = Math.min(currentPage, totalPages);
+  const startIndex = (page - 1) * pedidosPerPage;
   const endIndex = Math.min(startIndex + pedidosPerPage, totalPedidos);
-  const currentPedidos = filteredPedidos.slice(startIndex, endIndex);
+  const currentPedidos = visiblePedidos.slice(startIndex, endIndex);
 
-  const goToPage = (page) => {
-    if (page >= 1 && page <= totalPages) {
-      setCurrentPage(page);
-    }
+  const goToPage = (next) => {
+    if (next >= 1 && next <= totalPages) setCurrentPage(next);
   };
 
   const formatPedidoDate = (value) => {
@@ -589,203 +596,150 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
     }
   };
 
-  const actionButtons = (quote, compact = false) => (
-    <div className="pedidos-action-buttons">
-      <button
-        type="button"
-        className={`btn pedidos-action-btn pedidos-action-btn--prep ${compact ? 'is-compact' : ''}`}
-        onClick={() => openPrep(quote)}
-        title={quote.status === 'Enviado' ? 'Ver la etiqueta de envío' : 'Lista de empaque y etiqueta de envío'}
-      >
-        {quote.status === 'Enviado' ? 'Etiqueta' : 'Preparar'}
-      </button>
-    </div>
-  );
+  // Un solo paso siguiente por pedido; las correcciones van en «⋯».
+  const renderActions = (quote) => {
+    const at = stageOf(quote.status);
+    const busy = updatingId === quote.id;
+    const items = [
+      at === 'ship' && { key: 'label', icon: '🏷️', label: 'Ver lista y etiqueta', onClick: () => openPrep(quote) },
+      at === 'prep' && canSkip && {
+        key: 'skip', icon: '⏭️', label: 'Embalado sin lista', disabled: busy,
+        onClick: () => { if (window.confirm(`¿Pasar el pedido #${quote.id} a Embalado sin completar la lista?`)) handleStatusChange(quote.id, 'Embalado'); }
+      },
+      at === 'ship' && { key: 'back', icon: '↩️', label: 'Volver a Por preparar', disabled: busy, onClick: () => handleStatusChange(quote.id, 'Pagado') },
+      at === 'sent' && { key: 'back', icon: '↩️', label: 'Volver a Por enviar', disabled: busy, onClick: () => handleStatusChange(quote.id, 'Embalado') },
+      (!quote.review_flag_at || canClearReview(quote)) && { key: 'review', icon: '🚩', label: quote.review_flag_at ? 'Quitar «para revisar»' : 'Marcar para revisar', onClick: () => toggleReview(quote) }
+    ].filter(Boolean);
+    return (
+      <div className="history-actions">
+        {at === 'ship'
+          ? <button type="button" className="pedido-next is-ship" disabled={busy} onClick={() => handleStatusChange(quote.id, 'Enviado')}>{busy ? 'Guardando…' : 'Marcar enviado'}</button>
+          : <button type="button" className={`pedido-next is-${at}`} disabled={busy} onClick={() => openPrep(quote)}>{at === 'sent' ? 'Etiqueta' : 'Preparar'}</button>}
+        <RowMenu label={`Más acciones del pedido ${quote.id}`} items={items} />
+      </div>
+    );
+  };
+  const reviewTitle = (quote) => `Para revisar${quote.review_flag_by_name ? ` · la marcó ${quote.review_flag_by_name}` : ''}${quote.review_flag_note ? ` · ${quote.review_flag_note}` : ''}`;
+  const renderTags = (quote) => {
+    const delivery = deliveryInfo(quote);
+    return (
+      <>
+        {searching && <span className={`history-tag is-stage-${stageOf(quote.status)}`}>{STAGES.find((item) => item.key === stageOf(quote.status))?.label}</span>}
+        {delivery && <span className={`history-tag is-${delivery.kind}`}>{delivery.text}</span>}
+        {quote.review_flag_at && <span className="history-tag is-review" title={reviewTitle(quote)}>🚩 {quote.review_flag_note || 'Para revisar'}</span>}
+        {quote.sync_status === 'queued' && <span className="history-tag">En cola</span>}
+      </>
+    );
+  };
+  const renderVendor = (quote) => (quote.vendor_phone ? (
+    <a href={whatsappLink(quote.vendor_phone)} target="_blank" rel="noopener noreferrer" className="history-phone-link pedido-vendor" title={`Escribir a ${quote.vendor || 'su vendedor'}`}>
+      <WhatsAppIcon /><span>{quote.vendor || '—'}</span>
+    </a>
+  ) : <span className="history-cell-truncate">{quote.vendor || '—'}</span>);
+  const destinationTitle = (quote) => [quote.ciudad, quote.provincia ? `Prov. ${quote.provincia}` : '', quote.department].filter(Boolean).join(' · ');
+  const urgencyClass = (quote) => `is-${pedidoUrgency(quote) || 'calm'}`;
 
   return (
     <div className="container">
-      <div className="pedidos-title-row">
-        <button
-          type="button"
-          className={`pedidos-sound-toggle ${alertSoundOn ? 'is-on' : ''}`}
-          onClick={toggleAlertSound}
-          title="Sonido y aviso cuando un pedido pasa a Pagado"
-        >
-          {alertSoundOn ? '🔔 Alerta de pagados: activa' : '🔕 Alerta de pagados: apagada'}
-        </button>
-      </div>
-
-      {/* Filter Bar - exact same style as QuoteHistory */}
       <div className="filter-bar">
         <ScopedSearch
           term={searchTerm} scope={searchScope} onTerm={setSearchTerm} onScope={setSearchScope}
-          count={filterChips.length > 0 ? `${filteredPedidos.length} de ${pedidos.length}` : ''}
+          count={searching ? `${totalPedidos} de ${pedidos.length}` : ''}
         />
         <FilterMenu active={menuChips.length} onClear={clearMenuFilters}>
           <FilterSelect label="Vendedor" value={vendorFilter} onChange={setVendorFilter} options={[{ key: '', label: 'Todos' }, ...vendorOptions.map((v) => ({ key: v, label: v }))]} />
-          <FilterSelect label="Estado" value={statusFilter} onChange={setStatusFilter} options={[{ key: '', label: 'Todos' }, ...statusFilterOptions(pedidos, PEDIDO_STATUS_OPTIONS).map((v) => ({ key: v, label: v }))]} />
           {canFilterByWarehouse && (
             <FilterSelect label="Almacén" value={warehouseFilter} onChange={setWarehouseFilter} options={[{ key: '', label: 'Todos' }, { key: 'Santa Cruz', label: 'Santa Cruz' }, { key: 'Cochabamba', label: 'Cochabamba' }]} />
           )}
-          <label className="pedidos-show-sent" title="Los pedidos enviados ya no son trabajo pendiente; márcalo para verlos">
-            <input type="checkbox" checked={showSent} onChange={(e) => setShowSent(e.target.checked)} />
-            Mostrar enviados
-          </label>
         </FilterMenu>
+        <button
+          type="button"
+          className={`pedidos-sound ${alertSoundOn ? 'is-on' : ''}`}
+          aria-pressed={alertSoundOn}
+          aria-label="Alerta de pedidos pagados"
+          title={alertSoundOn ? 'Alerta de pagados activa: suena cuando entra un pedido pagado' : 'Alerta de pagados apagada'}
+          onClick={toggleAlertSound}
+        >
+          {alertSoundOn ? '🔔' : '🔕'}
+        </button>
       </div>
       <FilterChips chips={menuChips} onRemove={removeFilter} />
 
+      <div className="stage-tabs" role="group" aria-label="Etapa del pedido">
+        {STAGES.map((item) => (
+          <button key={item.key} type="button" className={`stage-tab ${!searching && stage === item.key ? 'is-on' : ''}`} aria-pressed={!searching && stage === item.key} onClick={() => openStage(item.key)}>
+            {item.label}<span className="stage-tab-count">{matching.filter((q) => stageOf(q.status) === item.key).length}</span>
+          </button>
+        ))}
+      </div>
+
       {totalPedidos === 0 ? (
-        <p style={{ textAlign: 'center', color: '#78716c' }}>No hay pedidos pendientes que coincidan con la búsqueda.</p>
+        <p className="pedidos-empty">{searching || menuChips.length > 0 ? 'Ningún pedido coincide con lo que buscas.' : STAGES.find((item) => item.key === stage).empty}</p>
       ) : (
         <>
           {isMobile ? (
-            <div className="mobile-cards-list" style={{ marginBottom: '16px' }}>
+            <div className="history-cards">
               {currentPedidos.map((quote) => (
-                <div key={quote.id} className="mobile-card">
-                  <div className="mobile-card-header">
-                    <span className="mobile-card-id">Pedido #{quote.id}</span>
-                    <span className="mobile-card-total">{quote.status}</span>
+                <div key={quote.id} className={`history-card ${urgencyClass(quote)}`}>
+                  <div className="history-client">
+                    <strong className="history-client-name">{quote.customer_name || '—'}</strong>
+                    {renderTags(quote)}
                   </div>
-
-                  <div className="mobile-card-body">
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Vendedor</span>
-                      {quote.vendor_phone ? (
-                        <a
-                          href={buildWhatsAppLink(quote.vendor_phone)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: '#25D366', textDecoration: 'none', fontWeight: '600' }}
-                        >
-                          {quote.vendor || '—'}
-                        </a>
-                      ) : (
-                        <span>{quote.vendor || '—'}</span>
-                      )}
-                    </div>
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Cliente</span>
-                      <span>{quote.customer_name || '—'}</span>
-                    </div>
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Teléfono</span>
-                      <span>{quote.customer_phone || '—'}</span>
-                    </div>
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Ubicación</span>
-                      <span>{destinationLabel(quote)}</span>
-                    </div>
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Almacén</span>
-                      <span>{quote.store_location || '—'}</span>
-                    </div>
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Fecha</span>
-                      <span>{formatPedidoDate(quote.created_at)}</span>
-                    </div>
+                  <div className="history-card-meta">
+                    <span>#{quote.id}</span>
+                    <span title={formatPedidoDate(waitingSince(quote))}>Pagado {ageText(waitingSince(quote), Date.now(), 'recién') || formatPedidoDate(waitingSince(quote))}</span>
+                    <span>{quote.customer_phone || '—'}</span>
                   </div>
-
-                  <div className="mobile-card-actions">
-                    <select
-                      className="mobile-select"
-                      value={quote.status}
-                      onChange={(e) => handleStatusChange(quote.id, e.target.value)}
-                      disabled={updatingId === quote.id}
-                    >
-                      {statusOptionsFor(quote.status, canManageStatus ? PEDIDO_STATUS_OPTIONS : undefined).map((item) => <option key={item} value={item}>{item}</option>)}
-                    </select>
-                    {actionButtons(quote, true)}
+                  <div className="pedido-route"><strong>{destinationLabel(quote)}</strong><span>desde {quote.store_location || '—'}</span></div>
+                  <div className="pedido-card-foot">
+                    {renderVendor(quote)}
+                    {renderActions(quote)}
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <div className="pedidos-table-wrap">
-              <table className="pedidos-table">
+            <div className="history-table-wrap">
+              <table className="history-table">
                 <colgroup>
-                  <col style={{ width: '5%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '15%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '14%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '11%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '13%' }} />
+                  <col style={{ width: '70px' }} />
+                  <col />
+                  <col style={{ width: '20%' }} />
+                  <col style={{ width: '16%' }} />
+                  <col style={{ width: '126px' }} />
+                  <col style={{ width: '196px' }} />
                 </colgroup>
                 <thead>
                   <tr>
-                    <th className="pedidos-th center">ID</th>
-                    <th className="pedidos-th center">Vendedor</th>
-                    <th className="pedidos-th center">Cliente</th>
-                    <th className="pedidos-th center">Teléfono</th>
-                    <th className="pedidos-th center">Destino</th>
-                    <th className="pedidos-th center">Almacén</th>
-                    <th className="pedidos-th center">Estado</th>
-                    <th className="pedidos-th center">Fecha</th>
-                    <th className="pedidos-th center">Acciones</th>
+                    <th className="history-th">N.º</th>
+                    <th className="history-th">Cliente</th>
+                    <th className="history-th">Destino</th>
+                    <th className="history-th">Vendedor</th>
+                    <th className="history-th">Pagado</th>
+                    <th className="history-th is-right">Siguiente paso</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {currentPedidos.map(quote => (
-                    <tr key={quote.id} className="pedidos-row">
-                      <td className="pedidos-td center nowrap">{quote.id}</td>
-                      <td className="pedidos-td center" title={quote.vendor || '—'}>
-                        {quote.vendor_phone ? (
-                          <a
-                            href={buildWhatsAppLink(quote.vendor_phone)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="pedidos-vendor-link"
-                          >
-                            <span className="pedidos-cell-truncate">{quote.vendor || '—'}</span>
-                          </a>
-                        ) : (
-                          <span className="pedidos-cell-truncate">{quote.vendor || '—'}</span>
-                        )}
+                  {currentPedidos.map((quote) => (
+                    <tr key={quote.id} className={`history-row ${urgencyClass(quote)}`}>
+                      <td className="history-td nowrap">{quote.id}</td>
+                      <td className="history-td">
+                        <div className="history-client">
+                          <span className="history-client-name" title={quote.customer_name || ''}>{quote.customer_name || '—'}</span>
+                          {renderTags(quote)}
+                        </div>
+                        <small className="history-sub">{quote.customer_phone || ''}</small>
                       </td>
-                      <td className="pedidos-td center" title={quote.customer_name || '—'}>
-                        <span className="pedidos-cell-truncate">{quote.customer_name || '—'}</span>
+                      <td className="history-td" title={destinationTitle(quote)}>
+                        <span className="history-cell-truncate">{destinationLabel(quote)}</span>
+                        <small className="history-sub">desde {quote.store_location || '—'}</small>
                       </td>
-                      <td className="pedidos-td center nowrap">
-                        {quote.customer_phone || '—'}
+                      <td className="history-td">{renderVendor(quote)}</td>
+                      <td className="history-td history-td-date">
+                        <span className="history-age">{ageText(waitingSince(quote), Date.now(), 'recién') || '—'}</span>
+                        <small className="history-sub">{formatPedidoDate(waitingSince(quote))}</small>
                       </td>
-                      <td
-                        className="pedidos-td center"
-                        title={[quote.ciudad, quote.provincia ? `Prov. ${quote.provincia}` : '', quote.department]
-                          .filter(Boolean).join(' · ') || '—'}
-                      >
-                        <span className="pedidos-cell-truncate">{destinationCity(quote) || '—'}</span>
-                      </td>
-                      <td className="pedidos-td center" title={quote.store_location || '—'}>
-                        <span className="pedidos-cell-truncate">{quote.store_location || '—'}</span>
-                      </td>
-                      <td className="pedidos-td center">
-                        <select
-                          value={quote.status}
-                          onChange={(e) => handleStatusChange(quote.id, e.target.value)}
-                          disabled={updatingId === quote.id}
-                          className="pedidos-status-select"
-                          style={{
-                            background: quote.status === 'Enviado' ? '#047857' :
-                                        quote.status === 'Embalado' ? '#8b5cf6' :
-                                        quote.status === 'Pagado' ? '#3b82f6' :
-                                        quote.status === 'Confirmado' ? '#f59e0b' :
-                                        '#a8a29e',
-                            color: 'white',
-                            cursor: updatingId === quote.id ? 'not-allowed' : 'pointer'
-                          }}
-                        >
-                          {statusOptionsFor(quote.status, canManageStatus ? PEDIDO_STATUS_OPTIONS : undefined).map((item) => <option key={item} value={item}>{item}</option>)}
-                        </select>
-                      </td>
-                      <td className="pedidos-td center pedidos-td-date">
-                        {formatPedidoDate(quote.created_at)}
-                      </td>
-                      <td className="pedidos-td center">
-                        {actionButtons(quote, false)}
-                      </td>
+                      <td className="history-td is-right">{renderActions(quote)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -804,34 +758,34 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
               flexWrap: 'wrap'
             }}>
               <button
-                onClick={() => goToPage(currentPage - 1)}
-                disabled={currentPage === 1}
+                onClick={() => goToPage(page - 1)}
+                disabled={page === 1}
                 style={{
                   padding: '10px 16px',
-                  background: currentPage === 1 ? '#e7e0d8' : '#3b82f6',
-                  color: currentPage === 1 ? '#a8a29e' : 'white',
+                  background: page === 1 ? '#e7e0d8' : '#3b82f6',
+                  color: page === 1 ? '#a8a29e' : 'white',
                   border: 'none',
                   borderRadius: '6px',
-                  cursor: currentPage === 1 ? 'not-allowed' : 'pointer'
+                  cursor: page === 1 ? 'not-allowed' : 'pointer'
                 }}
               >
                 Anterior
               </button>
 
               <span style={{ color: '#78716c' }}>
-                Página {currentPage} de {totalPages}
+                Página {page} de {totalPages}
               </span>
 
               <button
-                onClick={() => goToPage(currentPage + 1)}
-                disabled={currentPage === totalPages}
+                onClick={() => goToPage(page + 1)}
+                disabled={page === totalPages}
                 style={{
                   padding: '10px 16px',
-                  background: currentPage === totalPages ? '#e7e0d8' : '#3b82f6',
-                  color: currentPage === totalPages ? '#a8a29e' : 'white',
+                  background: page === totalPages ? '#e7e0d8' : '#3b82f6',
+                  color: page === totalPages ? '#a8a29e' : 'white',
                   border: 'none',
                   borderRadius: '6px',
-                  cursor: currentPage === totalPages ? 'not-allowed' : 'pointer'
+                  cursor: page === totalPages ? 'not-allowed' : 'pointer'
                 }}
               >
                 Siguiente
@@ -871,6 +825,10 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
                   ✕
                 </button>
               </div>
+
+              {quote.review_flag_at && (
+                <div className="pedidos-prep-warning" role="alert">🚩 {reviewTitle(quote)}. Consulta con Admin antes de embalar.</div>
+              )}
 
               <div className="pedidos-prep-grid">
                 {/* ── Lista de chequeo ── */}
@@ -929,6 +887,7 @@ function PedidosPanel({ token, role, access, onStatusUpdated }) {
                             type="checkbox"
                             className="pedidos-check-box"
                             checked={prepModal.checked[index]}
+                            disabled={prepModal.packed}
                             onChange={() => toggleItem(index)}
                           />
                         ) : (

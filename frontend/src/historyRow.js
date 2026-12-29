@@ -1,5 +1,8 @@
 // Reglas de una fila de Historial: qué tan urgente es y hace cuánto llegó.
 
+// Hasta este ancho la tabla no entra junto al menú lateral: van tarjetas.
+export const CARDS_MAX_WIDTH = 1100;
+
 const HOUR = 3600000;
 // La cotización vale 7 días: pasado ese plazo ya no se resalta como atrasada.
 const VALID_HOURS = 7 * 24;
@@ -18,10 +21,10 @@ export const rowUrgency = (quote, { pending = false, unassigned = false, now = D
 };
 
 // «hace 3 h», «hace 5 días». Vacío si la fecha no sirve o es futura.
-export const ageText = (value, now = Date.now()) => {
+export const ageText = (value, now = Date.now(), fresh = 'recién llegó') => {
   const minutes = Math.floor((now - new Date(value ?? NaN).getTime()) / 60000);
   if (!Number.isFinite(minutes) || minutes < 0) return '';
-  if (minutes < 1) return 'recién llegó';
+  if (minutes < 1) return fresh;
   if (minutes < 60) return `hace ${minutes} min`;
   if (minutes < 60 * 48) return `hace ${Math.floor(minutes / 60)} h`;
   const days = Math.floor(minutes / 1440);
