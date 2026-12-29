@@ -1,23 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from './authContext';
 import { apiRequest } from './apiClient';
-import { canUseSandbox, isSandboxActive, setSandboxActive } from './sandbox';
-
-// Chip en la barra superior para entrar al modo sandbox (solo roles habilitados).
-export function SandboxToggle() {
-  const { role } = useAuth();
-  if (!canUseSandbox(role) || isSandboxActive()) return null;
-  return (
-    <button
-      type="button"
-      className="sandbox-toggle"
-      onClick={() => setSandboxActive(true)}
-      title="Entrar al modo de práctica: una copia con datos ficticios, sin tocar el negocio real. Mientras estés dentro verás una franja naranja arriba."
-    >
-      🧪 Entrar a sandbox
-    </button>
-  );
-}
+import { isSandboxActive, setSandboxActive } from './sandbox';
 
 // Franja naranja permanente mientras el sandbox está activo, con reinicio y salida.
 export function SandboxBanner() {

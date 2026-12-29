@@ -67,6 +67,30 @@
   },
   {
     "method": "GET",
+    "path": "/api/nav/summary",
+    "status": 200,
+    "shape": "object"
+  },
+  {
+    "method": "GET",
+    "path": "/api/nav/summary",
+    "status": 200,
+    "shape": "object"
+  },
+  {
+    "method": "GET",
+    "path": "/api/nav/search",
+    "status": 200,
+    "shape": "object"
+  },
+  {
+    "method": "GET",
+    "path": "/api/nav/search",
+    "status": 200,
+    "shape": "object"
+  },
+  {
+    "method": "GET",
     "path": "/api/time-off/mine",
     "status": 200,
     "shape": "array"

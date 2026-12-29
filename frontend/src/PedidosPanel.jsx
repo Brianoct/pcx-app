@@ -251,17 +251,24 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
   // Solo cambiar lo que se busca vuelve a la página 1, no la recarga de datos.
   useEffect(() => { setCurrentPage(1); }, [searchTerm, searchScope, stage, vendorFilter, warehouseFilter]);
 
-  // El QR de la etiqueta abre Pedidos con ese N.º ya buscado.
+  // El QR de la etiqueta y el buscador abren Pedidos con ese N.º ya buscado
+  // (?n=); el Inicio lo abre en una etapa (?etapa=).
   const [searchParams, setSearchParams] = useSearchParams();
   const scannedId = searchParams.get('n');
+  const linkedStage = searchParams.get('etapa');
   useEffect(() => {
-    if (!scannedId) return;
-    if (/^\d+$/.test(scannedId)) {
+    if (!scannedId && !linkedStage) return;
+    if (scannedId && /^\d+$/.test(scannedId)) {
       setSearchScope('id');
       setSearchTerm(scannedId);
+    } else if (STAGES.some((item) => item.key === linkedStage)) {
+      setSearchTerm('');
+      setVendorFilter('');
+      setWarehouseFilter('');
+      setStage(linkedStage);
     }
     setSearchParams({}, { replace: true });
-  }, [scannedId, setSearchParams]);
+  }, [scannedId, linkedStage, setSearchParams]);
 
   const openStage = (key) => {
     setSearchTerm('');

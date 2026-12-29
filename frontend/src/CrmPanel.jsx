@@ -3,6 +3,7 @@
 // vista Embudo (kanban) reutilizando el tablero existente. Los clientes se
 // crean/actualizan solos al cotizar; aquí se trabaja el seguimiento.
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { apiRequest } from './apiClient';
 import { useToast } from './ui/toastContext';
 import PipelineBoard from './crm/PipelineBoard';
@@ -50,7 +51,16 @@ export default function CrmPanel({ token }) {
   const [customers, setCustomers] = useState([]);
   const [dueCount, setDueCount] = useState(0);
   const [loaded, setLoaded] = useState(false);
-  const [search, setSearch] = useState('');
+  // El buscador de la barra abre Clientes con el nombre o celular (?q=).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedSearch = searchParams.get('q');
+  const [search, setSearch] = useState(linkedSearch || '');
+  useEffect(() => {
+    if (!linkedSearch) return;
+    setSearch(linkedSearch);
+    setView('lista');
+    setSearchParams({}, { replace: true });
+  }, [linkedSearch, setSearchParams]);
   const [stageFilter, setStageFilter] = useState('');
   const [dueOnly, setDueOnly] = useState(false);
   // Filtros de Marketing: línea comprada (Acero/Armonía), última compra, ciudad.

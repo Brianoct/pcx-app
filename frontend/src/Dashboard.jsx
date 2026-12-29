@@ -5,10 +5,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest } from './apiClient';
 import { canAccessPanel } from './roleAccess';
-import { allowsAny } from './navConfig';
+import { allowsAny, usesNewHome } from './navConfig';
 import PerformanceDashboard from './PerformanceDashboard';
 import VentasDashboard from './VentasDashboard';
-import HomeTiles from './HomeTiles';
+import Home from './Home';
 import MarketingDashboard from './MarketingDashboard';
 import { useToast } from './ui/toastContext';
 import { areaForRole, AREA_LABELS, boliviaToday, campaignIsActive, formatCampaignDate } from './campaignShared';
@@ -39,11 +39,8 @@ const minuteLabel = (minute) => {
 };
 
 export default function Dashboard({ token, user, role, access, features }) {
-  // Inicio nuevo (en prueba): mosaicos de acceso rápido + cuadro de búsqueda.
-  // Se activa por persona con el permiso inicio_nuevo; el resto sigue viendo
-  // el Inicio de siempre.
-  if (canAccessPanel(access, 'inicio_nuevo')) {
-    return <HomeTiles token={token} user={user} role={role} access={access} features={features} />;
+  if (usesNewHome(access, role)) {
+    return <Home user={user} role={role} access={access} features={features} />;
   }
   // Inicio por área: si el admin activó el Panel de Ventas, el equipo
   // comercial ve su tablero en lugar del Inicio genérico.

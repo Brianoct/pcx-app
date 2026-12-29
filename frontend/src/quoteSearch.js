@@ -79,9 +79,16 @@ export const matchesOrigin = (quote, origin = '') => {
   return true;
 };
 
+// Pedido del sitio que sigue en Cotizado, de las últimas 48 h: la misma regla
+// que cuenta backend/lib/navSummary.js para la campana y el Inicio.
+export const isWebPending = (quote, now = Date.now()) => quote?.status === 'Cotizado'
+  && String(quote?.origen_detalle || '').startsWith('sitio web · ')
+  && quote?.phone_status !== 'equivocado'
+  && now - new Date(quote?.created_at ?? NaN).getTime() < 48 * 3600000;
+
 const shortDay = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '');
 // Etiquetas de los filtros en uso, cada una con la clave que la quita.
-export const activeFilterChips = ({ search = '', scope = 'all', vendor = '', status = '', origin = '', from = '', to = '', warehouse = '', review = false } = {}) => {
+export const activeFilterChips = ({ search = '', scope = 'all', vendor = '', status = '', origin = '', from = '', to = '', warehouse = '', review = false, web = false } = {}) => {
   const chips = [];
   const term = String(search).trim();
   if (term) chips.push({ key: 'search', label: `${scopeOf(scope) === 'all' ? 'Buscar' : SEARCH_SCOPES.find((s) => s.key === scopeOf(scope)).label}: ${term}` });
@@ -92,6 +99,7 @@ export const activeFilterChips = ({ search = '', scope = 'all', vendor = '', sta
   if (from && to) chips.push({ key: 'dates', label: from === to ? `Fecha: ${shortDay(from)}` : `Fechas: ${shortDay(from)} a ${shortDay(to)}` });
   else if (from) chips.push({ key: 'dates', label: `Desde ${shortDay(from)}` });
   else if (to) chips.push({ key: 'dates', label: `Hasta ${shortDay(to)}` });
+  if (web) chips.push({ key: 'web', label: 'Pedidos web sin cerrar (48 h)' });
   if (review) chips.push({ key: 'review', label: 'Para revisar' });
   return chips;
 };

@@ -48,6 +48,11 @@ const battery = [
   // quotes
   ['GET', '/api/quotes', admin],
   ['GET', '/api/quotes', ventas],
+  // menú, campana, Inicio y buscador (por nombre y por número)
+  ['GET', '/api/nav/summary', admin],
+  ['GET', '/api/nav/summary', ventas],
+  ['GET', '/api/nav/search?q=ana', admin],
+  ['GET', '/api/nav/search?q=7000', ventas],
   // time off (canonical paths + legacy aliases)
   ['GET', '/api/time-off/mine', ventas],
   ['GET', '/api/time-off/mine/summary', ventas],

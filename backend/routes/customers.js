@@ -2,8 +2,8 @@ const express = require('express');
 const { pool } = require('../db');
 const { normalizeOrigen, normalizeUso, trimDetalle, USOS, ORIGENES } = require('../lib/segmentacion');
 const { authenticateToken } = require('../lib/authMiddleware');
-const { CUSTOMER_PIPELINE_STAGES, buildCustomerRow, normalizeCustomerPhone, normalizePipelineStage, trimOrNull } = require('../lib/customers');
-const { ROLE_KEYS, normalizeRole, sanitizePanelAccess } = require('../lib/rbac');
+const { CUSTOMER_PIPELINE_STAGES, buildCustomerRow, normalizeCustomerPhone, normalizePipelineStage, resolveCrmScope, trimOrNull } = require('../lib/customers');
+const { ROLE_KEYS, normalizeRole } = require('../lib/rbac');
 const { loadUserContext } = require('../lib/users');
 const { createHttpError } = require('../lib/util');
 
@@ -11,14 +11,6 @@ const router = express.Router();
 
 // CRM: quien cotiza (o maneja cotizaciones) lo usa completo. Marketing entra
 // en modo LECTURA (clientes_lectura): filtra y exporta, no edita nada.
-const resolveCrmScope = (userContext) => {
-  if (normalizeRole(userContext.role || '') === ROLE_KEYS.admin) return 'full';
-  const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
-  if (access.cotizar || access.historial_global || access.historial_individual || access.pedidos_global) return 'full';
-  if (access.clientes_lectura) return 'read';
-  return null;
-};
-
 const ensureCrmAccess = async (req, res, { write = false } = {}) => {
   const userContext = await loadUserContext(req.user.id);
   if (!userContext) {

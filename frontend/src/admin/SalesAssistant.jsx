@@ -809,7 +809,7 @@ function SalesAssistant({ token }) {
     <div
       className={`sales-ia wa ${selectedId ? 'is-chat' : ''} ${aiOpen ? 'is-ai' : ''}`}
       ref={rootRef}
-      style={{ height: `calc(100dvh - ${rootTop}px - 10px)` }}
+      style={{ height: `calc(100dvh - ${rootTop}px - 10px - var(--bottom-nav, 0px))` }}
     >
       <audio ref={calls.audioRef} autoPlay hidden />
       {calls.call && (

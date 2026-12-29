@@ -1,3 +1,4 @@
+const { ROLE_KEYS, normalizeRole, sanitizePanelAccess } = require('./rbac');
 const { pool } = require('../db');
 const { createHttpError } = require('./util');
 
@@ -163,7 +164,17 @@ const markCustomerWonByPhone = async (phone) => {
   }
 };
 
+// Quién ve la cartera de clientes: 'full', 'read' (Marketing) o null.
+const resolveCrmScope = (user) => {
+  if (normalizeRole(user.role || '') === ROLE_KEYS.admin) return 'full';
+  const access = sanitizePanelAccess(user.panel_access, user.role);
+  if (access.cotizar || access.historial_global || access.historial_individual || access.pedidos_global) return 'full';
+  if (access.clientes_lectura) return 'read';
+  return null;
+};
+
 module.exports = {
+  resolveCrmScope,
   CUSTOMER_PIPELINE_STAGES,
   markCustomerWonByPhone,
   buildCustomerRow,
