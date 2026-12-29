@@ -14,7 +14,7 @@ router.get('/api/nav/summary', authenticateToken, async (req, res) => {
     const user = await loadUserContext(req.user.id);
     if (!user) return res.status(401).json({ error: 'Usuario no encontrado' });
     const inboxAccess = await resolveWhatsAppInboxAccess(user);
-    return res.json(await buildNavSummary(pool, user, { inboxAccess }));
+    return res.json(await buildNavSummary(pool, user, { inboxAccess, canEditCustomers: resolveCrmScope(user) === 'full' }));
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: 'No se pudo cargar el resumen' });

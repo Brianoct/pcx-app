@@ -61,12 +61,7 @@ function SyncStatus() {
   );
 }
 
-const todayText = () => {
-  const text = new Intl.DateTimeFormat('es-BO', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  return text.charAt(0).toUpperCase() + text.slice(1);
-};
-
-function TopBar({ displayName, commission, isTopSeller, items, homeGreets, onToggleSidebar }) {
+function TopBar({ commission, isTopSeller, items, onToggleSidebar }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searching, setSearching] = useState(false);
@@ -84,23 +79,15 @@ function TopBar({ displayName, commission, isTopSeller, items, homeGreets, onTog
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  // El Inicio nuevo ya saluda en la página: la barra no lo repite.
-  const isHome = pathname === '/';
-  const bare = isHome && homeGreets;
+  // Inicio ya saluda en la página: la barra no lo repite.
+  const bare = pathname === '/';
 
   return (
     <header className={`topbar ${bare ? 'is-bare' : ''}`}>
       <button type="button" className="topbar-menu-btn" onClick={onToggleSidebar} aria-label="Mostrar u ocultar el menú" title="Mostrar u ocultar el menú">
         <NavIcon name="menu" size={20} />
       </button>
-      {!bare && (isHome ? (
-        <div className="topbar-greet">
-          <h1 className="topbar-title">Hola, {displayName}</h1>
-          <span className="topbar-greet-sub">{todayText()}</span>
-        </div>
-      ) : (
-        <h1 className="topbar-title">{getNavLabel(pathname)}</h1>
-      ))}
+      {!bare && <h1 className="topbar-title">{getNavLabel(pathname)}</h1>}
       <button type="button" className="topbar-search" onClick={() => setSearching(true)} aria-label="Buscar cliente, celular, N.º de pedido o sección">
         <NavIcon name="search" />
         <span className="topbar-search-text">Buscar cliente, celular, N.º de pedido o sección</span>

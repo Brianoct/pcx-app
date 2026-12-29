@@ -1,0 +1,103 @@
+/* Inicio (.hm-*): lo que suma a shell.css. */
+:where(.hm) :is(button, a, select, input):focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.hm-gap { margin-top: 14px; }
+.hm-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-bottom: 10px; }
+.hm .hm-head h2 { margin: 0; }
+.hm-period { display: inline-flex; gap: 8px; }
+.hm-period select { width: auto; min-height: 36px; padding: 0 8px; border: 1px solid var(--shell-line); border-radius: 8px; background: #fff; color: var(--shell-ink); font: inherit; font-size: 0.86rem; }
+.hm-card strong.is-money { font-size: 1.45rem; }
+div.hm-card { border: 1px solid var(--shell-line); background: #fff; }
+.hm-meter { display: block; width: 100%; height: 8px; overflow: hidden; border-radius: 4px; background: #e9ecf1; }
+.hm-meter i { display: block; height: 100%; border-radius: 4px; background: #475569; }
+.hm-card .hm-meter { margin: 8px 0 5px; }
+.hm-card .hm-meter i { background: #15803d; }
+.hm-list h3 { min-height: 32px; }
+.hm-list h3 .stk-link { margin-left: auto; }
+.hm-list h3 .stage-tab-count { margin-left: 2px; }
+.hm-note { margin: 4px 0 8px; color: var(--shell-muted); font-size: 0.83rem; }
+
+.hm-campaign { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 44px; margin-top: 16px; padding: 8px 14px; border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; color: var(--shell-ink); font-size: 0.9rem; font-weight: 400; text-align: left; }
+.hm-campaign > span { flex: 1 1 auto; min-width: 0; }
+.hm-campaign > svg { flex: 0 0 auto; color: var(--shell-muted); }
+.hm-campaign:hover { border-color: #a9b3c1; }
+.hm-campaign.is-now { border-color: #fda4af; background: #fff1f2; }
+.hm-campaign.is-now > svg:first-child { color: #e11d48; }
+
+.hm-row.is-split { gap: 8px; }
+.hm-row.is-split > button { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; justify-content: stretch; gap: 1px 12px; min-height: 46px; padding: 5px 0; border-radius: 6px; background: transparent; color: inherit; font-size: inherit; font-weight: 400; text-align: left; }
+.hm-row.is-split small { max-width: none; }
+.hm-row.is-split em { grid-column: 1 / -1; overflow: hidden; color: var(--shell-muted); font-size: 0.83rem; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.hm-row.is-split > a { flex: 0 0 auto; display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--shell-line); border-radius: 9px; color: #15803d; }
+.hm-row.is-split > a:hover { background: #f0fdf4; }
+
+.hm-bars { margin: 0; padding: 2px 0 6px; }
+.hm-bars > div { display: grid; grid-template-columns: minmax(84px, 130px) minmax(0, 1fr); align-items: center; gap: 12px; min-height: 34px; font-size: 0.88rem; }
+.hm-bars.is-months > div { grid-template-columns: 58px minmax(0, 1fr); }
+.hm-bars dt { color: #3a4658; }
+.hm-bars dd { display: flex; align-items: center; gap: 12px; margin: 0; }
+.hm-bars b { flex: 0 0 auto; min-width: 26px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hm-bars.is-months b { min-width: 84px; font-weight: 500; }
+.hm-bars .is-now :is(dt, b) { font-weight: 700; color: var(--shell-ink); }
+.hm-bars .is-now i { background: #15803d; }
+.hm-bars em { color: var(--shell-danger); font-style: normal; font-weight: 600; }
+
+.hm-table-wrap { overflow-x: auto; }
+.hm-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.hm-table :is(th, td) { padding: 9px 12px 9px 0; border-bottom: 1px solid #eceff3; background: transparent; color: var(--shell-ink); text-align: left; font-weight: 400; white-space: nowrap; }
+.hm-table th { color: var(--shell-muted); font-size: 0.8rem; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.hm-table tr:last-child td { border-bottom: 0; }
+.hm-table small { color: var(--shell-muted); }
+.hm-table td:last-child { color: var(--shell-muted); }
+
+/* Mi día */
+.hm-tasks, .dp-subs { margin: 0; padding: 0; list-style: none; }
+.hm-tasks > li + li { border-top: 1px solid var(--shell-line); }
+.hm-task { display: flex; align-items: center; gap: 10px; min-height: 42px; font-size: 0.9rem; }
+.hm-task > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.hm-task time { flex: 0 0 auto; color: var(--shell-muted); font-size: 0.83rem; font-variant-numeric: tabular-nums; }
+.hm-task time.is-late { color: var(--shell-danger); font-weight: 700; }
+.hm-tasks .is-done .hm-task > span { color: var(--shell-muted); text-decoration: line-through; }
+.hm-tasks .dp-subs { padding: 0 0 8px 34px; }
+.hm-team { margin: 8px 0 6px; color: var(--shell-muted); font-size: 0.83rem; }
+
+/* Piezas del plan que comparten Inicio y Plan del día */
+.dp-check { flex: 0 0 auto; display: inline-grid; place-items: center; width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; border: 2px solid #98a2b1; border-radius: 50%; background: #fff; color: #fff; position: relative; }
+.dp-check::after { content: ''; position: absolute; inset: -10px; }
+.dp-check:hover { border-color: #15803d; }
+.dp-check.is-done { border-color: #15803d; background: #15803d; }
+.dp-check.is-still { border-style: dashed; color: #15803d; }
+.dp-check.is-still::after { content: none; }
+.dp-subs li { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 0.88rem; }
+.dp-subs label { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; color: inherit; font-size: inherit; font-weight: 400; cursor: pointer; }
+.dp-subs input[type="checkbox"] { flex: 0 0 auto; width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: #15803d; }
+.dp-subs .is-done label { color: var(--shell-muted); text-decoration: line-through; }
+.dp-subs small { color: var(--shell-muted); }
+.dp-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0 10px; padding: 8px 12px; border: 1px solid #f5d48a; border-radius: 10px; background: #fffbeb; color: #713f12; font-size: 0.88rem; }
+.dp-pending > span { flex: 0 1 auto; min-width: 0; }
+.dp-pending svg { margin-right: 4px; vertical-align: -3px; }
+.stk-link.is-soft { color: #57534e; font-weight: 400; }
+
+.dp-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dp-add > input { flex: 1 1 260px; min-width: 0; width: auto; min-height: 42px; padding: 0 14px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; color: var(--shell-ink); font: inherit; font-size: 0.95rem; }
+.dp-add > input:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18); }
+.dp-add-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dp-times { display: inline-flex; align-items: center; gap: 6px; color: var(--shell-muted); font-size: 0.86rem; }
+.dp-times select, .dp-field { width: auto; min-height: 40px; padding: 0 10px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; color: var(--shell-ink); font: inherit; font-size: 0.88rem; }
+.dp-field { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; white-space: nowrap; }
+.dp-field:hover { background: #eef1f5; }
+.dp-field.is-on { border-color: var(--shell-dark); }
+.dp-add-btn { min-height: 40px; padding: 0 16px; border-radius: 10px; background: #e11d48; color: #fff; font: inherit; font-size: 0.9rem; font-weight: 700; }
+.dp-add-btn:hover:not(:disabled) { background: #be123c; }
+.dp-add-btn:disabled { background: #e9ecf1; color: #5b6675; opacity: 1; }
+.dp-add.is-small { margin: 8px 0 6px; }
+.dp-add.is-small > input { flex-basis: 180px; }
+.dp-add.is-small .dp-add-more { flex-wrap: nowrap; }
+.dp-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #d97706; vertical-align: 1px; }
+
+@media (max-width: 767px) {
+  .hm-period select, .dp-add > input, .dp-times select { min-height: 44px; font-size: 16px; }
+  .hm-lists { grid-template-columns: minmax(0, 1fr); }
+  .hm-card strong.is-money { font-size: 1.25rem; }
+  .dp-add-btn, .dp-field { min-height: 44px; }
+  .hm-list h3 .stk-link { min-height: 36px; }
+}

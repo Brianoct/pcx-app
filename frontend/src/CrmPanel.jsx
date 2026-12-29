@@ -23,7 +23,7 @@ const PAGE_LIMIT = 500;
 
 export default function CrmPanel({ token, access }) {
   const toast = useToast();
-  const [board, setBoard] = useState(false);
+  const [wantsBoard, setBoard] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [due, setDue] = useState(0);
   const [summary, setSummary] = useState(null);
@@ -31,12 +31,16 @@ export default function CrmPanel({ token, access }) {
   const [failed, setFailed] = useState('');
   // El buscador de la barra abre Clientes con el nombre o celular (?q=).
   const [searchParams, setSearchParams] = useSearchParams();
+  // Inicio enlaza a una vista (?ver=hoy, ?ver=embudo) o a una ficha (?ficha=).
   const linkedSearch = searchParams.get('q');
+  const linkedView = searchParams.get('ver');
+  const linkedId = searchParams.get('ficha');
   const [search, setSearch] = useState(linkedSearch || '');
   const [state, setState] = useState({ view: 'todos', filters: NO_FILTERS });
   const [sort, setSort] = useState('compra');
   // 'read' = Marketing: ve, filtra y exporta; no edita.
   const [readOnly, setReadOnly] = useState(false);
+  const board = wantsBoard && !readOnly;
   const [openId, setOpenId] = useState(null);
   const [creating, setCreating] = useState(null);
   const [losing, setLosing] = useState(null);
@@ -44,12 +48,15 @@ export default function CrmPanel({ token, access }) {
   const canQuote = canAccessPanel(access, 'cotizar');
 
   useEffect(() => {
-    if (!linkedSearch) return;
-    setSearch(linkedSearch);
-    setState({ view: 'todos', filters: NO_FILTERS });
-    setBoard(false);
+    if (!linkedSearch && !linkedView && !linkedId) return;
+    if (linkedId) setOpenId(Number(linkedId));
+    else {
+      setSearch(linkedSearch || '');
+      setState({ view: linkedView === 'hoy' ? 'hoy' : 'todos', filters: NO_FILTERS });
+      setBoard(linkedView === 'embudo');
+    }
     setSearchParams({}, { replace: true });
-  }, [linkedSearch, setSearchParams]);
+  }, [linkedSearch, linkedView, linkedId, setSearchParams]);
 
   const query = useMemo(() => new URLSearchParams(customerParams({ ...state, search })).toString(), [state, search]);
   const load = useCallback(async () => {
@@ -152,7 +159,7 @@ export default function CrmPanel({ token, access }) {
         )}
       </div>
 
-      {board && !readOnly ? <PipelineBoard token={token} access={access} /> : (
+      {board ? <PipelineBoard token={token} access={access} /> : (
         <>
           <div className="stage-tabs" role="group" aria-label="Qué clientes ver">
             {viewsFor({ summary, due, readOnly, current: state.view }).map((view) => (

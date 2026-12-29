@@ -195,7 +195,7 @@ router.get('/api/ventas/dashboard', authenticateToken, async (req, res) => {
 
     if (isLeader) {
       jobs.perVendor = pool.query(
-        `SELECT COALESCE(NULLIF(TRIM(u.display_name), ''), split_part(u.email, '@', 1), q.vendor, '—') AS vendor,
+        `SELECT COALESCE(NULLIF(TRIM(u.display_name), ''), split_part(u.email, '@', 1), q.vendor, '—') AS vendor, MIN(q.user_id) AS user_id,
                 COUNT(*)::int AS quotes_month,
                 COUNT(*) FILTER (WHERE q.status IN ${SOLD})::int AS sold_month,
                 COALESCE(SUM(q.total) FILTER (WHERE q.status IN ${SOLD}), 0) AS sold_month_bs
@@ -230,6 +230,7 @@ router.get('/api/ventas/dashboard', authenticateToken, async (req, res) => {
         sold_month_bs: Number(salesTeam.sold_month_bs),
         pending_count: Number(salesTeam.pending_count),
         pending_bs: Number(salesTeam.pending_bs),
+        pending_stale: Number(salesTeam.pending_stale),
         nuevos_mes: Number(data.teamNew.rows[0].nuevos_mes)
       },
       sales: {
@@ -281,6 +282,7 @@ router.get('/api/ventas/dashboard', authenticateToken, async (req, res) => {
       },
       per_vendor: isLeader
         ? data.perVendor.rows.map((row) => ({
+          user_id: row.user_id === null ? null : Number(row.user_id),
           vendor: row.vendor,
           quotes_month: Number(row.quotes_month),
           sold_month: Number(row.sold_month),

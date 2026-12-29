@@ -178,13 +178,31 @@ const parseParticipantIds = (body) => {
   return raw.map((value) => Number.parseInt(value, 10)).filter((id) => Number.isInteger(id) && id > 0).slice(0, 30);
 };
 
+// Lo que esta persona dejó sin hacer en los últimos 7 días, solo al mirar hoy.
+// Las tareas que vienen de Programas se reprograman allá.
+const loadPending = async (userId, date) => {
+  const result = await pool.query(
+    `SELECT id, title, to_char(task_date, 'YYYY-MM-DD') AS task_date, start_minute, end_minute
+     FROM day_plan_tasks
+     WHERE user_id = $1 AND is_done = FALSE AND planning_task_id IS NULL
+       AND $2::date = (NOW() AT TIME ZONE 'America/La_Paz')::date
+       AND task_date >= $2::date - 7 AND task_date < $2::date
+     ORDER BY task_date DESC, start_minute, id LIMIT 12`,
+    [userId, date]
+  );
+  return result.rows.map((row) => ({
+    id: Number(row.id), title: row.title, task_date: row.task_date,
+    start_minute: Number(row.start_minute), end_minute: Number(row.end_minute)
+  }));
+};
+
 // The whole team's plan for one day, plus the roster of active users so
 // people who haven't planned yet still appear as empty columns.
 router.get('/api/day-plan', authenticateToken, async (req, res) => {
   const date = String(req.query.date || '').trim();
   if (!DATE_RE.test(date)) return res.status(400).json({ error: 'Fecha inválida (AAAA-MM-DD)' });
   try {
-    const [teamRes, tasksRes] = await Promise.all([
+    const [teamRes, tasksRes, pending] = await Promise.all([
       pool.query(
         `SELECT id, email, display_name, role FROM users
          WHERE is_active = TRUE
@@ -197,12 +215,14 @@ router.get('/api/day-plan', authenticateToken, async (req, res) => {
          WHERE t.task_date = $1
          ORDER BY t.start_minute, t.id`,
         [date]
-      )
+      ),
+      loadPending(req.user.id, date)
     ]);
     const taskIds = tasksRes.rows.map((row) => Number(row.id));
     const [subtasksByTask, participantsByTask] = await Promise.all([loadSubtasksByTask(taskIds), loadParticipantsByTask(taskIds)]);
     res.json({
       date,
+      pending,
       team: teamRes.rows.map((row) => ({
         id: Number(row.id),
         name: userDisplayName(row),

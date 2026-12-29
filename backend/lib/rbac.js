@@ -45,7 +45,6 @@ const PANEL_KEYS = [
   'sitio_web',
   // Inicio nuevo (mosaicos + cuadro «describe lo que necesitas»), por persona
   // mientras se prueba. Admin lo tiene por defecto; el resto se activa a mano.
-  'inicio_nuevo',
   'admin'
 ];
 
@@ -79,7 +78,6 @@ const getDefaultPanelAccessForRole = (roleValue = '') => {
     marketing_promos: false,
     clientes_lectura: false,
     sitio_web: false,
-    inicio_nuevo: false,
     admin: false
   };
 

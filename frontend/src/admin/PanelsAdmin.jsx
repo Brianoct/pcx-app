@@ -9,14 +9,14 @@ const PANELS = [
     key: 'panel_ventas',
     label: 'Panel de Ventas',
     icon: '💼',
-    detail: 'Inicio del área comercial: KPIs, embudo, seguimientos y metas. Activa también la página Clientes (CRM).',
+    detail: 'Suma al Inicio de ventas las metas, el embudo y los clientes nuevos. Activa también la página Clientes, con sus seguimientos.',
     available: true
   },
   {
     key: 'panel_marketing',
     label: 'Panel de Marketing',
     icon: '📣',
-    detail: 'Inicio del área de marketing: ventas por destino, agenda, resumen de campañas/lives/promos y el CRM. Activa también la página Clientes para Marketing.',
+    detail: 'Suma al Inicio de Marketing la agenda, las campañas, los cupones, el embudo y las ventas por departamento. Activa también la página Clientes para Marketing.',
     available: true
   },
   { key: 'panel_produccion', label: 'Panel de Producción', icon: '🏭', detail: 'Próximamente.', available: false },
