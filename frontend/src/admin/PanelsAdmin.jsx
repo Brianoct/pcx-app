@@ -46,7 +46,7 @@ const PANELS = [
     key: 'site_quote_auto_assign',
     label: 'Sitio web: reparto automático',
     icon: '🌐',
-    detail: 'Encendido: cada cotización que un cliente hace en el sitio se guarda ya con vendedor: quien atiende a ese cliente o, si es nuevo, el siguiente por turno (el mismo turno de WhatsApp). Apagado: quedan sin vendedor y se toman a mano desde Historial. No cambia las ya guardadas.',
+    detail: 'Encendido: cada cotización que un cliente hace en el sitio se guarda ya con vendedor: quien atiende a ese cliente o, si es nuevo, el siguiente por turno (el mismo turno de WhatsApp). Apagado: quedan sin vendedor y Admin las asigna desde Historial. No cambia las ya guardadas.',
     available: true
   },
   {

@@ -115,57 +115,12 @@ test('valida nombre, celular, factura, entrega, productos y clave antes de tocar
   assert.equal(validateSiteQuoteInput(order({ items: [{ sku: 'g05c', qty: 2 }, { sku: 'G05C', qty: 3 }] })).qtyBySku.get('G05C'), 5);
 });
 
-// ─── Tomar una cotización del sitio ─────────────────────────────────────────
-const { buildSiteQuoteRows, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
+// ─── Cotizaciones del sitio sin vendedor ────────────────────────────────────
+const { buildSiteQuoteRows, canSeeUnassignedSiteQuotes } = require('../lib/siteQuote');
 
-// Base simulada que aplica la misma condición que el UPDATE real.
-const claimDb = (quotes) => ({
-  calls: [],
-  async query(sql, params) {
-    this.calls.push({ sql: sql.replace(/\s+/g, ' ').trim(), params });
-    const [id, userId, vendor, siteVendor] = params;
-    const row = quotes.find((q) => q.id === id && q.user_id === null && q.vendor === siteVendor && q.status === 'Cotizado');
-    if (!row) return { rowCount: 0, rows: [] };
-    row.user_id = userId; row.vendor = vendor;
-    return { rowCount: 1, rows: [{ id: row.id, user_id: row.user_id, vendor: row.vendor, status: row.status }] };
-  }
-});
-
-test('tomar: solo con permiso de cotizar e historial propio', () => {
-  assert.equal(canClaimSiteQuote({ cotizar: true, historial_individual: true }), true);
-  for (const access of [{ cotizar: true }, { historial_individual: true }, { historial_global: true, pedidos_global: true }, {}, null]) assert.equal(canClaimSiteQuote(access), false);
-});
-
-test('tomar: una sola actualización condicionada a sin vendedor, del sitio y Cotizado', async () => {
-  const db = claimDb([{ id: 7, user_id: null, vendor: 'Sitio web', status: 'Cotizado' }]);
-  assert.deepEqual(await claimSiteQuote(db, { quoteId: '7', userId: 3, vendorName: ' Maria Ventas ' }), { id: 7, user_id: 3, vendor: 'Maria Ventas', status: 'Cotizado' });
-  assert.equal(db.calls.length, 1);
-  assert.match(db.calls[0].sql, /^UPDATE quotes SET user_id = \$2, vendor = \$3, updated_by_user_id = \$2, updated_by_at = NOW\(\) WHERE id = \$1 AND user_id IS NULL AND vendor = \$4 AND status = 'Cotizado' RETURNING/);
-  assert.deepEqual(db.calls[0].params, [7, 3, 'Maria Ventas', 'Sitio web']);
-});
-
-test('tomar: la segunda vez, otra persona, con dueño, no web o ya pagada reciben 409 y nada cambia', async () => {
-  const quotes = [
-    { id: 7, user_id: null, vendor: 'Sitio web', status: 'Cotizado' },
-    { id: 8, user_id: 5, vendor: 'Luis Ventas', status: 'Cotizado' },
-    { id: 9, user_id: null, vendor: 'Otro origen', status: 'Cotizado' },
-    { id: 10, user_id: null, vendor: 'Sitio web', status: 'Pagado' }
-  ];
-  const db = claimDb(quotes);
-  await claimSiteQuote(db, { quoteId: 7, userId: 3, vendorName: 'Maria Ventas' });
-  const before = JSON.stringify(quotes);
-  for (const [quoteId, userId] of [[7, 3], [7, 4], [8, 3], [9, 3], [10, 3], [999, 3]]) {
-    await assert.rejects(claimSiteQuote(db, { quoteId, userId, vendorName: 'Otro' }), (err) => err.statusCode === 409);
-  }
-  assert.equal(JSON.stringify(quotes), before);
-});
-
-test('tomar: datos inválidos se rechazan sin consultar la base', async () => {
-  const db = claimDb([]);
-  for (const input of [{ quoteId: 'abc', userId: 3, vendorName: 'A' }, { quoteId: 0, userId: 3, vendorName: 'A' }, { quoteId: 7, userId: null, vendorName: 'A' }, { quoteId: 7, userId: 3, vendorName: ' ' }]) {
-    await assert.rejects(claimSiteQuote(db, input), (err) => err.statusCode === 400);
-  }
-  assert.equal(db.calls.length, 0);
+test('sin vendedor: las ve quien cotiza y lleva su propio historial', () => {
+  assert.equal(canSeeUnassignedSiteQuotes({ cotizar: true, historial_individual: true }), true);
+  for (const access of [{ cotizar: true }, { historial_individual: true }, { historial_global: true, pedidos_global: true }, {}, null]) assert.equal(canSeeUnassignedSiteQuotes(access), false);
 });
 
 // ─── La nota del cliente: no se recorta en silencio ni cambia precios ───────
@@ -253,7 +208,7 @@ test('con reparto, la cotización nace con vendedor y sigue marcada como del sit
   assert.equal(saved.owner.userId, 7);
 });
 
-test('si el reparto no asigna o falla, se guarda igual y queda para tomar a mano', async () => {
+test('si el reparto no asigna o falla, se guarda igual y queda sin vendedor', async () => {
   for (const assignOwner of [async () => null, async () => { throw new Error('sin turno'); }]) {
     const db = fakeDb();
     const saved = await siteQuote.createSiteQuote(db, order(), SIN_CAMPANA, { assignOwner });

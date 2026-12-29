@@ -546,68 +546,6 @@ button, .btn {
   font-weight: 700;
 }
 
-.quote-actions-menu {
-  position: relative;
-  display: inline-flex;
-}
-
-.quote-actions-toggle {
-  min-height: 34px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(214, 204, 192, 0.6);
-  background: #eff6ff;
-  color: #1d4ed8;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-
-.quote-actions-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  min-width: 128px;
-  border-radius: 10px;
-  border: 1px solid rgba(214, 204, 192, 0.7);
-  background: #ffffff;
-  box-shadow: 0 12px 24px rgba(120, 100, 80, 0.45);
-  padding: 5px;
-  display: grid;
-  gap: 3px;
-  z-index: 20;
-}
-
-.quote-actions-item {
-  border: none;
-  border-radius: 7px;
-  min-height: 30px;
-  padding: 5px 8px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-align: left;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.quote-actions-item--edit {
-  background: rgba(245, 158, 11, 0.16);
-  color: #92400e;
-}
-
-.quote-actions-item--delete {
-  background: rgba(239, 68, 68, 0.16);
-  color: #dc2626;
-}
-
-.quote-actions-icon {
-  font-size: 0.9rem;
-  line-height: 1;
-}
-
 .quote-edit-lines {
   margin-top: 14px;
 }
@@ -765,15 +703,6 @@ button, .btn {
   vertical-align: middle;
 }
 
-.history-row:hover {
-  background: rgba(245, 241, 236, 0.45);
-}
-
-.history-th.center,
-.history-td.center {
-  text-align: center;
-}
-
 .history-td.nowrap {
   white-space: nowrap;
 }
@@ -787,54 +716,6 @@ button, .btn {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.history-phone-link {
-  color: #25D366;
-  text-decoration: none;
-  font-weight: 500;
-  display: inline-block;
-  max-width: 100%;
-}
-
-.history-status-select {
-  width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 6px;
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: #fff;
-}
-
-/* Cotizaciones del sitio en Historial: etiqueta, fila resaltada mientras
-   esperan respuesta y botón «Tomar» a la vista. */
-.history-site-tag { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.03em; text-transform: uppercase; line-height: 1.5; white-space: normal; }
-.history-site-tag.is-free { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
-.history-site-tag.is-mine { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
-.history-site-tag.is-plain { background: #f5f5f4; color: #57534e; border: 1px solid #e7e5e4; }
-.history-td .history-site-tag { display: block; width: fit-content; margin-left: auto; margin-right: auto; }
-.history-row.is-site-pending > td { background: #fffbeb; }
-.history-row.is-site-pending > td:first-child { box-shadow: inset 4px 0 0 #f59e0b; }
-.history-site-wait { display: block; font-size: 0.7rem; color: #92400e; font-weight: 700; }
-.history-actions-wrap { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
-.btn.history-take-btn { background: #f59e0b; color: #1c1917; border: 1px solid #d97706; font-weight: 800; min-height: 34px; padding: 6px 12px; font-size: 0.82rem; white-space: nowrap; }
-.btn.history-take-btn:hover { background: #d97706; }
-.btn.history-take-btn:disabled { opacity: 0.6; cursor: wait; }
-.history-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: 9px; border: 1px solid #d6d3d1; background: #fff; cursor: pointer; font-size: 0.9rem; }
-.history-icon-btn:hover { background: #fef3c7; border-color: #f59e0b; }
-.history-icon-btn.is-delete:hover { background: #fee2e2; border-color: #ef4444; }
-.history-icon-btn:focus-visible, .btn.history-take-btn:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
-.history-icon-btn:disabled { opacity: 0.5; cursor: wait; }
-
-.history-pdf-btn {
-  background: var(--accent-secondary);
-  color: #fff;
-}
-
-.history-pdf-btn:hover {
-  background: #2563eb;
 }
 
 .pedidos-action-btn {
@@ -3902,15 +3783,12 @@ button, .btn {
     padding: 9px 6px;
   }
 
-  .history-status-select,
   .pedidos-status-select {
     min-height: 30px;
     font-size: 0.78rem;
     padding: 5px 6px;
   }
 
-  .history-pdf-btn,
-  .quote-actions-toggle,
   .pedidos-action-btn {
     min-height: 30px;
     padding: 5px 8px;
@@ -5136,7 +5014,6 @@ img, video, canvas { max-width: 100%; }
   .dashboard-grid { grid-template-columns: 1fr; }
 
   /* Bring small/dense buttons up to a comfortable ~40px tap target on phones. */
-  .quote-actions-item,
   .sync-chip,
   .compras-card-actions .btn,
   .quote-edit-line-remove-btn,
@@ -13532,18 +13409,10 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .sv-origin.is-bot strong { color: #b45309; }
 
 /* Celular de los pedidos del sitio */
-.history-site-tag.is-unsure { background: #f5f5f4; color: #78716c; border: 1px dashed #d6d3d1; }
-.history-site-tag.is-ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
-.history-site-tag.is-wrong { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
 .shop-phone-check { font-weight: 600; color: #166534; }
 .shop-phone-check.is-warn { color: #b45309; }
 
-/* Historial: cotización marcada «Para revisar» */
-.history-row.is-review > td { background: #fdf2f8; }
-.history-row.is-review > td:first-child { box-shadow: inset 4px 0 0 #db2777; }
-.mobile-card.is-review { border-left: 4px solid #db2777; background: #fdf2f8; }
-.history-site-tag.is-review { background: #fce7f3; color: #9d174d; border: 1px solid #f9a8d4; text-transform: none; max-width: 220px; white-space: normal; }
-.history-icon-btn.is-review-on { background: #fce7f3; border-color: #f472b6; }
+/* Historial: botón que filtra las marcadas «Para revisar» */
 .history-review-filter { min-height: 42px; padding: 0 12px; border-radius: 10px; background: #fff; color: #9d174d; border: 1px solid #f9a8d4; font: inherit; font-size: 0.9rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .history-review-filter.is-on { background: #db2777; color: #fff; border-color: #db2777; }
 
@@ -13583,3 +13452,86 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .filter-chip { display: inline-flex; align-items: center; gap: 6px; }
 /* En el celular también es una sola línea (la regla general la apilaba). */
 @media (max-width: 900px) { .filter-bar { display: flex; } }
+
+/* Historial: filas blancas y bajas; solo el borde izquierdo lleva color.
+   new = pedido del sitio de hoy · late = más de 24 h · review = marcada. */
+.history-table-wrap { background: #fff; }
+.history-th { text-align: left; }
+.history-td { text-align: left; }
+.history-th.is-right, .history-td.is-right { text-align: right; }
+.history-row > td { background: #fff; height: 52px; padding: 6px 10px; }
+.history-th { padding-left: 10px; padding-right: 10px; }
+.history-row > td:first-child, .history-table th:first-child { padding-left: 16px; }
+.history-row:hover > td { background: #faf8f5; }
+.history-row.is-new > td:first-child { box-shadow: inset 4px 0 0 #f59e0b; }
+.history-row.is-late > td:first-child { box-shadow: inset 4px 0 0 #dc2626; }
+.history-row.is-review > td:first-child { box-shadow: inset 4px 0 0 #db2777; }
+.history-row.is-new .history-age { color: #92400e; font-weight: 700; }
+.history-row.is-late .history-age { color: #b91c1c; font-weight: 700; }
+.history-row .history-audit { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0; }
+
+.history-client { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; min-width: 0; }
+.history-client-name { font-weight: 600; color: #1c1917; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-tag { flex: 0 1 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; line-height: 1.5; background: #f5f5f4; color: #57534e; }
+.history-tag.is-free { background: #fef3c7; color: #92400e; }
+.history-tag.is-review { background: #fce7f3; color: #9d174d; }
+
+.history-phone-link { display: inline-flex; align-items: center; gap: 6px; color: #15803d; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.history-phone-link:hover { text-decoration: underline; }
+.history-phone-link svg { flex: 0 0 auto; }
+.history-sub { display: block; font-size: 0.7rem; line-height: 1.3; color: #78716c; }
+.history-sub.is-ok { color: #166534; }
+.history-sub.is-wrong { color: #b91c1c; font-weight: 700; }
+.history-age { display: block; }
+.history-td-date { white-space: nowrap; }
+
+.history-total { display: block; font-weight: 700; color: #1c1917; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.history-pay { min-height: 0; border: 0; background: transparent; padding: 0; font: inherit; font-size: 0.72rem; font-weight: 600; line-height: 1.3; text-align: inherit; color: #1d4ed8; cursor: pointer; }
+.history-pay:hover { text-decoration: underline; }
+.history-pay.is-missing { color: #b45309; }
+.history-pay-edit { display: inline-flex; gap: 4px; align-items: center; margin-top: 2px; }
+.history-pay-edit select, .history-pay-edit button { min-height: 28px; padding: 2px 6px; border: 1px solid #d6d3d1; border-radius: 7px; background: #fff; color: #292524; font: inherit; font-size: 0.75rem; cursor: pointer; }
+
+.history-status { appearance: none; -webkit-appearance: none; width: auto; max-width: 100%; min-height: 28px; padding: 3px 26px 3px 12px; border: 0; border-radius: 999px; font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; color: #44403c; background: #eceae7 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2357534e' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.history-status.is-pagado { background-color: #dbeafe; color: #1e40af; }
+.history-status.is-embalado { background-color: #ede9fe; color: #5b21b6; }
+.history-status.is-enviado { background-color: #d1fae5; color: #065f46; }
+.history-status.is-confirmado { background-color: #fef3c7; color: #92400e; }
+.history-status:disabled { cursor: default; background-image: none; padding-right: 12px; opacity: 1; }
+.history-status option { background: #fff; color: #292524; }
+
+.history-actions { display: inline-flex; gap: 6px; align-items: center; }
+.history-pdf, .row-menu-btn { min-height: 32px; border: 1px solid #d6d3d1; border-radius: 8px; background: #fff; color: #292524; font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+.history-pdf { padding: 0 10px; }
+.row-menu-btn { width: 34px; padding: 0; font-size: 1.05rem; line-height: 1; }
+.history-pdf:hover, .row-menu-btn:hover, .row-menu-btn[aria-expanded="true"] { background: #f5f1ec; border-color: #a8a29e; }
+.history-pdf:focus-visible, .row-menu-btn:focus-visible, .row-menu-item:focus-visible, .history-status:focus-visible, .history-pay:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+
+.row-menu { position: relative; display: inline-flex; }
+.row-menu-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; display: grid; min-width: 210px; padding: 6px; border: 1px solid #e7e0d8; border-radius: 12px; background: #fff; box-shadow: 0 12px 28px rgba(68, 52, 36, 0.22); }
+.row-menu-list.is-up { top: auto; bottom: calc(100% + 6px); }
+.row-menu-item { display: flex; justify-content: flex-start; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: #292524; font: inherit; font-size: 0.86rem; font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
+.row-menu-item > :first-child { width: 20px; text-align: center; }
+.row-menu-item:hover { background: #f5f1ec; }
+.row-menu-item.is-danger { color: #b91c1c; }
+.row-menu-item.is-danger:hover { background: #fef2f2; }
+.row-menu-item:disabled { opacity: 0.5; cursor: wait; }
+
+/* Historial en tarjetas: celular y pantallas angostas */
+.history-cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); align-items: start; }
+.history-card { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid #e7e0d8; border-left: 4px solid #e7e0d8; border-radius: 12px; background: #fff; }
+.history-card.is-new { border-left-color: #f59e0b; }
+.history-card.is-late { border-left-color: #dc2626; }
+.history-card.is-review { border-left-color: #db2777; }
+.history-card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.history-card-top .history-client-name { white-space: normal; overflow-wrap: anywhere; }
+.history-card-meta { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 0.8rem; color: #78716c; }
+.history-card.is-late .history-card-meta > :nth-child(2) { color: #b91c1c; font-weight: 700; }
+.history-card .history-phone { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
+.history-card .history-phone-link { min-height: 40px; font-size: 1rem; }
+.history-card .history-pay { justify-self: start; min-height: 32px; font-size: 0.86rem; }
+.history-card .history-pay-edit select, .history-card .history-pay-edit button { min-height: 40px; font-size: 1rem; }
+.history-card-actions { display: flex; gap: 8px; align-items: center; }
+.history-card-actions .history-status { flex: 1 1 auto; min-height: 40px; font-size: 1rem; }
+.history-card-actions .history-pdf { min-height: 40px; padding: 0 16px; }
+.history-card-actions .row-menu-btn { width: 44px; min-height: 40px; }

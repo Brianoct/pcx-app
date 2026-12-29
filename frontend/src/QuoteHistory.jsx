@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { sitePhoneTag } from './sitePhone';
 import logo from './assets/logo.png';
 import { generateModernQuotePdf } from './quotePdf';
@@ -11,6 +11,9 @@ import { useNavigate } from 'react-router-dom';
 import { ORIGIN_OPTIONS, activeFilterChips, inDateRange, matchesOrigin, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
 import { DateRange, FilterChips, FilterMenu, FilterSelect, ScopedSearch } from './QuoteFilters';
 import { statusFilterOptions, statusOptionsFor } from './quoteStatus';
+import { ageText, rowUrgency, whatsappLink } from './historyRow';
+import RowMenu from './RowMenu';
+import { WhatsAppIcon } from './WhatsAppIcon';
 const STORE_OPTIONS = ['Cochabamba', 'Santa Cruz'];
 const DEPARTMENT_OPTIONS = ['Beni', 'Chuquisaca', 'Cochabamba', 'La Paz', 'Oruro', 'Pando', 'Potosí', 'Santa Cruz', 'Tarija'];
 const PAYMENT_METHOD_OPTIONS = [
@@ -20,6 +23,9 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: 'Mixto', label: 'Mixto' }
 ];
 const PAYMENT_ALLOWED_STATUSES = ['Pagado', 'Embalado', 'Enviado'];
+
+// Hasta este ancho la tabla no entra junto al menú lateral: van tarjetas.
+const CARDS_MAX_WIDTH = 1100;
 
 function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
   const navigate = useNavigate();
@@ -56,12 +62,10 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
   const [editingQuote, setEditingQuote] = useState(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
-  const [openActionsMenuId, setOpenActionsMenuId] = useState(null);
   const [productCatalog, setProductCatalog] = useState([]);
   const [salesUsers, setSalesUsers] = useState([]);
-  const actionsMenuRef = useRef(null);
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+    typeof window !== 'undefined' ? window.innerWidth <= CARDS_MAX_WIDTH : false
   );
   const [paymentMenuQuoteId, setPaymentMenuQuoteId] = useState(null);
 
@@ -75,18 +79,6 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     if (!Number.isFinite(parsed)) return fallback;
     return Math.round(parsed * 100) / 100;
   };
-  const getPaymentMethodColor = (paymentMethod = '') => {
-    if (paymentMethod === 'QR') return '#0ea5e9';
-    if (paymentMethod === 'Efectivo') return '#16a34a';
-    if (paymentMethod === 'Mixto') return '#a855f7';
-    return '#a8a29e';
-  };
-  const paymentMethodSelectStyle = (paymentMethod = '', disabled = false) => ({
-    background: getPaymentMethodColor(paymentMethod),
-    color: 'white',
-    cursor: disabled ? 'not-allowed' : 'pointer',
-    opacity: disabled ? 0.68 : 1
-  });
   const getPaymentSelectValue = (quote) => {
     const method = String(quote?.payment_method || '');
     if (method === 'QR' || method === 'Efectivo' || method === 'Mixto') return method;
@@ -191,20 +183,9 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
   }, [token]);
 
   useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth <= 768);
+    const onResize = () => setIsMobile(window.innerWidth <= CARDS_MAX_WIDTH);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (!actionsMenuRef.current) return;
-      if (!actionsMenuRef.current.contains(event.target)) {
-        setOpenActionsMenuId(null);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
   // Apply filters
@@ -848,8 +829,8 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     });
   };
 
-  // Cotización guardada por un cliente en el sitio web, todavía sin vendedor.
-  const isUnclaimedSiteQuote = (quote) => quote?.user_id == null && quote?.vendor === 'Sitio web' && quote?.status === 'Cotizado';
+  // Cotización del sitio web sin vendedor: la asigna Admin al editarla.
+  const isUnassignedSiteQuote = (quote) => quote?.user_id == null && quote?.vendor === 'Sitio web' && quote?.status === 'Cotizado';
   // Cotización que el cliente armó en el sitio (la marca queda aunque ya
   // tenga vendedor). Mientras siga en «Cotizado» espera respuesta: la fila se
   // resalta y dice hace cuánto llegó.
@@ -903,36 +884,15 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
       setFlaggingId(null);
     }
   };
+  // Sin acceso global, una cotización sin vendedor solo se puede ver.
+  const canChange = (quote) => canMutateQuotes && (canViewGlobalHistory || !isUnassignedSiteQuote(quote));
   const siteTag = (quote) => {
     if (!isSiteQuote(quote)) return null;
-    if (isUnclaimedSiteQuote(quote)) return { kind: 'free', text: 'Sitio web · sin vendedor' };
-    if (quote.status !== 'Cotizado') return { kind: 'plain', text: 'Sitio web' };
-    return { kind: 'mine', text: isLeader ? 'Sitio web · asignada' : 'Sitio web · asignada a ti' };
+    return isUnassignedSiteQuote(quote) ? { kind: 'free', text: 'Sitio web · sin vendedor' } : { kind: 'plain', text: 'Sitio web' };
   };
-  const waitingText = (quote) => {
-    const minutes = Math.floor((Date.now() - new Date(quote.created_at).getTime()) / 60000);
-    if (!Number.isFinite(minutes) || minutes < 0) return '';
-    if (minutes < 1) return 'recién llegó';
-    if (minutes < 60) return `hace ${minutes} min`;
-    if (minutes < 60 * 48) return `hace ${Math.floor(minutes / 60)} h`;
-    return `hace ${Math.floor(minutes / 1440)} días`;
-  };
-  const [claimingId, setClaimingId] = useState(null);
+  const urgencyOf = (quote) => rowUrgency(quote, { pending: isSitePending(quote), unassigned: isUnassignedSiteQuote(quote) });
   const [flaggingId, setFlaggingId] = useState(null);
   const [reviewingId, setReviewingId] = useState(null);
-  const claimSiteQuote = async (quote) => {
-    if (claimingId) return;
-    setClaimingId(quote.id);
-    try {
-      const claimed = await apiRequest(`/api/quotes/${quote.id}/claim`, { method: 'POST', token });
-      setQuotes((prev) => prev.map((q) => (q.id === quote.id ? { ...q, user_id: claimed.user_id, vendor: claimed.vendor } : q)));
-    } catch (err) {
-      setError(err.message || 'No se pudo tomar la cotización');
-    } finally {
-      setClaimingId(null);
-    }
-  };
-
   const openEditModal = (quote) => {
     const quoteVendor = String(quote.vendor || '').trim().toLowerCase();
     const matchedSeller = salesUsers.find((seller) => {
@@ -1348,10 +1308,6 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     }
   };
 
-  const toggleActionsMenu = (quoteId) => {
-    setOpenActionsMenuId((prev) => (prev === quoteId ? null : quoteId));
-  };
-
   if (loading) return <div style={{ textAlign: 'center', padding: '50px', color: '#78716c' }}>Cargando historial...</div>;
   if (error) return <div style={{ color: '#dc2626', textAlign: 'center', padding: '50px' }}>Error: {error}</div>;
 
@@ -1385,11 +1341,70 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
     // mostrar: sin línea, en vez de «sin registro» en cada fila.
     const parts = [];
     if (quote.created_by_name) parts.push(`Creó: ${quote.created_by_name}`);
-    // Pedido que armó el cliente en el sitio: no hay usuario que la creara.
-    else if (quote.created_on_site) parts.push('Creó: Sitio web');
+    // Las del sitio no tienen autor: ya lo dice la etiqueta «Sitio web».
     if (quote.updated_by_name) parts.push(`Editó: ${quote.updated_by_name}${quote.updated_by_at ? ` · ${formatHistoryDate(quote.updated_by_at)}` : ''}`);
     return parts.length ? parts.join(' · ') : null;
   };
+
+  // Piezas de la fila, iguales en la tabla y en el celular.
+  const renderTags = (quote) => (
+    <>
+      {siteTag(quote) && <span className={`history-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}</span>}
+      {quote.review_flag_at && <span className="history-tag is-review" title={reviewTitle(quote)}>🚩 {quote.review_flag_note || 'Para revisar'}</span>}
+    </>
+  );
+  const renderPhone = (quote) => {
+    const link = whatsappLink(quote.customer_phone);
+    const tag = phoneTag(quote);
+    return (
+      <div className="history-phone">
+        {link ? (
+          <a href={link} target="_blank" rel="noopener noreferrer" className="history-phone-link" title="Abrir WhatsApp">
+            <WhatsAppIcon />
+            <span>{quote.customer_phone}</span>
+          </a>
+        ) : '—'}
+        {tag && <small className={`history-sub is-${tag.kind}`} title={tag.title}>{{ unsure: 'sin confirmar', ok: 'confirmado', wrong: 'número equivocado' }[tag.kind]}</small>}
+      </div>
+    );
+  };
+  // El pago aparece recién cuando se puede elegir (Pagado en adelante).
+  const renderPayment = (quote) => {
+    if (!canEditPaymentForStatus(quote.status)) return null;
+    if (paymentMenuQuoteId === quote.id) {
+      return (
+        <div className="history-pay-edit">
+          <select autoFocus aria-label={`Método de pago de la cotización ${quote.id}`} value={getPaymentSelectValue(quote)} onChange={(e) => applyPaymentMethodFromMenu(quote, e.target.value)}>
+            {PAYMENT_METHOD_OPTIONS.map((option) => <option key={option.value || 'none'} value={option.value}>{option.label}</option>)}
+          </select>
+          <button type="button" aria-label="Cerrar" onClick={() => setPaymentMenuQuoteId(null)}>✕</button>
+        </div>
+      );
+    }
+    return (
+      <button type="button" className={`history-pay ${quote.payment_method ? '' : 'is-missing'}`} title="Cambiar el método de pago" onClick={() => openPaymentMethodChooser(quote)}>
+        {quote.payment_method ? formatPaymentDetail(quote) : 'Elegir pago'}
+      </button>
+    );
+  };
+  const renderStatus = (quote) => (
+    <select
+      className={`history-status is-${String(quote.status || '').toLowerCase()}`}
+      aria-label={`Estado de la cotización ${quote.id}`}
+      value={quote.status}
+      disabled={!canChange(quote)}
+      onChange={(e) => updateStatus(quote.id, e.target.value)}
+    >
+      {statusOptionsFor(quote.status).map((item) => <option key={item} value={item}>{item}</option>)}
+    </select>
+  );
+  const menuItems = (quote) => [
+    canChange(quote) && { key: 'edit', icon: '✏️', label: isAdmin && isUnassignedSiteQuote(quote) ? 'Editar y asignar vendedor' : 'Editar', onClick: () => openEditModal(quote) },
+    canQuote && !isUnassignedSiteQuote(quote) && { key: 'repeat', icon: '↻', label: 'Repetir cotización', onClick: () => repeatQuote(quote) },
+    canMutateQuotes && { key: 'review', icon: '🚩', label: quote.review_flag_at ? 'Quitar «para revisar»' : 'Marcar para revisar', disabled: reviewingId === quote.id, onClick: () => toggleReview(quote) },
+    (canFlagWrongNumber(quote) || canUndoWrongNumber(quote)) && { key: 'wrong', icon: '📵', label: canUndoWrongNumber(quote) ? 'Quitar «número equivocado»' : 'Número equivocado', disabled: flaggingId === quote.id, onClick: () => flagWrongNumber(quote, canUndoWrongNumber(quote)) },
+    isAdmin && { key: 'delete', icon: '🗑️', label: deletingId === quote.id ? 'Eliminando…' : 'Eliminar', danger: true, disabled: deletingId === quote.id, onClick: () => deleteQuote(quote) }
+  ].filter(Boolean);
 
   if (!canViewHistory && !canViewGlobalHistory) {
     return (
@@ -1437,177 +1452,28 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
       ) : (
         <>
           {isMobile ? (
-            <div className="mobile-cards-list">
+            <div className="history-cards">
               {currentQuotes.map((quote) => (
-                <div key={quote.id} className={`mobile-card ${quote.review_flag_at ? 'is-review' : ''}`}>
-                  <div className="mobile-card-header">
-                    <span className="mobile-card-id">#{quote.id}</span>
-                    <div style={{ display: 'grid', justifyItems: 'end', gap: '2px' }}>
-                      <span className="mobile-card-total">{Number(quote.total).toFixed(2)} Bs</span>
-                      {quote.payment_method === 'Mixto' && canEditPaymentForStatus(quote.status) ? (
-                        <button
-                          type="button"
-                          onClick={() => updatePaymentMethod(quote, 'Mixto', { forcePrompt: true })}
-                          style={{
-                            border: 'none',
-                            background: 'transparent',
-                            padding: 0,
-                            margin: 0,
-                            color: '#2563eb',
-                            fontSize: '0.75rem',
-                            textDecoration: 'underline',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {formatPaymentDetail(quote)}
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: '0.75rem', color: '#2563eb' }}>{formatPaymentDetail(quote)}</span>
-                      )}
+                <div key={quote.id} className={`history-card is-${urgencyOf(quote) || 'calm'}`}>
+                  <div className="history-card-top">
+                    <div className="history-client">
+                      <strong className="history-client-name">{quote.customer_name || '—'}</strong>
+                      {renderTags(quote)}
                     </div>
+                    <span className="history-total">{Number(quote.total).toFixed(2)} Bs</span>
                   </div>
-
-                  <div className="mobile-card-body">
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Cliente</span>
-                      <span>
-                        {quote.customer_name || '—'}
-                        {siteTag(quote) && <span className={`history-site-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}{isSitePending(quote) ? ` · ${waitingText(quote)}` : ''}</span>}
-                        {phoneTag(quote) && <span className={`history-site-tag is-${phoneTag(quote).kind}`} title={phoneTag(quote).title}>{phoneTag(quote).text}</span>}
-                        {quote.review_flag_at && <span className="history-site-tag is-review" title={reviewTitle(quote)}>🚩 Para revisar{quote.review_flag_note ? ` · ${quote.review_flag_note}` : ''}</span>}
-                      </span>
-                    </div>
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Teléfono</span>
-                      {quote.customer_phone ? (
-                        <a
-                          href={`https://wa.me/${quote.customer_phone}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          style={{ color: '#25D366', textDecoration: 'none', fontWeight: '600' }}
-                        >
-                          {quote.customer_phone}
-                        </a>
-                      ) : (
-                        <span>—</span>
-                      )}
-                    </div>
-                    {isLeader && (
-                      <div className="mobile-card-row">
-                        <span className="mobile-card-label">Vendedor</span>
-                        <span>{quote.vendor || '—'}</span>
-                      </div>
-                    )}
-                    {auditText(quote) && (
-                      <div className="mobile-card-row">
-                        <span className="mobile-card-label">Registro</span>
-                        <span className="history-audit">{auditText(quote)}</span>
-                      </div>
-                    )}
-                    <div className="mobile-card-row">
-                      <span className="mobile-card-label">Fecha</span>
-                      <span>{formatHistoryDate(quote.created_at)}</span>
-                    </div>
+                  <div className="history-card-meta">
+                    <span>#{quote.id}</span>
+                    <span title={formatHistoryDate(quote.created_at)}>{ageText(quote.created_at) || formatHistoryDate(quote.created_at)}</span>
+                    {isLeader && <span>{quote.vendor || '—'}</span>}
                   </div>
-
-                  <div className="mobile-card-actions">
-                    <select
-                      className="mobile-select"
-                      value={quote.status}
-                      onChange={(e) => updateStatus(quote.id, e.target.value)}
-                    >
-                      {statusOptionsFor(quote.status).map((item) => <option key={item} value={item}>{item}</option>)}
-                    </select>
-                    <select
-                      className="mobile-select"
-                      value={getPaymentSelectValue(quote)}
-                      onChange={(e) => updatePaymentMethod(
-                        quote,
-                        e.target.value,
-                        { forcePrompt: e.target.value === 'Mixto' }
-                      )}
-                      disabled={!canEditPaymentForStatus(quote.status)}
-                      style={paymentMethodSelectStyle(quote.payment_method || '', !canEditPaymentForStatus(quote.status))}
-                    >
-                      {PAYMENT_METHOD_OPTIONS.map((option) => (
-                        <option key={option.value || 'none'} value={option.value}>{option.label}</option>
-                      ))}
-                    </select>
-                    {canMutateQuotes && isUnclaimedSiteQuote(quote) && (
-                      <button
-                        type="button"
-                        className="btn history-take-btn"
-                        disabled={claimingId === quote.id}
-                        onClick={() => claimSiteQuote(quote)}
-                      >
-                        {claimingId === quote.id ? 'Tomando…' : '🙋 Tomar cotización'}
-                      </button>
-                    )}
-                    <button
-                      className="btn btn-secondary"
-                      onClick={() => regeneratePDF(quote)}
-                    >
-                      Ver PDF
-                    </button>
-                    {canMutateQuotes && (
-                      <div className="quote-actions-menu" ref={openActionsMenuId === quote.id ? actionsMenuRef : null}>
-                        <button
-                          className="quote-actions-toggle"
-                          type="button"
-                          onClick={() => toggleActionsMenu(quote.id)}
-                        >
-                          <span aria-hidden="true" style={{ fontSize: '0.95rem' }}>⋯</span>
-                          <span>Más</span>
-                        </button>
-                        {openActionsMenuId === quote.id && (
-                          <div className="quote-actions-list">
-                            <button
-                              type="button"
-                              className="quote-actions-item quote-actions-item--edit"
-                              onClick={() => {
-                                setOpenActionsMenuId(null);
-                                openEditModal(quote);
-                              }}
-                            >
-                              <span aria-hidden="true">✏️</span>
-                              <span>Editar</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="quote-actions-item"
-                              disabled={reviewingId === quote.id}
-                              onClick={() => { setOpenActionsMenuId(null); toggleReview(quote); }}
-                            >
-                              <span aria-hidden="true">🚩</span>
-                              <span>{quote.review_flag_at ? 'Quitar «para revisar»' : 'Marcar para revisar'}</span>
-                            </button>
-                            {(canFlagWrongNumber(quote) || canUndoWrongNumber(quote)) && (
-                              <button
-                                type="button"
-                                className="quote-actions-item"
-                                disabled={flaggingId === quote.id}
-                                onClick={() => { setOpenActionsMenuId(null); flagWrongNumber(quote, canUndoWrongNumber(quote)); }}
-                              >
-                                <span aria-hidden="true">📵</span>
-                                <span>{canUndoWrongNumber(quote) ? 'Quitar «número equivocado»' : 'Número equivocado'}</span>
-                              </button>
-                            )}
-                            {isAdmin && <button
-                              type="button"
-                              className="quote-actions-item quote-actions-item--delete"
-                              disabled={deletingId === quote.id}
-                              onClick={() => {
-                                setOpenActionsMenuId(null);
-                                deleteQuote(quote);
-                              }}
-                            >
-                              <span aria-hidden="true">{deletingId === quote.id ? '⏳' : '🗑️'}</span>
-                              <span>{deletingId === quote.id ? 'Eliminando...' : 'Eliminar'}</span>
-                            </button>}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                  {auditText(quote) && <small className="history-audit">{auditText(quote)}</small>}
+                  {renderPhone(quote)}
+                  {renderPayment(quote)}
+                  <div className="history-card-actions">
+                    {renderStatus(quote)}
+                    <button type="button" className="history-pdf" onClick={() => regeneratePDF(quote)}>PDF</button>
+                    <RowMenu label={`Más acciones de la cotización ${quote.id}`} items={menuItems(quote)} />
                   </div>
                 </div>
               ))}
@@ -1616,210 +1482,61 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
             <div className="history-table-wrap">
               <table className="history-table">
                 <colgroup>
-                  <col style={{ width: '5%' }} />
-                  <col style={{ width: isLeader ? '14%' : '19%' }} />
-                  <col style={{ width: isLeader ? '11%' : '13%' }} />
-                  {isLeader && <col style={{ width: '10%' }} />}
-                  <col style={{ width: isLeader ? '13%' : '16%' }} />
-                  <col style={{ width: isLeader ? '11%' : '13%' }} />
-                  <col style={{ width: isLeader ? '11%' : '11%' }} />
-                  <col style={{ width: isLeader ? '25%' : '23%' }} />
+                  <col style={{ width: '70px' }} />
+                  <col />
+                  <col style={{ width: '132px' }} />
+                  {isLeader && <col style={{ width: '14%' }} />}
+                  <col style={{ width: '122px' }} />
+                  <col style={{ width: '124px' }} />
+                  <col style={{ width: '122px' }} />
+                  <col style={{ width: '122px' }} />
                 </colgroup>
                 <thead>
                   <tr>
-                    <th className="history-th center">ID</th>
-                    <th className="history-th center">Cliente</th>
-                    <th className="history-th center">WhatsApp</th>
-                    {isLeader && <th className="history-th center">Vendedor</th>}
-                    <th className="history-th center">Total</th>
-                    <th className="history-th center">Estado</th>
-                    <th className="history-th center">Fecha</th>
-                    <th className="history-th center">Acciones</th>
+                    <th className="history-th">N.º</th>
+                    <th className="history-th">Cliente</th>
+                    <th className="history-th">WhatsApp</th>
+                    {isLeader && <th className="history-th">Vendedor</th>}
+                    <th className="history-th is-right">Total</th>
+                    <th className="history-th">Estado</th>
+                    <th className="history-th">Fecha</th>
+                    <th className="history-th is-right">Acciones</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {currentQuotes.map(quote => (
-                    <tr key={quote.id} className={`history-row ${isSitePending(quote) ? 'is-site-pending' : ''} ${quote.review_flag_at ? 'is-review' : ''}`}>
-                      <td className="history-td center nowrap">{quote.id}</td>
-                      <td className="history-td center" title={quote.customer_name || '—'}>
-                        <span className="history-cell-truncate">{quote.customer_name || '—'}</span>
-                        {siteTag(quote) && <span className={`history-site-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}</span>}
-                        {phoneTag(quote) && <span className={`history-site-tag is-${phoneTag(quote).kind}`} title={phoneTag(quote).title}>{phoneTag(quote).text}</span>}
-                        {quote.review_flag_at && <span className="history-site-tag is-review" title={reviewTitle(quote)}>🚩 Para revisar{quote.review_flag_note ? ` · ${quote.review_flag_note}` : ''}</span>}
+                  {currentQuotes.map((quote) => (
+                    <tr key={quote.id} className={`history-row is-${urgencyOf(quote) || 'calm'}`}>
+                      <td className="history-td nowrap">{quote.id}</td>
+                      <td className="history-td">
+                        <div className="history-client">
+                          <span className="history-client-name" title={quote.customer_name || ''}>{quote.customer_name || '—'}</span>
+                          {renderTags(quote)}
+                        </div>
                       </td>
-                      <td className="history-td center nowrap">
-                        {quote.customer_phone ? (
-                          <a
-                            href={`https://wa.me/${quote.customer_phone}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="history-phone-link"
-                          >
-                            {quote.customer_phone}
-                          </a>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
+                      <td className="history-td">{renderPhone(quote)}</td>
                       {isLeader && (
-                        <td className="history-td center" title={auditText(quote) ? `${quote.vendor || '—'} · ${auditText(quote)}` : (quote.vendor || '—')}>
+                        <td className="history-td" title={auditText(quote) ? `${quote.vendor || '—'} · ${auditText(quote)}` : (quote.vendor || '—')}>
                           <span className="history-cell-truncate">{quote.vendor || '—'}</span>
                           {auditText(quote) && (
-                            <small className={`history-audit ${(quote.created_by_name || (quote.created_on_site ? 'Sitio web' : '')) && (quote.created_by_name || 'Sitio web') !== quote.vendor ? 'is-different' : ''}`}>
+                            <small className={`history-audit ${quote.created_by_name && quote.created_by_name !== quote.vendor ? 'is-different' : ''}`}>
                               {auditText(quote)}
                             </small>
                           )}
                         </td>
                       )}
-                      <td className="history-td center" style={{ fontWeight: '600' }}>
-                        <div style={{ display: 'grid', gap: '4px', justifyItems: 'center' }}>
-                          <span className="nowrap">{Number(quote.total).toFixed(2)} Bs</span>
-                          <button
-                            type="button"
-                            disabled={!canEditPaymentForStatus(quote.status)}
-                            onClick={() => openPaymentMethodChooser(quote)}
-                            style={{
-                              border: 'none',
-                              background: 'transparent',
-                              padding: 0,
-                              margin: 0,
-                              fontSize: '0.72rem',
-                              color: canEditPaymentForStatus(quote.status) ? '#2563eb' : '#a8a29e',
-                              fontWeight: 600,
-                              textDecoration: canEditPaymentForStatus(quote.status) ? 'underline' : 'none',
-                              cursor: canEditPaymentForStatus(quote.status) ? 'pointer' : 'not-allowed'
-                            }}
-                            title={canEditPaymentForStatus(quote.status)
-                              ? 'Haz click para cambiar el método de pago'
-                              : `Disponible cuando el estado sea ${PAYMENT_ALLOWED_STATUSES.join(', ')}`}
-                          >
-                            {formatPaymentDetail(quote)}
-                          </button>
-                          {paymentMenuQuoteId === quote.id && (
-                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '2px' }}>
-                              <select
-                                value={getPaymentSelectValue(quote)}
-                                onChange={(e) => applyPaymentMethodFromMenu(quote, e.target.value)}
-                                className="history-status-select"
-                                style={{
-                                  minHeight: '30px',
-                                  padding: '4px 8px',
-                                  fontSize: '0.72rem',
-                                  ...paymentMethodSelectStyle(quote.payment_method || '')
-                                }}
-                              >
-                                {PAYMENT_METHOD_OPTIONS.map((option) => (
-                                  <option key={`${quote.id}-${option.value || 'none'}`} value={option.value}>
-                                    {option.label}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                className="btn"
-                                onClick={() => setPaymentMenuQuoteId(null)}
-                                style={{
-                                  minHeight: '30px',
-                                  padding: '4px 8px',
-                                  fontSize: '0.72rem',
-                                  background: '#e7e0d8',
-                                  color: '#292524',
-                                  border: '1px solid #d9d0c5'
-                                }}
-                              >
-                                Cerrar
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                      <td className="history-td is-right">
+                        <span className="history-total">{Number(quote.total).toFixed(2)} Bs</span>
+                        {renderPayment(quote)}
                       </td>
-                      <td className="history-td center">
-                        <select
-                          value={quote.status}
-                          onChange={(e) => updateStatus(quote.id, e.target.value)}
-                          className="history-status-select"
-                          style={{
-                            background: 
-                              quote.status === 'Enviado' ? '#047857' :
-                              quote.status === 'Embalado' ? '#8b5cf6' :
-                              quote.status === 'Pagado' ? '#3b82f6' :
-                              quote.status === 'Confirmado' ? '#f59e0b' :
-                              '#a8a29e',
-                            color: 'white',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          {statusOptionsFor(quote.status).map((item) => <option key={item} value={item}>{item}</option>)}
-                        </select>
+                      <td className="history-td">{renderStatus(quote)}</td>
+                      <td className="history-td history-td-date">
+                        <span className="history-age">{ageText(quote.created_at) || formatHistoryDate(quote.created_at)}</span>
+                        {ageText(quote.created_at) && <small className="history-sub">{formatHistoryDate(quote.created_at)}</small>}
                       </td>
-                      <td className="history-td center history-td-date">
-                        {formatHistoryDate(quote.created_at)}
-                        {isSitePending(quote) && <small className="history-site-wait">{waitingText(quote)}</small>}
-                      </td>
-                      <td className="history-td center">
-                        <div className="history-actions-wrap">
-                          {canMutateQuotes && isUnclaimedSiteQuote(quote) && (
-                            <button
-                              type="button"
-                              className="btn history-take-btn"
-                              disabled={claimingId === quote.id}
-                              onClick={() => claimSiteQuote(quote)}
-                              title="Asignarte esta cotización del sitio"
-                            >
-                              {claimingId === quote.id ? 'Tomando…' : '🙋 Tomar'}
-                            </button>
-                          )}
-                          <button
-                            onClick={() => regeneratePDF(quote)}
-                            className="btn history-pdf-btn"
-                          >
-                            PDF
-                          </button>
-                          {canQuote && !isUnclaimedSiteQuote(quote) && (
-                            <button
-                              type="button"
-                              onClick={() => repeatQuote(quote)}
-                              className="btn history-pdf-btn history-repeat-btn"
-                              title="Abrir Cotizar con el mismo cliente y los mismos productos"
-                            >
-                              ↻ Repetir
-                            </button>
-                          )}
-                          {canMutateQuotes && (
-                            <button
-                              type="button"
-                              className={`history-icon-btn ${quote.review_flag_at ? 'is-review-on' : ''}`}
-                              disabled={reviewingId === quote.id}
-                              onClick={() => toggleReview(quote)}
-                              title={quote.review_flag_at ? reviewTitle(quote) : 'Marcar para que Admin la revise'}
-                              aria-label={`${quote.review_flag_at ? 'Quitar para revisar de' : 'Marcar para revisar'} cotización ${quote.id}`}
-                              aria-pressed={Boolean(quote.review_flag_at)}
-                            >
-                              <span aria-hidden="true">🚩</span>
-                            </button>
-                          )}
-                          {(canFlagWrongNumber(quote) || canUndoWrongNumber(quote)) && (
-                            <button
-                              type="button"
-                              className="history-icon-btn"
-                              disabled={flaggingId === quote.id}
-                              onClick={() => flagWrongNumber(quote, canUndoWrongNumber(quote))}
-                              title={canUndoWrongNumber(quote) ? 'Quitar la marca de número equivocado' : 'Número equivocado: la persona dice que no hizo el pedido'}
-                              aria-label={`${canUndoWrongNumber(quote) ? 'Quitar número equivocado de' : 'Número equivocado en'} cotización ${quote.id}`}
-                            >
-                              <span aria-hidden="true">{canUndoWrongNumber(quote) ? '↩️' : '📵'}</span>
-                            </button>
-                          )}
-                          {canMutateQuotes && (
-                            <>
-                              <button type="button" className="history-icon-btn" onClick={() => openEditModal(quote)} title="Editar" aria-label={`Editar cotización ${quote.id}`}>
-                                <span aria-hidden="true">✏️</span>
-                              </button>
-                              {isAdmin && <button type="button" className="history-icon-btn is-delete" disabled={deletingId === quote.id} onClick={() => deleteQuote(quote)} title="Eliminar" aria-label={`Eliminar cotización ${quote.id}`}>
-                                <span aria-hidden="true">{deletingId === quote.id ? '⏳' : '🗑️'}</span>
-                              </button>}
-                            </>
-                          )}
+                      <td className="history-td is-right">
+                        <div className="history-actions">
+                          <button type="button" className="history-pdf" onClick={() => regeneratePDF(quote)}>PDF</button>
+                          <RowMenu label={`Más acciones de la cotización ${quote.id}`} items={menuItems(quote)} />
                         </div>
                       </td>
                     </tr>
