@@ -1350,7 +1350,7 @@ export default function PublicCustomerMenu() {
           <h3 style={{ marginBottom: '6px', color: LIGHT_THEME.text }}>Tu pedido</h3>
           {campaign && (
             <div role="status" style={{ marginBottom: '8px', padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.88rem' }}>
-              <strong>🎄 {campaign.name}: {campaign.percent}% en todos los productos</strong>
+              <strong>{campaign.key === 'nav' ? '🎄 ' : ''}{campaign.name}: {campaign.percent}% en todos los productos</strong>
               {campaign.dates_label ? ` (${campaign.dates_label})` : ''}. Se aplica solo al total de tu pedido.
             </div>
           )}
@@ -1485,7 +1485,7 @@ export default function PublicCustomerMenu() {
                 <span>{cartSubtotal.toFixed(2)} Bs</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b91c1c', fontWeight: 700 }}>
-                <span>🎄 {campaign.name} {campaign.percent}%</span>
+                <span>{campaign.key === 'nav' ? '🎄 ' : ''}{campaign.name} {campaign.percent}%</span>
                 <span>−{campaignSaving.toFixed(2)} Bs</span>
               </div>
             </div>

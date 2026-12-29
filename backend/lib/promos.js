@@ -385,6 +385,11 @@ const applyPromosToNewQuote = async (client, { quoteId, total, status, customerP
       }
     }
   }
+  // Deja dicho de qué campaña salió: con esto se miden sus resultados.
+  for (const row of snapshot) {
+    const owner = tools.find((tool) => tool.tool === row.tool && tool.name === row.name);
+    if (owner?.campaign_id) row.campaign_id = Number(owner.campaign_id);
+  }
   return snapshot;
 };
 

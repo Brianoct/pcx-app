@@ -163,7 +163,8 @@ router.get('/api/procurement/requests', authenticateToken, async (req, res) => {
   const statusFilter = normalizeRequestStatus(req.query.status);
   try {
     const params = [];
-    let whereSql = "WHERE r.status <> 'cancelled'";
+    // Lo recibido queda a la vista dos meses; después solo cuenta en los totales.
+    let whereSql = "WHERE r.status <> 'cancelled' AND (r.status <> 'received' OR COALESCE(r.received_at, r.updated_at) > NOW() - INTERVAL '60 days')";
     if (statusFilter) {
       params.push(statusFilter);
       whereSql = `WHERE r.status = $${params.length}`;
@@ -235,6 +236,9 @@ router.patch('/api/procurement/requests/:id', authenticateToken, async (req, res
     } else if (status === 'received') {
       assign('received_by', req.user.id);
       sets.push('received_at = NOW()');
+    } else if (status === 'pending') {
+      // Deshacer: ya no cuenta como compra del mes.
+      sets.push('purchased_by = NULL', 'purchased_at = NULL', 'received_by = NULL', 'received_at = NULL', 'unit_price_bs = NULL');
     }
   }
   if (req.body?.quantity !== undefined) {

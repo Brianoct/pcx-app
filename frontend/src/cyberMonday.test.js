@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPercent, cyberPhase, getCampaign } from './cyberMonday';
+import { applyPercent, campaignFromServer, cyberPhase, getCampaign } from './cyberMonday';
 
 const at = (iso) => Date.parse(iso);
 
@@ -152,5 +152,20 @@ describe('Año Nuevo: 20 % en todo del 26 al 30 de diciembre', () => {
     expect(getEndedOffers(Date.parse('2026-12-27T10:00:00-04:00'), '').map((o) => o.weekTag)).toEqual(['Navidad']);
     expect(getEndedOffers(Date.parse('2026-12-31T00:00:00-04:00'), '').map((o) => o.weekTag)).toEqual(['Navidad', 'Año Nuevo']);
     expect(getEndedOffer(Date.parse('2026-12-31T00:00:00-04:00'), '').dates).toBe('26 al 30 de diciembre');
+  });
+});
+
+describe('campaña creada en la app, para el sitio', () => {
+  const data = { key: 'camp-9', name: 'Semana del taller', percent: 12, starts_at: at('2027-03-01T04:00:00Z'), ends_at: at('2027-03-08T04:00:00Z'), dates_label: 'del 1 al 7 de marzo' };
+  it('dice hasta el último día completo, no el siguiente', () => {
+    const campaign = campaignFromServer(data);
+    expect(campaign).toMatchObject({ live: true, selfPercent: 12, assistedPercent: 12, until: 'domingo 7', endsLabel: 'hasta el domingo 7 de marzo' });
+    expect(campaign.title).toBe('12% off en todos los productos');
+  });
+  it('solo del sitio: no promete el descuento con asesor', () => {
+    expect(campaignFromServer({ ...data, self_serve_only: true })).toMatchObject({ selfServeOnly: true, assistedPercent: 0, title: '12% off armando tu pedido aquí' });
+  });
+  it('sin campaña o con datos rotos no muestra nada', () => {
+    for (const bad of [null, {}, { ...data, percent: 0 }, { ...data, ends_at: 'x' }]) expect(campaignFromServer(bad)).toBe(null);
   });
 });

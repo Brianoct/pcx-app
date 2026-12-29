@@ -17,13 +17,12 @@ const HINTS = {
   '/produccion-linea': ['produccion', 'linea', 'kanban', 'lotes', 'tablero'],
   '/produccion-estacion': ['produccion', 'maquina'],
   '/produccion-costos': ['costeo', 'lotes'],
-  '/marketing-calendario': ['marketing', 'publicaciones'],
-  '/campanas': ['marketing'],
-  '/live': ['tiktok', 'marketing'],
+  '/campanas': ['marketing', 'calendario', 'live', 'tiktok', 'descuento', 'publicaciones'],
   '/promos': ['cupon', 'sorteo', 'descuentos', 'marketing'],
-  '/marketing-inversion': ['publicidad', 'anuncios', 'marketing'],
+  '/marketing-inversion': ['inversion', 'publicidad', 'anuncios', 'marketing'],
   '/combos': ['kits', 'marketing'],
   '/sitio-web': ['pagina web', 'landing', 'marketing'],
+  '/finanzas': ['finanzas', 'ganancia', 'utilidad', 'ingresos', 'resultado', 'reunion', 'presentar'],
   '/gastos': ['finanzas', 'egresos'],
   '/comprar': ['proveedor', 'materiales', 'finanzas'],
   '/dashboard': ['ventas', 'rentabilidad', 'reportes', 'margen'],
@@ -79,11 +78,13 @@ export const quotePath = (quote, visible) => {
 // que más usa cada puesto entre las que puede abrir.
 const PHONE_PRIORITY = [
   '/cotizar', '/pedidos', '/whatsapp', '/history', '/inventory',
-  '/produccion-estacion', '/produccion-linea', '/marketing-calendario', '/promos', '/calendario', '/campanas'
+  '/produccion-estacion', '/produccion-linea', '/campanas', '/promos', '/calendario'
 ];
 export const phoneTabs = (items) => {
   const byPath = new Map(items.map((item) => [item.to, item]));
-  return PHONE_PRIORITY.map((path) => byPath.get(path)).filter(Boolean).slice(0, 3);
+  // Campañas la ve todo el equipo, pero solo a Marketing le toca a diario.
+  const order = byPath.has('/promos') ? PHONE_PRIORITY : PHONE_PRIORITY.filter((path) => path !== '/campanas').concat('/campanas');
+  return order.map((path) => byPath.get(path)).filter(Boolean).slice(0, 3);
 };
 
 // Con pocas secciones no hace falta esconder nada: los grupos van abiertos.
@@ -102,4 +103,4 @@ export const navBadge = (path, summary) => {
 const BADGE_NAMES = { '/pedidos': ['por preparar', 'por preparar'], '/whatsapp': ['chat sin leer', 'chats sin leer'], '/recepcion': ['lote por recibir', 'lotes por recibir'] };
 export const badgeTitle = (path, count) => `${count} ${BADGE_NAMES[path]?.[count === 1 ? 0 : 1] || ''}`.trim();
 
-export const alertCount = (summary) => (Number(summary?.web?.count) || 0) + (Number(summary?.review?.count) || 0) + (Number(summary?.passwords?.count) || 0);
+export const alertCount = (summary) => (Number(summary?.web?.count) || 0) + (Number(summary?.review?.count) || 0) + (Number(summary?.passwords?.count) || 0) + (Number(summary?.campaigns?.count) || 0);

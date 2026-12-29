@@ -64,7 +64,9 @@ const battery = [
   ['GET', '/api/projects/users', admin],
   ['GET', '/api/projects/dashboard', admin],
   ['GET', '/api/expenses', admin],
-  ['GET', '/api/expenses/variance', admin],
+  ['GET', '/api/expenses/pending?month=2026-07', admin],
+  ['GET', '/api/finance/summary?month=2026-07', admin],
+  ['GET', '/api/finance/trend?month=2026-07', admin],
   // stock / products / catalog
   ['GET', '/api/stock', admin],
   ['GET', '/api/products', admin],

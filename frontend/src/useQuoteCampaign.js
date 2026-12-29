@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from './apiClient';
-import { LOCAL_QUOTE_CAMPAIGNS, activeQuoteCampaign, readServerCampaigns } from './quoteCampaign';
+import { LOCAL_QUOTE_CAMPAIGNS, activeQuoteCampaign, readCachedCampaigns, readServerCampaigns, saveCachedCampaigns } from './quoteCampaign';
 
 // Campaña de descuento vigente para cotizar, con la hora del servidor. Se
 // vuelve a evaluar cada pocos segundos: la pantalla puede quedar abierta
@@ -9,13 +9,13 @@ import { LOCAL_QUOTE_CAMPAIGNS, activeQuoteCampaign, readServerCampaigns } from 
 //   campaignNow() la misma respuesta, calculada en el instante (para guardar)
 //   resync()      vuelve a pedirle la hora al servidor; resuelve su lectura, o null si no respondió
 export default function useQuoteCampaign(token) {
-  const [clock, setClock] = useState({ campaigns: LOCAL_QUOTE_CAMPAIGNS, offset: 0 });
+  const [clock, setClock] = useState(() => ({ campaigns: readCachedCampaigns() || LOCAL_QUOTE_CAMPAIGNS, offset: 0 }));
   const [tick, setTick] = useState(() => Date.now());
 
   const fetchClock = useCallback(() => (
     apiRequest('/api/promos/active', { token })
-      .then((data) => readServerCampaigns(data))
-      // Sin conexión: quedan las fechas locales.
+      .then((data) => { saveCachedCampaigns(data); return readServerCampaigns(data); })
+      // Sin conexión: queda lo último que mandó el servidor o las fechas locales.
       .catch(() => null)
   ), [token]);
 

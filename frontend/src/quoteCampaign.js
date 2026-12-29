@@ -55,6 +55,17 @@ export const readServerCampaigns = (data, localNow = Date.now()) => {
   return { campaigns, offset: Number.isFinite(serverNow) ? serverNow - localNow : 0 };
 };
 
+// Lo último que mandó el servidor queda en el equipo: sin conexión, una
+// campaña programada en la app se sigue aplicando en sus fechas.
+const CACHE_KEY = 'pcx:quote-campaigns';
+export const saveCachedCampaigns = (data, storage = globalThis.localStorage) => {
+  if (!Array.isArray(data?.quote_campaigns)) return;
+  try { storage.setItem(CACHE_KEY, JSON.stringify(data.quote_campaigns)); } catch { /* almacenamiento lleno o bloqueado */ }
+};
+export const readCachedCampaigns = (storage = globalThis.localStorage) => {
+  try { return readServerCampaigns({ quote_campaigns: JSON.parse(storage.getItem(CACHE_KEY)) })?.campaigns || null; } catch { return null; }
+};
+
 // Campaña vigente en ese instante, o null. El inicio cuenta; el fin no.
 export const activeQuoteCampaign = (now = Date.now(), campaigns = LOCAL_QUOTE_CAMPAIGNS) => (
   (Array.isArray(campaigns) ? campaigns : []).find((c) => now >= c.startsAt && now < c.endsAt) || null

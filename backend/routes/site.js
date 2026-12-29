@@ -10,7 +10,8 @@ const { loadProductCatalogRows } = require('../lib/products');
 const { normalizeCatalogImageUrl } = require('../lib/customerMenu');
 const { getActivePromoTools, giftRemaining, loadGiftUsage } = require('../lib/promos');
 const { COMPLETED_STATUSES } = require('../lib/reporting');
-const { activeSiteCampaign } = require('../lib/siteCampaign');
+const { comboOnSale } = require('../lib/campaignPlan');
+const { activeSiteCampaign, loadSiteCampaigns, publicCampaign } = require('../lib/siteCampaign');
 const { buildCatalogFeed } = require('../lib/siteCatalogFeed');
 const { loadDeliverySettings } = require('./delivery');
 
@@ -64,6 +65,18 @@ const normalizeType = (value) => {
   return v === 'tablero' || v === 'accesorio' || v === 'combo' ? v : null;
 };
 
+// Descuento programado en Campañas que vale ahora para el pedido en línea, o
+// null. El sitio lo anuncia con esto; al guardar lo vuelve a decidir el servidor.
+router.get('/api/site/campaign', async (_req, res) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=30');
+    res.json({ campaign: publicCampaign(Date.now(), await loadSiteCampaigns()) });
+  } catch (err) {
+    console.error('Error cargando la campaña del sitio:', err);
+    res.status(500).json({ error: 'No se pudo cargar la campaña' });
+  }
+});
+
 // Promo de regalo vigente para el sitio: regalo a elección con compra mínima
 // (Promos → Regalo por compra). Muestra cuántos quedan de cada uno; solo las
 // ventas pagadas descuentan. Sin promo de regalo activa devuelve promo: null.
@@ -71,7 +84,7 @@ router.get('/api/site/gift-promo', async (req, res) => {
   try {
     // Una campaña de descuento que reemplaza al regalo: el sitio no lo ofrece
     // mientras dura. La promo de regalo y su historial no se tocan.
-    if (activeSiteCampaign()?.replacesGift) {
+    if (activeSiteCampaign(Date.now(), await loadSiteCampaigns())?.replacesGift) {
       res.set('Cache-Control', 'public, max-age=30');
       return res.json({ promo: null });
     }
@@ -173,6 +186,7 @@ router.get('/api/site/products', async (req, res) => {
               COALESCE(json_agg(json_build_object('sku', ci.sku, 'quantity', ci.quantity)) FILTER (WHERE ci.sku IS NOT NULL), '[]') AS items
        FROM combos c
        LEFT JOIN combo_items ci ON ci.combo_id = c.id
+       WHERE ${comboOnSale('c')}
        GROUP BY c.id
        ORDER BY c.created_at DESC`
     );
@@ -210,6 +224,7 @@ router.get('/api/site/catalog.json', async (req, res) => {
         `SELECT c.id, c.name, c.sf_price, c.cf_price, c.image_url, c.product_line,
                 COALESCE(json_agg(json_build_object('sku', ci.sku, 'quantity', ci.quantity)) FILTER (WHERE ci.sku IS NOT NULL), '[]') AS items
          FROM combos c LEFT JOIN combo_items ci ON ci.combo_id = c.id
+         WHERE ${comboOnSale('c')}
          GROUP BY c.id ORDER BY c.created_at DESC`
       ),
       loadDeliverySettings().catch(() => [])
@@ -219,7 +234,7 @@ router.get('/api/site/catalog.json', async (req, res) => {
       products: rows.map((row) => ({ ...row, image_url: normalizeCatalogImageUrl(req, row.image_url || '', row.sku), in_stock: inStock.get(row.sku) })),
       combos: combosRes.rows,
       delivery,
-      campaign: activeSiteCampaign(),
+      campaign: activeSiteCampaign(Date.now(), await loadSiteCampaigns()),
       now: new Date()
     });
     res.set('Cache-Control', 'public, max-age=300');

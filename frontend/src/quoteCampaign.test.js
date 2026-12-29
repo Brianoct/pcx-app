@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   LOCAL_QUOTE_CAMPAIGNS, activeQuoteCampaign, campaignPricing, campaignStampOf, couponBeatsCampaign,
-  campaignApplied, campaignPricing as pricingOf, discountLabelFor, discountedLine, promoReplacedByCampaign, readServerCampaigns, stampFor, syncCampaignStamp
+  campaignApplied, campaignPricing as pricingOf, discountLabelFor, discountedLine, promoReplacedByCampaign, readCachedCampaigns, readServerCampaigns, saveCachedCampaigns, stampFor, syncCampaignStamp
 } from './quoteCampaign';
 import { NAVIDAD } from './cyberMonday';
 
@@ -165,5 +165,21 @@ describe('atribución: solo cuenta como Navidad si fue el descuento aplicado', (
     // Sin sello no se toca nada (cotización anterior a la oferta).
     const old = [sorteo];
     expect(syncCampaignStamp(old, { subtotal: 1000, total: 850 })).toBe(old);
+  });
+});
+
+describe('sin conexión', () => {
+  const store = () => { const data = {}; return { getItem: (key) => data[key] ?? null, setItem: (key, value) => { data[key] = value; } }; };
+  const row = { key: 'camp-9', name: 'Semana del taller', percent: 12, starts_at: bo('2027-03-01T00:00'), ends_at: bo('2027-03-08T00:00') };
+  it('usa la última campaña que mandó el servidor', () => {
+    const storage = store();
+    saveCachedCampaigns({ now: bo('2027-02-20T10:00'), quote_campaigns: [row] }, storage);
+    const campaigns = readCachedCampaigns(storage);
+    expect(activeQuoteCampaign(bo('2027-03-07T23:59'), campaigns)).toMatchObject({ key: 'camp-9', percent: 12 });
+    expect(activeQuoteCampaign(bo('2027-03-08T00:00'), campaigns)).toBe(null);
+  });
+  it('sin nada guardado, o si está roto, no inventa', () => {
+    expect(readCachedCampaigns(store())).toBe(null);
+    expect(readCachedCampaigns({ getItem: () => '{' })).toBe(null);
   });
 });

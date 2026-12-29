@@ -13,17 +13,15 @@
 //    descuento en accesorios.
 //  - Solo se decide al crear. Editar una cotización no la mete ni la saca de
 //    la campaña; fuera de fecha nada de esto actúa.
-const { SITE_CAMPAIGNS, activeSiteCampaign, discountedTotal } = require('./siteCampaign');
+const { SITE_CAMPAIGNS, discountedTotal } = require('./siteCampaign');
 const { createHttpError } = require('./util');
 
 // Campañas que también valen para las cotizaciones del equipo. Las que son
 // solo para el pedido armado en línea (`selfServeOnly`) quedan fuera: en
 // Cotizar no se aplican solas ni se exigen.
-const TEAM_CAMPAIGNS = SITE_CAMPAIGNS.filter((campaign) => !campaign.selfServeOnly);
-const activeTeamCampaign = (now = Date.now()) => {
-  const campaign = activeSiteCampaign(now);
-  return campaign && !campaign.selfServeOnly ? campaign : null;
-};
+const activeTeamCampaign = (now = Date.now(), campaigns = SITE_CAMPAIGNS) => (
+  campaigns.find((c) => !c.selfServeOnly && now >= c.startsAt && now < c.endsAt) || null
+);
 
 const CAMPAIGN_TOOL = 'campana';
 // Promos del toolchest que la campaña reemplaza en la misma venta.
@@ -38,9 +36,9 @@ const money = (value) => {
 
 // Lo que recibe la pantalla de Cotizar: las campañas y la hora del servidor,
 // para que el corte de medianoche no dependa del reloj del teléfono.
-const quoteCampaignsPayload = (now = Date.now()) => ({
+const quoteCampaignsPayload = (now = Date.now(), campaigns = SITE_CAMPAIGNS) => ({
   server_now: now,
-  quote_campaigns: TEAM_CAMPAIGNS.map((campaign) => ({
+  quote_campaigns: campaigns.filter((campaign) => !campaign.selfServeOnly).map((campaign) => ({
     key: campaign.key,
     name: campaign.name,
     percent: campaign.percent,
@@ -84,8 +82,8 @@ const actualDiscountPercent = ({ subtotal, total, deliveryFee = 0 }) => {
 // { campaign, stamp, leads, discountPercent }: `discountPercent` es el % que se
 // guarda (el de la campaña si manda ella; si no, el real del descuento mayor).
 // `declaredKey` es la campaña que la pantalla dice haber aplicado.
-const resolveQuoteCampaign = ({ now = Date.now(), subtotal, total, deliveryFee = 0, declaredKey = null }) => {
-  const campaign = activeTeamCampaign(now);
+const resolveQuoteCampaign = ({ now = Date.now(), subtotal, total, deliveryFee = 0, declaredKey = null, campaigns = SITE_CAMPAIGNS }) => {
+  const campaign = activeTeamCampaign(now, campaigns);
   const declared = String(declaredKey || '').trim();
   if (!campaign) {
     // La pantalla aplicó una oferta que para el servidor no está vigente
