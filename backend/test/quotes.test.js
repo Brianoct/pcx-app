@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeQuotePaymentMethod, QUOTE_STATUSES } = require('../lib/quotes');
+const { FINALIZED_QUOTE_STATUSES, isAllowedStatus, normalizeQuotePaymentMethod, QUOTE_STATUSES } = require('../lib/quotes');
 const { parseBooleanLike } = require('../lib/util');
 
 test('normalizeQuotePaymentMethod accepts known methods case-insensitively', () => {
@@ -14,7 +14,16 @@ test('normalizeQuotePaymentMethod rejects unknown values', () => {
 });
 
 test('quote status list keeps its workflow order', () => {
-  assert.deepEqual(QUOTE_STATUSES, ['Cotizado', 'Confirmado', 'Pagado', 'Embalado', 'Enviado']);
+  assert.deepEqual(QUOTE_STATUSES, ['Cotizado', 'Pagado', 'Embalado', 'Enviado']);
+});
+
+test('Confirmado ya no se elige, pero una cotización antigua lo conserva y repone inventario', () => {
+  assert.equal(isAllowedStatus('Confirmado', 'Cotizado'), false);
+  assert.equal(isAllowedStatus('Confirmado'), false);
+  assert.equal(isAllowedStatus('Confirmado', 'Confirmado'), true);
+  assert.equal(isAllowedStatus('Pagado', 'Confirmado'), true);
+  assert.equal(isAllowedStatus('Inventado', 'Inventado'), false);
+  assert.ok(FINALIZED_QUOTE_STATUSES.includes('Confirmado'));
 });
 
 test('parseBooleanLike coerces common representations', () => {

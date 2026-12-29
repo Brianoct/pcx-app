@@ -216,7 +216,7 @@ function PerformanceDashboard({ token, user, role, access }) {
               accent="#3b82f6"
             />
             <KpiCard
-              label={isAlmacenRole ? 'Ventas enviadas' : 'Cotizaciones confirmadas'}
+              label={isAlmacenRole ? 'Ventas enviadas' : 'Cotizaciones vendidas'}
               value={isAlmacenRole ? formatMoney(personal.totalVentas) : String(personal.cotizaciones)}
               accent="#f59e0b"
             />
@@ -251,7 +251,7 @@ function PerformanceDashboard({ token, user, role, access }) {
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '16px' }}>
             <KpiCard label="Ventas equipo" value={formatMoney(totalTeamVentas)} accent="#3b82f6" />
-            <KpiCard label="Cotizaciones confirmadas" value={String(totalTeamCotizaciones)} accent="#f59e0b" />
+            <KpiCard label="Cotizaciones vendidas" value={String(totalTeamCotizaciones)} accent="#f59e0b" />
             <KpiCard label="Comisiones" value={formatMoney(totalTeamCommissions)} accent="#047857" hint="Suma de reglas por rol" />
             <KpiCard label="Mejor en ventas" value={topSeller ? topSeller.vendor : 'Sin datos'} hint={topSeller ? formatMoney(topSeller.totalVentas) : ''} accent="#b45309" />
             {isVentasLider && <KpiCard label="Comisión líder" value={formatMoney(leaderCommission)} hint={`${Number(commissionSettings?.ventas_lider_percent ?? 5)}% del total de ventas`} accent="#22c55e" />}

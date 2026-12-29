@@ -13544,31 +13544,42 @@ body:has(.qt-savebar) .toast-viewport { bottom: calc(96px + env(safe-area-inset-
 .mobile-card.is-review { border-left: 4px solid #db2777; background: #fdf2f8; }
 .history-site-tag.is-review { background: #fce7f3; color: #9d174d; border: 1px solid #f9a8d4; text-transform: none; max-width: 220px; white-space: normal; }
 .history-icon-btn.is-review-on { background: #fce7f3; border-color: #f472b6; }
-.history-review-filter { background: #fff; color: #9d174d; border: 1px solid #f9a8d4; font-weight: 700; }
+.history-review-filter { min-height: 42px; padding: 0 12px; border-radius: 10px; background: #fff; color: #9d174d; border: 1px solid #f9a8d4; font: inherit; font-size: 0.9rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .history-review-filter.is-on { background: #db2777; color: #fff; border-color: #db2777; }
 
-/* Filtros de Historial y Pedidos: búsqueda con selector, fechas y etiquetas */
-.scoped-search { flex: 1; min-width: 260px; display: flex; min-height: 44px; border: 1px solid #e7e0d8; border-radius: 10px; background: #fff; overflow: hidden; }
+/* Filtros de Historial y Pedidos: una línea; los selectores van en «Filtros» */
+.filter-bar { position: relative; flex-wrap: nowrap; gap: 8px; margin-bottom: 14px; }
+.scoped-search { flex: 1 1 auto; min-width: 0; max-width: 620px; display: flex; align-items: stretch; min-height: 42px; border: 1px solid #e7e0d8; border-radius: 10px; background: #fff; overflow: hidden; }
 .scoped-search:focus-within { border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18); }
-.scoped-search-scope { border: 0; border-right: 1px solid #e7e0d8; background: #faf8f5; padding: 0 8px; font: inherit; font-size: 0.9rem; font-weight: 700; color: var(--text-primary); min-width: 0; }
-.scoped-search-input { flex: 1; min-width: 0; border: 0; padding: 10px 12px; font: inherit; font-size: 0.95rem; background: transparent; color: var(--text-primary); outline: none; }
-.filter-dates { display: flex; gap: 8px; }
-.filter-dates label { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border: 1px solid #e7e0d8; border-radius: 10px; background: #fff; font-size: 0.82rem; color: #78716c; }
-.filter-dates input { border: 0; background: transparent; font: inherit; font-size: 0.9rem; color: var(--text-primary); min-width: 0; }
-.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px 0 16px; }
-.filter-chips-count { font-size: 0.84rem; font-weight: 700; color: #57534e; }
-.filter-chip { border: 1px solid #bfdbfe; background: #eff6ff; color: #1e40af; border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+.scoped-search-scope { border: 0; border-right: 1px solid #e7e0d8; background: #faf8f5; padding: 0 6px; font: inherit; font-size: 0.86rem; font-weight: 600; color: #57534e; min-width: 0; outline: none; }
+.scoped-search-scope:focus-visible { background: #dbeafe; }
+.scoped-search-input { flex: 1; min-width: 0; border: 0; padding: 8px 12px; font: inherit; font-size: 0.95rem; background: transparent; color: var(--text-primary); outline: none; }
+.scoped-search-count { align-self: center; padding-right: 12px; font-size: 0.8rem; font-weight: 600; color: #78716c; white-space: nowrap; }
+.filter-menu { flex: 0 0 auto; }
+.filter-menu-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 14px; border: 1px solid #e7e0d8; border-radius: 10px; background: #fff; color: #44403c; font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.filter-menu-btn:hover, .filter-menu-btn[aria-expanded="true"] { background: #faf8f5; }
+.filter-menu-btn.is-on { border-color: #93c5fd; color: #1e40af; }
+.filter-menu-badge { min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: #1d4ed8; color: #fff; font-size: 0.72rem; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.filter-menu { position: relative; }
+.filter-menu-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 320px; display: grid; gap: 12px; padding: 14px; background: #fff; border: 1px solid #e7e0d8; border-radius: 12px; box-shadow: 0 12px 32px rgba(28, 25, 23, 0.16); }
+.filter-field { display: grid; gap: 4px; min-width: 0; font-size: 0.8rem; font-weight: 600; color: #78716c; }
+.filter-field select, .filter-field input { width: 100%; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid #e7e0d8; border-radius: 8px; background: #fff; font: inherit; font-size: 0.92rem; font-weight: 400; color: var(--text-primary); }
+.filter-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.filter-menu-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 10px; border-top: 1px solid #f0ebe4; }
+.filter-menu-clear { border: 0; background: transparent; padding: 8px 0; font: inherit; font-size: 0.86rem; font-weight: 600; color: #b91c1c; cursor: pointer; }
+.filter-menu-clear:disabled { color: #a8a29e; cursor: default; }
+.filter-menu-done { border: 0; border-radius: 8px; padding: 8px 16px; background: #1c1917; color: #fff; font: inherit; font-size: 0.86rem; font-weight: 600; cursor: pointer; }
+.filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -6px 0 12px; }
+.filter-chip { border: 1px solid #bfdbfe; background: #eff6ff; color: #1e40af; border-radius: 999px; padding: 3px 10px; min-height: 0; font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
 .filter-chip:hover { background: #dbeafe; }
-.filter-chip.is-clear { border-color: #e7e5e4; background: #fff; color: #57534e; }
 @media (max-width: 640px) {
-  .scoped-search { min-width: 100%; }
-  .filter-dates { width: 100%; }
-  .filter-dates label { flex: 1; }
+  .filter-bar { flex-wrap: nowrap; }
+  .scoped-search-input { font-size: 16px; }
+  .filter-menu { position: static; }
+  .filter-menu-panel { left: 0; right: 0; width: auto; }
+  .filter-menu-btn > span:not(.filter-menu-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .filter-menu-btn { padding: 0 12px; }
 }
-/* Con más filtros la barra pasa a dos filas en vez de aplastar los selectores. */
-.filter-bar { flex-wrap: wrap; }
-.filter-bar .filter-select { flex: 0 0 auto; min-width: 150px; max-width: 220px; }
-.filter-bar .scoped-search { flex: 1 1 300px; }
-@media (max-width: 640px) {
-  .filter-bar .filter-select { flex: 1 1 100%; max-width: none; }
-}
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; }
+/* En el celular también es una sola línea (la regla general la apilaba). */
+@media (max-width: 900px) { .filter-bar { display: flex; } }
