@@ -1,30 +1,35 @@
-// Secciones de Admin: cada una a un clic, sin pestañas dentro de pestañas.
+// Secciones de Admin. Cada grupo es una página del menú y sus pestañas van
+// arriba, en una sola fila: así la información usa todo el ancho.
 export const ADMIN_GROUPS = [
   {
-    label: 'Equipo',
+    key: 'comisiones', label: 'Comisiones',
     tabs: [
-      { key: 'usuarios', label: 'Usuarios', hint: 'Quién entra a la app y con qué puesto.' },
-      { key: 'permisos', label: 'Permisos por rol', hint: 'Qué secciones ve cada puesto. Para una sola persona, cámbialo en Usuarios.' },
-      { key: 'pagos', label: 'Pagos del mes', hint: 'Comisión, QR y cuenta de cada persona.' },
-      { key: 'comisiones', label: 'Comisiones', hint: 'Cuánto gana cada puesto sobre las ventas cobradas.' },
-      { key: 'incentivos', label: 'Incentivos', hint: 'Simulación: nada de esto se paga ni lo ve el equipo.' },
-      { key: 'accesos', label: 'Accesos', hint: 'Quién entró, cuándo y desde qué dispositivo.' },
-      { key: 'convocatorias', label: 'Convocatorias', hint: 'Puestos publicados en «Trabaja con nosotros».' }
+      { key: 'comisiones', label: 'Comisiones del mes' },
+      { key: 'porcentajes', label: 'Porcentajes' }
     ]
   },
   {
-    label: 'Catálogo y costos',
+    key: 'equipo', label: 'Equipo',
     tabs: [
-      { key: 'productos', label: 'Productos', hint: 'Nombre, precios y foto de lo que se cotiza.' },
-      { key: 'estructura', label: 'Estructura y costo', hint: 'Ruta, materiales y costo de cada producto.' },
-      { key: 'materiales', label: 'Materiales', hint: 'Insumos y cuánto cuestan.' },
-      { key: 'equipos', label: 'Equipos', hint: 'Máquinas y cuánto cuestan por hora.' }
+      { key: 'usuarios', label: 'Usuarios' },
+      { key: 'permisos', label: 'Permisos por rol', short: 'Permisos', hint: 'Qué secciones ve cada puesto. Para una sola persona, cámbialo en Usuarios.' },
+      { key: 'accesos', label: 'Accesos' },
+      { key: 'convocatorias', label: 'Convocatorias' }
     ]
   },
   {
-    label: 'Ajustes',
+    key: 'catalogo', label: 'Catálogo y costos',
     tabs: [
-      { key: 'paneles', label: 'Metas y funciones', hint: 'Metas de ventas y qué partes de la app están encendidas.' },
+      { key: 'productos', label: 'Productos' },
+      { key: 'estructura', label: 'Estructura y costo', short: 'Estructura' },
+      { key: 'materiales', label: 'Materiales' },
+      { key: 'equipos', label: 'Equipos' }
+    ]
+  },
+  {
+    key: 'ajustes', label: 'Ajustes',
+    tabs: [
+      { key: 'paneles', label: 'Metas y funciones' },
       { key: 'programas', label: 'Programas', hint: 'Operaciones y misiones; sus tareas van al Plan del día.' },
       { key: 'destinos', label: 'Destinos', hint: 'Lugares de envío escritos a mano que faltan clasificar.' }
     ]
@@ -32,20 +37,26 @@ export const ADMIN_GROUPS = [
 ];
 
 export const ADMIN_TABS = ADMIN_GROUPS.flatMap((group) => group.tabs);
+export const groupPath = (group) => `/admin/${group.key}`;
 
-// Enlaces guardados con los nombres de antes.
-const OLD_KEYS = { roles: 'permisos', equipo: 'usuarios' };
+// Enlaces guardados con los nombres de antes. Incentivos ya no existe.
+const OLD_KEYS = { roles: 'permisos', equipo: 'usuarios', pagos: 'comisiones', incentivos: 'comisiones' };
 
-export const adminTab = (search = '') => {
-  const raw = new URLSearchParams(search).get('tab') || '';
-  const key = OLD_KEYS[raw] || raw;
-  return ADMIN_TABS.some((tab) => tab.key === key) ? key : 'usuarios';
+// Qué se abre con una dirección. `redirect`: la dirección correcta cuando es
+// una de antes (/admin?tab=…) o la pestaña es de otro grupo.
+export const adminView = (groupKey, search = '') => {
+  const params = new URLSearchParams(search);
+  const raw = params.get('tab') || '';
+  // «Ventas IA» repetía Clientes (el embudo) y WhatsApp: ahora lleva a Clientes.
+  if (raw === 'ventas_ia') return { redirect: '/crm?ver=embudo' };
+  const wanted = OLD_KEYS[raw] || raw;
+  const here = ADMIN_GROUPS.find((group) => group.key === groupKey);
+  const group = ADMIN_GROUPS.find((item) => item.tabs.some((tab) => tab.key === wanted)) || here || ADMIN_GROUPS.find((item) => item.key === 'equipo');
+  const tab = group.tabs.find((item) => item.key === wanted) || group.tabs[0];
+  if (group === here && (!raw || raw === tab.key)) return { group, tab };
+  params.set('tab', tab.key);
+  return { redirect: `${groupPath(group)}?${params}` };
 };
-
-// «Ventas IA» repetía Clientes (el embudo) y WhatsApp: ahora lleva a Clientes.
-export const movedTab = (search = '') => (
-  new URLSearchParams(search).get('tab') === 'ventas_ia' ? '/crm?ver=embudo' : null
-);
 
 const fold = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -74,6 +85,26 @@ export const loginView = (logins, view) => (logins || []).filter((login) => {
   if (view === 'alerta') return Boolean(login.is_shared_device || login.is_new_device);
   return true;
 });
+
+// Una fila por persona, de mayor a menor. Sale de las comisiones y no de los
+// usuarios: así un mes cerrado conserva a quien ya no trabaja aquí.
+export const commissionRows = (data, before, users = []) => {
+  const people = new Map((Array.isArray(users) ? users : []).map((user) => [Number(user.id), user]));
+  const last = new Map((before?.users || []).map((row) => [Number(row.user_id), Number(row.commission) || 0]));
+  return (data?.users || []).map((row) => {
+    const id = Number(row.user_id);
+    const user = people.get(id) || {};
+    return {
+      ...row, id, amount: Number(row.commission) || 0, before: last.get(id) || 0,
+      name: row.display_name || user.display_name || String(row.email || '').split('@')[0] || 'Sin nombre',
+      qr: user.payment_qr_url || '', avatar: user.avatar_url || '', payment_info: user.payment_info, national_id: user.national_id, phone: user.phone
+    };
+  }).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'es'));
+};
+// «12% de sus ventas (8.400 Bs)». Los meses cerrados antes solo guardaban un texto.
+export const commissionSource = (row, money) => (
+  row.base_label ? `${Number(row.percent).toLocaleString('es-BO')}% de ${row.base_label} (${money(row.base)})` : row.source || ''
+);
 
 // A quién pagar después: la próxima persona de la lista con comisión y QR.
 export const nextToPay = (rows, id) => {

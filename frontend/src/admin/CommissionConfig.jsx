@@ -58,7 +58,7 @@ export default function CommissionConfig({ token }) {
           ))}
         </section>
       ))}
-      <p className="ad-note">Marketing cobra por contrato. Los meses ya cerrados en Pagos no cambian; los abiertos se recalculan al guardar.</p>
+      <p className="ad-note">Marketing cobra por contrato. Los meses ya cerrados no cambian; los abiertos se recalculan al guardar.</p>
       {dirty && (
         <div className="ad-savebar">
           <span>{invalid ? 'Cada porcentaje va de 0 a 100.' : 'Hay cambios sin guardar.'}</span>

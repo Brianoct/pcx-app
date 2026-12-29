@@ -1,23 +1,21 @@
-/* Admin (.ad-*): lista de secciones a la izquierda y una sección a la vez.
+/* Admin (.ad-*): pestañas arriba y una sección a la vez, a todo el ancho.
    Listas primero; agregar y editar se abren en el panel lateral de crm.css. */
-.ad-shell { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 28px; max-width: 1240px; margin: 0 auto; padding: 20px 20px 48px; color: var(--shell-ink); }
+.ad-shell { max-width: 1240px; margin: 0 auto; padding: 8px 20px 48px; color: var(--shell-ink); }
 .ad-shell :is(button, select, input, textarea, a, summary):focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
-.ad-nav { position: sticky; top: 20px; align-self: start; display: grid; gap: 16px; }
-.ad-nav p { margin: 0 0 4px 10px; color: var(--shell-muted); font-size: 0.78rem; font-weight: 600; }
-.ad-nav button { display: flex; justify-content: flex-start; width: 100%; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--shell-ink); font: inherit; font-size: 0.9rem; font-weight: 400; text-align: left; }
-.ad-nav button:hover { background: #e9ecf1; }
-.ad-nav button[aria-current] { background: var(--shell-dark); color: #fff; font-weight: 600; }
-.ad-nav-phone { display: none; }
-.ad-main { min-width: 0; }
-.ad-title { margin-bottom: 14px; }
-.ad-title h2 { margin: 0; font-size: 1.35rem; font-weight: 700; line-height: 1.25; }
-.ad-title p { margin: 2px 0 0; color: var(--shell-muted); font-size: 0.9rem; }
+.ad-tabs { display: flex; gap: 22px; margin-bottom: 16px; overflow-x: auto; border-bottom: 1px solid var(--shell-line); scrollbar-width: none; }
+.ad-tabs::-webkit-scrollbar { display: none; }
+.ad-tabs button { flex: 0 0 auto; min-height: 44px; padding: 0 1px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--shell-muted); font: inherit; font-size: 0.94rem; font-weight: 600; white-space: nowrap; }
+.ad-tabs button:hover { color: var(--shell-ink); }
+.ad-tabs button[aria-current] { border-bottom-color: #e11d48; color: var(--shell-ink); }
+.ad-shell .ad-tabs button:focus-visible { outline-offset: -3px; }
+.ad-hint { margin: 0 0 12px; color: var(--shell-muted); font-size: 0.88rem; }
+.ad-hint.is-end { margin: 12px 0 0; }
 .ad-loading { padding: 28px 4px; color: var(--shell-muted); }
 
 /* ── Barra de cada sección ── */
 .ad-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .ad-toolbar .ad-search { flex: 1 1 220px; min-width: 0; max-width: 360px; margin: 0; }
-.ad-toolbar select, .ad-nav-phone { min-height: 40px; padding: 0 10px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; color: var(--shell-ink); font: inherit; font-size: 0.88rem; }
+.ad-toolbar select { min-height: 40px; padding: 0 10px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; color: var(--shell-ink); font: inherit; font-size: 0.88rem; }
 .btn.ad-add { min-height: 40px; padding: 0 16px; font: inherit; font-size: 0.9rem; font-weight: 700; }
 .ad-toolbar .ad-add { margin-left: auto; }
 .crm-second-btn.is-danger { color: var(--shell-danger); }
@@ -41,7 +39,15 @@ button.ad-row:hover { background: #f5f7f9; }
 .ad-row-product { grid-template-columns: 44px minmax(0, 1fr) 100px 100px; }
 .ad-row-material { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 100px 130px; }
 .ad-row-equipment { grid-template-columns: minmax(0, 1.6fr) 110px 170px; }
-.ad-row-pay { grid-template-columns: 36px minmax(0, 1.2fr) minmax(0, 1.2fr) 120px 74px; }
+.ad-row-pay { grid-template-columns: 36px minmax(0, 1.1fr) minmax(0, 1.5fr) 130px 120px; }
+.ad-amount small.is-warn { color: #92400e; }
+.ad-end { margin-left: auto; }
+.ad-sum { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; margin-bottom: 12px; }
+.ad-sum small { display: block; color: var(--shell-muted); font-size: 0.88rem; }
+.ad-sum strong { font-size: 1.7rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.ad-sum p { margin: 0; color: var(--shell-muted); font-size: 0.9rem; }
+.ad-zero { margin-top: 12px; }
+.ad-zero summary { display: inline-flex; align-items: center; min-height: 40px; color: var(--shell-muted); font-size: 0.9rem; font-weight: 600; cursor: pointer; }
 .ad-row-product img, .ad-nophoto { width: 44px; height: 44px; border-radius: 8px; background: #f0f2f5; object-fit: contain; }
 .ad-nophoto { display: grid; place-items: center; color: var(--shell-muted); font-size: 0.68rem; line-height: 1.1; text-align: center; }
 .ad-face { display: grid; place-items: center; width: 36px; height: 36px; overflow: hidden; border-radius: 50%; background: #e9ecf1; color: var(--shell-muted); font-weight: 700; }
@@ -82,18 +88,18 @@ button.ad-row:hover { background: #f5f7f9; }
 .ad-savebar label small { display: block; margin-left: 26px; color: var(--shell-muted); }
 
 /* Secciones que siguen usando .card: mismo aspecto que el resto. */
-.ad-main .card { padding: 14px 18px; border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; box-shadow: none; }
-.ad-main .card::before { display: none; }
-.ad-main :is(.est-product-item, .est-search, .est-editor input, .est-editor select, .est-settings input, .est-settings select, .incent-page input, .plan-admin input, .plan-admin select, .btn) { font-family: inherit; }
-.ad-main .est-product-item > span { font-weight: 400; }
-.ad-main .est-product-item .est-product-sku { font-weight: 600; }
-.ad-main .geo-admin-run { border-color: var(--shell-line); background: #fff; }
-.ad-main .geo-admin-run :is(strong, p) { color: var(--shell-ink); }
-.ad-main .geo-admin-run-btn { background: var(--shell-dark); color: #fff; }
+.ad-shell .card { padding: 14px 18px; border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; box-shadow: none; }
+.ad-shell .card::before { display: none; }
+.ad-shell :is(.est-product-item, .est-search, .est-editor input, .est-editor select, .est-settings input, .est-settings select, .plan-admin input, .plan-admin select, .btn) { font-family: inherit; }
+.ad-shell .est-product-item > span { font-weight: 400; }
+.ad-shell .est-product-item .est-product-sku { font-weight: 600; }
+.ad-shell .geo-admin-run { border-color: var(--shell-line); background: #fff; }
+.ad-shell .geo-admin-run :is(strong, p) { color: var(--shell-ink); }
+.ad-shell .geo-admin-run-btn { background: var(--shell-dark); color: #fff; }
 
-.ad-main :is(.est-add-btn, .est-shell .btn-secondary) { min-height: 38px; padding: 0 14px; border: 1px solid var(--shell-line); background: #fff; color: var(--shell-ink); font-size: 0.86rem; font-weight: 600; white-space: nowrap; box-shadow: none; }
-.ad-main .est-product-item.is-active { border-color: var(--shell-dark); background: var(--shell-dark); }
-.ad-main .est-product-item.is-active > span { color: #fff; }
+.ad-shell :is(.est-add-btn, .est-shell .btn-secondary) { min-height: 38px; padding: 0 14px; border: 1px solid var(--shell-line); background: #fff; color: var(--shell-ink); font-size: 0.86rem; font-weight: 600; white-space: nowrap; box-shadow: none; }
+.ad-shell .est-product-item.is-active { border-color: var(--shell-dark); background: var(--shell-dark); }
+.ad-shell .est-product-item.is-active > span { color: #fff; }
 
 /* ── Permisos ── */
 .seg.ad-roles { display: flex; flex-wrap: wrap; margin-bottom: 14px; }
@@ -131,19 +137,14 @@ button.ad-row:hover { background: #f5f7f9; }
 .ad-pay > strong { font-size: 1.7rem; font-variant-numeric: tabular-nums; }
 .ad-pay > img { width: min(340px, 100%); margin: 6px 0; border: 1px solid var(--shell-line); border-radius: 12px; }
 .ad-pay > p { margin: 0; white-space: pre-line; }
-.ad-period { display: flex; align-items: center; gap: 8px; }
-.ad-period strong { min-width: 128px; text-align: center; font-size: 0.95rem; }
-.ad-total { padding-left: 8px; font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.ad-total small { display: block; color: var(--shell-muted); font-size: 0.8rem; font-weight: 400; }
 .est-settings { margin: 0; padding: 0 16px; border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; }
 .est-settings > .card { margin: 0 0 14px; padding: 0; border: 0; box-shadow: none; }
 
 @media (max-width: 900px) {
   .ad-turn-none { display: none; }
-  .ad-shell { display: block; padding: 12px 12px 32px; }
-  .ad-nav { display: none; }
-  .ad-nav-phone { display: block; width: 100%; min-height: 46px; margin-bottom: 14px; font-size: 16px; font-weight: 600; }
-  .ad-title h2 { display: none; }
+  .ad-shell { padding: 2px 12px 32px; }
+  .ad-tabs { gap: 18px; margin: 0 -12px 12px; padding: 0 12px; }
+  .ad-tabs button { font-size: 0.9rem; }
   .ad-toolbar .ad-search { position: relative; flex: 1 1 100%; max-width: none; padding: 0; background: none; }
   .ad-toolbar .ad-search svg { left: 12px; }
   .ad-toolbar :is(select, input), .ad-field :is(input, select, textarea), .ad-join input, .ad-unit input { min-height: 44px; font-size: 16px; }
@@ -151,7 +152,7 @@ button.ad-row:hover { background: #f5f7f9; }
   .ad-toolbar .seg { flex: 1 1 54%; }
   .ad-toolbar .ad-add { flex: 1 1 auto; min-height: 44px; }
   .ad-toolbar .seg button { flex: 1 1 0; min-height: 38px; }
-  .ad-main .est-product-list { max-height: 230px; }
+  .ad-shell .est-product-list { max-height: 230px; }
   .ad-row { gap: 4px 12px; padding: 10px 12px; }
   .ad-row-user { grid-template-columns: minmax(0, 1fr) auto; }
   .ad-row-user > .ad-soft { display: none; }
@@ -168,9 +169,8 @@ button.ad-row:hover { background: #f5f7f9; }
   .ad-row-material, .ad-row-equipment { grid-template-columns: minmax(0, 1fr) auto; }
   .ad-row-material > .ad-soft, .ad-row-equipment > .ad-soft { display: none; }
   .ad-row-pay { grid-template-columns: 36px minmax(0, 1fr) auto; }
-  .ad-row-pay > .ad-soft { display: none; }
-  .ad-row-pay > .ad-tags { grid-column: 3; }
-  .ad-row-pay > :is(.ad-face, .ad-name) { grid-row: 1 / 3; }
+  .ad-row-pay > .ad-pay-from { grid-column: 2 / 4; grid-row: 2; }
+  .ad-row-pay > .ad-pay-before { display: none; }
   .ad-fields.is-three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ad-savebar { flex-wrap: wrap; bottom: 8px; }
   .ad-savebar > :first-child { flex-basis: 100%; }

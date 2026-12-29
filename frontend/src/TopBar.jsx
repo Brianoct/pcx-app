@@ -106,7 +106,7 @@ function TopBar({ commission, isTopSeller, items, onToggleSidebar }) {
           <button
             type="button"
             className="topbar-commission"
-            onClick={() => navigate('/')}
+            onClick={() => navigate(visible.has('/admin/comisiones') ? '/admin/comisiones' : '/')}
             title={isTopSeller ? 'Vendedor top del mes' : 'Tu comisión de este mes'}
           >
             <span>{isTopSeller ? '★ Top vendedor' : 'Mi comisión'}</span>
