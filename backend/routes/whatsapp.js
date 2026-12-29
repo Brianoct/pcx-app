@@ -7,6 +7,9 @@ const { WHATSAPP_CALLBACK_NO_ID, WHATSAPP_CALLBACK_YES_ID, WHATSAPP_MEDIA_UPLOAD
 
 const { ROLE_KEYS } = require('../lib/rbac');
 const { assertCanSend, loadWindowState, retryWebhookEvents, runWebhookEvent, storeWebhookEvent } = require('../lib/whatsappSafeguards');
+const { buildTemplateSend, describeTemplate, findTemplate, loadApprovedTemplates } = require('../lib/whatsappTemplates');
+const { resolveStartChat } = require('../lib/whatsappStartChat');
+const { handleCallWebhook } = require('../lib/whatsappCalls');
 
 const router = express.Router();
 
@@ -43,6 +46,10 @@ const processWhatsAppWebhookPayload = async (body) => {
       }
       if (field === 'smb_app_state_sync') {
         await processWhatsAppAppStateSync(value?.state_sync || []);
+        continue;
+      }
+      if (field === 'calls') {
+        await handleCallWebhook(value);
         continue;
       }
       if (field !== 'messages') {
@@ -1459,16 +1466,30 @@ router.post('/api/whatsapp/inbox/conversations/:id/messages', authenticateToken,
       return res.status(400).json({ error: 'La conversación no tiene teléfono válido' });
     }
 
+    // Plantilla aprobada elegida en la bandeja: el servidor la busca en la
+    // lista de Meta y la rellena; el navegador solo manda la clave y los datos.
+    let templateText = '';
+    let sendBody = req.body || {};
+    if (String(sendBody.type || '').trim().toLowerCase() === 'template' && sendBody.template_key) {
+      const { configured, templates } = await loadApprovedTemplates();
+      if (!configured) return res.status(409).json({ error: 'Las plantillas de WhatsApp todavía no están configuradas en el servidor.' });
+      const found = findTemplate(templates, sendBody.template_key);
+      if (!found) return res.status(404).json({ error: 'Esa plantilla ya no está aprobada. Actualiza la lista y elige otra.' });
+      const built = buildTemplateSend(found, sendBody.values || {});
+      templateText = built.text;
+      sendBody = { type: 'template', template: built.template };
+    }
     const outboundPayloadData = buildOutboundWhatsAppPayload({
       toPhone: contactPhone,
-      body: req.body || {}
+      body: sendBody
     });
     await assertCanSend({ conversationId, userId: Number(req.user.id), messageType: outboundPayloadData.messageType });
     const sendResult = await sendWhatsAppMessage({
       payload: outboundPayloadData.payload
     });
     const messageType = String(outboundPayloadData.messageType || 'text').trim() || 'text';
-    const previewText = String(outboundPayloadData.previewText || '').trim()
+    // De una plantilla se guarda el texto que leyó el cliente, no su nombre.
+    const previewText = templateText || String(outboundPayloadData.previewText || '').trim()
       || `[${messageType}]`;
 
     client = await pool.connect();
@@ -1545,6 +1566,44 @@ router.post('/api/whatsapp/inbox/conversations/:id/messages', authenticateToken,
     console.error(err);
     if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
     return res.status(500).json({ error: 'No se pudo enviar mensaje de WhatsApp' });
+  }
+});
+
+// ─── PLANTILLAS APROBADAS ───────────────────────────────────────────────────
+// Lo único que WhatsApp deja enviar fuera de la ventana de 24 horas.
+router.get('/api/whatsapp/inbox/templates', authenticateToken, requireWhatsAppInboxAccess, async (req, res) => {
+  try {
+    const { configured, templates } = await loadApprovedTemplates();
+    res.json({ configured, templates: templates.map(describeTemplate) });
+  } catch (err) {
+    console.error('WhatsApp templates error:', err.message);
+    res.status(err?.statusCode || 500).json({ error: err?.statusCode ? err.message : 'No se pudieron cargar las plantillas' });
+  }
+});
+
+// ─── CHAT NUEVO ─────────────────────────────────────────────────────────────
+// Abre (o encuentra) la conversación de un número para escribirle primero.
+// No envía nada: el primer mensaje sale después con una plantilla. Un
+// vendedor no puede abrir el chat de un cliente que atiende otra persona.
+router.post('/api/whatsapp/inbox/conversations/start', authenticateToken, requireWhatsAppInboxAccess, async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await resolveStartChat(client, {
+      phone: req.body?.phone,
+      name: req.body?.name,
+      user: { id: Number(req.user.id), scope: req.inboxAccess?.scope || 'assigned' }
+    });
+    await client.query('COMMIT');
+    notifyWhatsAppInboxRealtime('conversation_updated', { conversation_id: result.conversation_id, reason: 'chat_started' });
+    return res.status(result.created ? 201 : 200).json(result);
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error(err);
+    return res.status(500).json({ error: 'No se pudo abrir el chat' });
+  } finally {
+    client.release();
   }
 });
 

@@ -46,3 +46,13 @@ test('un periodo desconocido usa 14 días', async () => {
   statsCache.clear();
   assert.deepEqual(await cachedSiteStats('abc', { compute: async (span) => ({ days: span }) }), { days: 14 });
 });
+
+test('la vista de Bolivia y la de todos los países se guardan por separado', async () => {
+  statsCache.clear();
+  const seen = [];
+  const compute = async (span, scope) => { seen.push(scope); return { scope }; };
+  assert.deepEqual(await cachedSiteStats(14, { compute }), { scope: 'bolivia' });
+  assert.deepEqual(await cachedSiteStats(14, { compute, scope: 'all' }), { scope: 'all' });
+  assert.deepEqual(await cachedSiteStats(14, { compute, scope: 'cualquier cosa' }), { scope: 'bolivia' });
+  assert.deepEqual(seen, ['bolivia', 'all']);
+});

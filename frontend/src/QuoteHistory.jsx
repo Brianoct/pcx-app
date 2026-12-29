@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
+import { sitePhoneTag } from './sitePhone';
 import logo from './assets/logo.png';
 import { generateModernQuotePdf } from './quotePdf';
 import { discountLabelFor, syncCampaignStamp } from './quoteCampaign';
@@ -829,7 +830,29 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
   // resalta y dice hace cuánto llegó.
   const isSiteQuote = (quote) => String(quote?.origen_detalle || '').startsWith('sitio web · ')
     || String(quote?.shipping_notes || '').startsWith('Cotización hecha por el cliente en el sitio web');
-  const isSitePending = (quote) => isSiteQuote(quote) && quote?.status === 'Cotizado';
+  const isSitePending = (quote) => isSiteQuote(quote) && quote?.status === 'Cotizado' && quote?.phone_status !== 'equivocado';
+  // Celular del pedido del sitio: lo escribe el cliente y nadie lo comprueba
+  // hasta que ese número escribe por WhatsApp.
+  const phoneTag = (quote) => sitePhoneTag(quote, isSiteQuote(quote));
+  const canFlagWrongNumber = (quote) => canMutateQuotes && isSiteQuote(quote) && quote?.user_id != null && quote?.status === 'Cotizado'
+    && quote?.phone_status !== 'confirmado' && quote?.phone_status !== 'equivocado';
+  const canUndoWrongNumber = (quote) => isAdmin && quote?.phone_status === 'equivocado';
+  const flagWrongNumber = async (quote, undo = false) => {
+    if (flaggingId) return;
+    const ask = undo
+      ? `¿Quitar la marca de número equivocado de la cotización #${quote.id}?`
+      : `¿Marcar la cotización #${quote.id} como número equivocado?\n\nÚsalo cuando la persona de ese número dice que no hizo el pedido. Recuperas tu turno.`;
+    if (!window.confirm(ask)) return;
+    setFlaggingId(quote.id);
+    try {
+      const out = await apiRequest(`/api/quotes/${quote.id}/wrong-number`, { method: 'POST', token, body: JSON.stringify(undo ? { undo: true } : {}) });
+      setQuotes((prev) => prev.map((q) => (q.id === quote.id ? { ...q, phone_status: out.phone_status } : q)));
+    } catch (err) {
+      setError(err.message || 'No se pudo marcar el pedido');
+    } finally {
+      setFlaggingId(null);
+    }
+  };
   const siteTag = (quote) => {
     if (!isSiteQuote(quote)) return null;
     if (isUnclaimedSiteQuote(quote)) return { kind: 'free', text: 'Sitio web · sin vendedor' };
@@ -845,6 +868,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
     return `hace ${Math.floor(minutes / 1440)} días`;
   };
   const [claimingId, setClaimingId] = useState(null);
+  const [flaggingId, setFlaggingId] = useState(null);
   const claimSiteQuote = async (quote) => {
     if (claimingId) return;
     setClaimingId(quote.id);
@@ -1415,6 +1439,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                       <span>
                         {quote.customer_name || '—'}
                         {siteTag(quote) && <span className={`history-site-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}{isSitePending(quote) ? ` · ${waitingText(quote)}` : ''}</span>}
+                        {phoneTag(quote) && <span className={`history-site-tag is-${phoneTag(quote).kind}`} title={phoneTag(quote).title}>{phoneTag(quote).text}</span>}
                       </span>
                     </div>
                     <div className="mobile-card-row">
@@ -1516,6 +1541,17 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                               <span aria-hidden="true">✏️</span>
                               <span>Editar</span>
                             </button>
+                            {(canFlagWrongNumber(quote) || canUndoWrongNumber(quote)) && (
+                              <button
+                                type="button"
+                                className="quote-actions-item"
+                                disabled={flaggingId === quote.id}
+                                onClick={() => { setOpenActionsMenuId(null); flagWrongNumber(quote, canUndoWrongNumber(quote)); }}
+                              >
+                                <span aria-hidden="true">📵</span>
+                                <span>{canUndoWrongNumber(quote) ? 'Quitar «número equivocado»' : 'Número equivocado'}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="quote-actions-item quote-actions-item--delete"
@@ -1568,6 +1604,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                       <td className="history-td center" title={quote.customer_name || '—'}>
                         <span className="history-cell-truncate">{quote.customer_name || '—'}</span>
                         {siteTag(quote) && <span className={`history-site-tag is-${siteTag(quote).kind}`}>{siteTag(quote).text}</span>}
+                        {phoneTag(quote) && <span className={`history-site-tag is-${phoneTag(quote).kind}`} title={phoneTag(quote).title}>{phoneTag(quote).text}</span>}
                       </td>
                       <td className="history-td center nowrap">
                         {quote.customer_phone ? (
@@ -1709,6 +1746,18 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                               title="Abrir Cotizar con el mismo cliente y los mismos productos"
                             >
                               ↻ Repetir
+                            </button>
+                          )}
+                          {(canFlagWrongNumber(quote) || canUndoWrongNumber(quote)) && (
+                            <button
+                              type="button"
+                              className="history-icon-btn"
+                              disabled={flaggingId === quote.id}
+                              onClick={() => flagWrongNumber(quote, canUndoWrongNumber(quote))}
+                              title={canUndoWrongNumber(quote) ? 'Quitar la marca de número equivocado' : 'Número equivocado: la persona dice que no hizo el pedido'}
+                              aria-label={`${canUndoWrongNumber(quote) ? 'Quitar número equivocado de' : 'Número equivocado en'} cotización ${quote.id}`}
+                            >
+                              <span aria-hidden="true">{canUndoWrongNumber(quote) ? '↩️' : '📵'}</span>
                             </button>
                           )}
                           {canMutateQuotes && (

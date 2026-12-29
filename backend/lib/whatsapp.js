@@ -110,6 +110,20 @@ const notifyWhatsAppInboxRealtime = (event, payload = {}) => {
   }
 };
 
+// Aviso dirigido: solo a las conexiones de esos usuarios. Lo usan las
+// llamadas, cuyos datos de conexión no deben llegar a nadie más.
+const notifyWhatsAppUsers = (userIds = [], event, payload = {}) => {
+  const ids = new Set((userIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0));
+  if (!event || ids.size === 0) return 0;
+  const message = JSON.stringify({ channel: 'whatsapp_call', event: String(event).trim(), payload, emitted_at: new Date().toISOString() });
+  let sent = 0;
+  for (const client of whatsappWsClients) {
+    if (!client || client.readyState !== 1 || !ids.has(Number(client.user?.id))) continue;
+    try { client.send(message); sent += 1; } catch { /* conexión caída: se ignora */ }
+  }
+  return sent;
+};
+
 const resolveWebSocketToken = (requestUrl, authHeader = '', hostHeader = 'localhost') => {
   const parsedUrl = new URL(String(requestUrl || '/'), `http://${hostHeader}`);
   const tokenFromQuery = String(parsedUrl.searchParams.get('token') || '').trim();
@@ -1115,6 +1129,15 @@ const processInboundWhatsAppMessage = async (message = {}, contactsByWaId = new 
       if (!currentlyAssigned) {
         await autoAssignInboundConversation(client, conversationId, fromPhone);
       }
+      // El número que escribe confirma sus pedidos del sitio (ver sitePhoneCheck).
+      await client.query('SAVEPOINT site_phone');
+      try {
+        await require('./sitePhoneCheck').confirmSitePhoneFromWhatsApp(client, { fromPhone, text: textBody, conversationId });
+        await client.query('RELEASE SAVEPOINT site_phone');
+      } catch (err) {
+        await client.query('ROLLBACK TO SAVEPOINT site_phone');
+        console.warn('No se pudo confirmar el celular del pedido del sitio:', err.message);
+      }
       if (isCallbackYes) {
         const assignedRes = await client.query('SELECT assigned_user_id FROM whatsapp_conversations WHERE id = $1', [conversationId]);
         const assignedNow = assignedRes.rows[0]?.assigned_user_id ? Number(assignedRes.rows[0].assigned_user_id) : null;
@@ -1138,6 +1161,9 @@ const processInboundWhatsAppMessage = async (message = {}, contactsByWaId = new 
       notifyWhatsAppInboxRealtime('kpi_updated', {
         reason: 'inbound_message'
       });
+      // Aviso al teléfono de quien atiende (o a Admin si nadie atiende). No
+      // se espera: un aviso lento o caído no frena la entrada del mensaje.
+      require('./push').notifyInboundWhatsApp({ conversationId, contactName: profileName, preview: textBody }).catch(() => {});
     }
   } catch (err) {
     try {
@@ -1210,6 +1236,8 @@ module.exports = {
   authenticateWhatsAppWsClient,
   buildOutboundWhatsAppPayload,
   extractWhatsAppTextBody,
+  ensureConversationForPhone,
+  notifyWhatsAppUsers,
   fetchWhatsAppMediaBinary,
   fetchWhatsAppMediaMeta,
   getWhatsAppMessagePreviewFromPayload,

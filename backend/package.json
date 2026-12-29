@@ -23,6 +23,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.1.1",
     "pg": "^8.20.0",
+    "web-push": "^4.0.0",
     "ws": "^8.21.0"
   },
   "devDependencies": {

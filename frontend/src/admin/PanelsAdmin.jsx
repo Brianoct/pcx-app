@@ -48,6 +48,13 @@ const PANELS = [
     icon: '🌐',
     detail: 'Encendido: cada cotización que un cliente hace en el sitio se guarda ya con vendedor: quien atiende a ese cliente o, si es nuevo, el siguiente por turno (el mismo turno de WhatsApp). Apagado: quedan sin vendedor y se toman a mano desde Historial. No cambia las ya guardadas.',
     available: true
+  },
+  {
+    key: 'whatsapp_calls',
+    label: 'WhatsApp: llamadas en la bandeja',
+    icon: '📞',
+    detail: 'Encendido: el botón de llamada del chat llama desde el navegador y las llamadas de clientes suenan en la bandeja de quien atiende el chat (o de Admin si nadie lo atiende). Apagado: el botón abre el WhatsApp del teléfono, como antes. Requiere que Meta tenga las llamadas activadas en el número.',
+    available: true
   }
 ];
 

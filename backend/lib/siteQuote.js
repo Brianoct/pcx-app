@@ -213,8 +213,8 @@ const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = n
       `INSERT INTO quotes (
         user_id, customer_name, customer_phone, department, provincia, shipping_notes,
         alternative_name, alternative_phone, store_location, vendor, venta_type, discount_percent, line_items, subtotal,
-        total, status, created_at, origen, origen_detalle, delivery_fee_bs, delivery_label, delivery_gps
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), 'otro', $17, $18, $19, $20)
+        total, status, created_at, origen, origen_detalle, delivery_fee_bs, delivery_label, delivery_gps, phone_status
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW(), 'otro', $17, $18, $19, $20, 'sin_confirmar')
       RETURNING id, created_at`,
       [
         owner ? owner.userId : null, input.customerName, input.customerPhone, DEPARTMENT_BY_CITY[input.city] || null, null, notes,

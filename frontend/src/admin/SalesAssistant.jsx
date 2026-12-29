@@ -2,14 +2,24 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiRequest, API_BASE } from '../apiClient';
 import CustomerHub from '../crm/CustomerHub';
 import {
-  FILTERS, avatarColor, bubbleText, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
-  senderLabel, tickFor, timeLabel, unreadTotal, withDayDividers
+  FILTERS, TEMPLATE_CATEGORY_LABELS, avatarColor, bubbleText, filterConversations, initialsOf, listTimeLabel, mediaTypeForFile,
+  senderLabel, templatePreview, templateReady, tickFor, timeLabel, unreadTotal, withDayDividers
 } from './whatsappInboxView';
+import { MAX_VOICE_SECONDS, clockLabel, pickRecorderType, prepareVoiceNote, voiceSupported } from '../voiceNote';
+import { useWhatsAppCalls } from './useWhatsAppCalls';
+import { callPhaseLabel } from './whatsappCall';
+import { disablePush, enablePush, needsHomeScreen, pushState, pushSupported } from '../pushClient';
 import './whatsappInbox.css';
 
 const ICONS = {
   search: 'M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
   back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20v-2z',
+  micOff: 'M19 11h-1.7a5.3 5.3 0 0 1-.43 2.05l1.23 1.23A6.9 6.9 0 0 0 19 11zm-4.02.17V5a3 3 0 0 0-5.94-.6l5.94 5.77zM4.27 3 3 4.27l6.01 6.01V11a3 3 0 0 0 4.52 2.58l1.66 1.66A5.4 5.4 0 0 1 12 16.1c-2.76 0-5.3-2.1-5.3-5.1H5a7 7 0 0 0 6 6.72V21h2v-3.28a7 7 0 0 0 2.54-.9L19.73 21 21 19.73 4.27 3z',
+  hangup: 'M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85a1 1 0 0 1-1.4-.02L.29 13.08a1 1 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a1 1 0 0 1 0 1.41l-2.48 2.48a1 1 0 0 1-1.4.02 11.6 11.6 0 0 0-2.67-1.85 1 1 0 0 1-.56-.9v-3.1A15 15 0 0 0 12 9z',
+  mic: 'M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z',
+  trash: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+  bell: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
+  plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
   more: 'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
   phone: 'M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1L6.6 10.8z',
   clip: 'M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z',
@@ -288,6 +298,7 @@ function SalesAssistant({ token }) {
   const [aiOpen, setAiOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [live, setLive] = useState(false);
+  const callEventRef = useRef(() => {});
   const [attaching, setAttaching] = useState(false);
   const [rootTop, setRootTop] = useState(70);
   const rootRef = useRef(null);
@@ -360,7 +371,11 @@ function SalesAssistant({ token }) {
       } catch { retry(); return; }
       socket.onopen = () => { attempt = 0; setLive(true); trigger(); };
       socket.onmessage = (event) => {
-        try { const data = JSON.parse(event.data); if (data?.event === 'connected' || data?.event === 'pong') return; } catch { /* aviso sin formato: igual se refresca */ }
+        try {
+          const data = JSON.parse(event.data);
+          if (data?.event === 'connected' || data?.event === 'pong') return;
+          if (data?.channel === 'whatsapp_call') { callEventRef.current(data.event, data.payload || {}); return; }
+        } catch { /* aviso sin formato: igual se refresca */ }
         trigger();
       };
       socket.onclose = () => { setLive(false); retry(); };
@@ -381,7 +396,179 @@ function SalesAssistant({ token }) {
     };
   }, [token]);
 
+  // ── Avisos con la aplicación cerrada ─────────────────────────────────────
+  const [push, setPush] = useState('unsupported');
+  const [pushBusy, setPushBusy] = useState(false);
+  useEffect(() => { pushState().then(setPush).catch(() => setPush('unsupported')); }, []);
+  const togglePush = async () => {
+    if (pushBusy) return;
+    if (push === 'unsupported' || !pushSupported()) {
+      setError(needsHomeScreen()
+        ? 'En iPhone, primero agrega PCX a la pantalla de inicio (Compartir, «Agregar a inicio») y abre la aplicación desde ahí.'
+        : 'Este navegador no admite avisos.');
+      return;
+    }
+    if (push === 'blocked') { setError('Los avisos están bloqueados. Permítelos en los ajustes del navegador para este sitio.'); return; }
+    setPushBusy(true);
+    setError('');
+    try {
+      if (push === 'on') setPush(await disablePush(token));
+      else {
+        setPush(await enablePush(token));
+        apiRequest('/api/push/test', { method: 'POST', token, retries: 0 }).catch(() => {});
+      }
+    } catch (err) {
+      setError(err?.message || 'No se pudieron activar los avisos.');
+      pushState().then(setPush).catch(() => {});
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  // ── Chat nuevo: escribirle primero a un número ───────────────────────────
+  const [newOpen, setNewOpen] = useState(false);
+  const [newPhone, setNewPhone] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newBusy, setNewBusy] = useState(false);
+  const startChat = async (event) => {
+    event?.preventDefault();
+    if (newBusy || !newPhone.trim()) return;
+    setNewBusy(true);
+    setError('');
+    try {
+      const res = await apiRequest('/api/whatsapp/inbox/conversations/start', { method: 'POST', token, retries: 0, body: { phone: newPhone, name: newName } });
+      setNewOpen(false); setNewPhone(''); setNewName('');
+      setSearch(''); setFilter('all');
+      await loadConversations({ silent: true });
+      if (res?.conversation_id) openConversation(res.conversation_id);
+    } catch (err) {
+      setError(err?.message || 'No se pudo abrir el chat.');
+    } finally {
+      setNewBusy(false);
+    }
+  };
+
+  // ── Plantillas aprobadas: lo único que se puede enviar pasadas 24 horas ──
+  const [templates, setTemplates] = useState(null);
+  const [tplOpen, setTplOpen] = useState(false);
+  const [tplKey, setTplKey] = useState('');
+  const [tplValues, setTplValues] = useState({ header: {}, body: {} });
+  const [tplSending, setTplSending] = useState(false);
+  const openTemplates = async () => {
+    setMenuOpen(false);
+    setTplOpen(true);
+    setTplKey('');
+    setTplValues({ header: {}, body: {} });
+    try {
+      const res = await apiRequest('/api/whatsapp/inbox/templates', { token });
+      setTemplates({ configured: Boolean(res?.configured), list: Array.isArray(res?.templates) ? res.templates : [] });
+    } catch (err) {
+      setTemplates({ configured: true, list: [], error: err?.message || 'No se pudieron cargar las plantillas.' });
+    }
+  };
+  const tplChosen = (templates?.list || []).find((item) => item.key === tplKey) || null;
+  const setTplValue = (group, key, value) => setTplValues((prev) => ({ ...prev, [group]: { ...prev[group], [key]: value } }));
+  const sendTemplate = async () => {
+    if (!selectedId || !tplChosen || tplSending || !templateReady(tplChosen, tplValues)) return;
+    const convId = selectedId;
+    setTplSending(true);
+    setError('');
+    try {
+      await apiRequest(`/api/whatsapp/inbox/conversations/${convId}/messages`, {
+        method: 'POST', token, retries: 0, body: { type: 'template', template_key: tplChosen.key, values: tplValues }
+      });
+      setTplOpen(false);
+      stickRef.current = true;
+      await reloadMessages(convId);
+      loadConversations({ silent: true });
+    } catch (err) {
+      setError(err?.message || 'No se pudo enviar la plantilla.');
+    } finally {
+      setTplSending(false);
+    }
+  };
+
+  // ── Llamadas de WhatsApp ─────────────────────────────────────────────────
+  const calls = useWhatsAppCalls({ token, onError: setError, onChanged: () => loadConversations({ silent: true }) });
+  useEffect(() => { callEventRef.current = calls.handleSocketEvent; });
+
+  // ── Notas de voz ─────────────────────────────────────────────────────────
+  const [voice, setVoice] = useState('idle'); // idle | recording | sending
+  const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const voiceRef = useRef(null);
+  const [canVoice] = useState(voiceSupported);
+  // Termina la grabación en curso. `cancel` la descarta; si no, se envía.
+  const stopVoice = (cancel) => {
+    const state = voiceRef.current;
+    if (!state || state.recorder.state === 'inactive') return;
+    state.cancelled = Boolean(cancel);
+    state.recorder.stop();
+  };
+  const finishVoice = async (state) => {
+    clearInterval(state.timer);
+    state.stream.getTracks().forEach((track) => track.stop());
+    if (voiceRef.current === state) voiceRef.current = null;
+    if (state.cancelled) { setVoice('idle'); return; }
+    if ((Date.now() - state.startedAt) / 1000 < 1) { setVoice('idle'); setError('La nota de voz es muy corta. Mantén la grabación al menos un segundo.'); return; }
+    setVoice('sending');
+    try {
+      const recorded = new Blob(state.chunks, { type: state.type });
+      const note = prepareVoiceNote(new Uint8Array(await recorded.arrayBuffer()), state.recorder.mimeType || state.type);
+      const formData = new FormData();
+      formData.append('file', new File([note.bytes], note.filename, { type: note.type }));
+      const upload = await apiRequest('/api/whatsapp/inbox/media/upload', { method: 'POST', token, body: formData, timeoutMs: 60000, retries: 0 });
+      if (!upload?.media_id) throw new Error('WhatsApp no recibió la nota de voz.');
+      await apiRequest(`/api/whatsapp/inbox/conversations/${state.convId}/messages`, {
+        method: 'POST', token, retries: 0, body: { type: 'audio', media_id: upload.media_id }
+      });
+      stickRef.current = true;
+      await reloadMessages(state.convId);
+      loadConversations({ silent: true });
+    } catch (err) {
+      setError(err?.message || 'No se pudo enviar la nota de voz.');
+    } finally {
+      setVoice('idle');
+    }
+  };
+  const startVoice = async () => {
+    if (voice !== 'idle' || !selectedId) return;
+    setError('');
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setError('No se pudo usar el micrófono. Permítelo en los ajustes del navegador para este sitio.');
+      return;
+    }
+    try {
+      const type = pickRecorderType();
+      const recorder = new MediaRecorder(stream, { mimeType: type, audioBitsPerSecond: 32000 });
+      const state = { recorder, stream, type, chunks: [], cancelled: false, convId: selectedId, startedAt: Date.now(), timer: null };
+      recorder.ondataavailable = (event) => { if (event.data?.size) state.chunks.push(event.data); };
+      recorder.onstop = () => { finishVoice(state); };
+      voiceRef.current = state;
+      recorder.start();
+      setVoiceSeconds(0);
+      setVoice('recording');
+      state.timer = setInterval(() => {
+        const seconds = (Date.now() - state.startedAt) / 1000;
+        setVoiceSeconds(seconds);
+        if (seconds >= MAX_VOICE_SECONDS) stopVoice(false);
+      }, 250);
+    } catch {
+      stream.getTracks().forEach((track) => track.stop());
+      setError('Este navegador no pudo iniciar la grabación.');
+    }
+  };
+  // Al salir de la pantalla, una grabación en curso se descarta y se suelta el micrófono.
+  useEffect(() => () => {
+    const state = voiceRef.current;
+    if (state && state.recorder.state !== 'inactive') { state.cancelled = true; state.recorder.stop(); }
+  }, []);
+
   const closeChat = () => {
+    stopVoice(true);
+    setTplOpen(false);
     activeConvRef.current = null;
     setSelectedId(null);
     setConversation(null);
@@ -459,6 +646,8 @@ function SalesAssistant({ token }) {
     setPicked(new Map());
     setSelectedMsgIds(new Set());
     setMenuOpen(false);
+    setTplOpen(false);
+    stopVoice(true);
     stickRef.current = true;
     setLoadingThread(true);
     setError('');
@@ -622,6 +811,30 @@ function SalesAssistant({ token }) {
       ref={rootRef}
       style={{ height: `calc(100dvh - ${rootTop}px - 10px)` }}
     >
+      <audio ref={calls.audioRef} autoPlay hidden />
+      {calls.call && (
+        <div className={`wa-call is-${calls.call.phase}`} role="status" aria-live="polite">
+          <button type="button" className="wa-call-who" onClick={() => calls.call.conversationId && openConversation(calls.call.conversationId)}>
+            <strong>{calls.call.name}</strong>
+            <span>{callPhaseLabel(calls.call.phase, calls.seconds)}</span>
+          </button>
+          {calls.call.phase === 'incoming' ? (
+            <>
+              <button type="button" className="wa-call-btn is-end" onClick={calls.reject} aria-label="Rechazar la llamada" title="Rechazar"><Icon name="hangup" /></button>
+              <button type="button" className="wa-call-btn is-go" onClick={calls.answer} aria-label="Contestar la llamada" title="Contestar"><Icon name="phone" /></button>
+            </>
+          ) : (
+            <>
+              {calls.call.phase === 'active' && (
+                <button type="button" className={`wa-call-btn ${calls.call.muted ? 'is-on' : ''}`} onClick={calls.toggleMute} aria-pressed={Boolean(calls.call.muted)} aria-label={calls.call.muted ? 'Activar el micrófono' : 'Silenciar el micrófono'} title={calls.call.muted ? 'Activar el micrófono' : 'Silenciar'}>
+                  <Icon name={calls.call.muted ? 'micOff' : 'mic'} />
+                </button>
+              )}
+              <button type="button" className="wa-call-btn is-end" onClick={calls.hangUp} aria-label="Colgar" title="Colgar"><Icon name="hangup" /></button>
+            </>
+          )}
+        </div>
+      )}
       {error && (
         <div className="wa-error" role="alert">
           <span>{error}</span>
@@ -637,7 +850,20 @@ function SalesAssistant({ token }) {
             <input type="search" value={search} placeholder="Buscar chat" onChange={(e) => setSearch(e.target.value)} aria-label="Buscar chat" />
           </label>
           <button type="button" className="wa-pill" onClick={() => { setCrmCustomerId(null); setCrmOpen(true); }}>Clientes</button>
+          <button type="button" className={`wa-icon-btn wa-new ${newOpen ? 'is-on' : ''}`} onClick={() => setNewOpen((v) => !v)} title="Chat nuevo" aria-label="Chat nuevo" aria-expanded={newOpen}><Icon name="plus" /></button>
         </div>
+        {newOpen && (
+          <form className="wa-new-form" onSubmit={startChat}>
+            <strong>Chat nuevo</strong>
+            <input type="tel" inputMode="tel" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="Celular (ej. 70012345)" aria-label="Celular" autoFocus />
+            <input type="text" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Nombre (opcional)" aria-label="Nombre" maxLength={120} />
+            <small>El primer mensaje a un cliente que no escribió sale con una plantilla aprobada.</small>
+            <div className="wa-new-actions">
+              <button type="button" className="wa-pill" onClick={() => setNewOpen(false)}>Cancelar</button>
+              <button type="submit" className="wa-pill wa-quote" disabled={newBusy || !newPhone.trim()}>{newBusy ? 'Abriendo…' : 'Abrir chat'}</button>
+            </div>
+          </form>
+        )}
         <div className="wa-filters">
           {FILTERS.filter((f) => !f.adminOnly || scopeAll).map((f) => (
             <button key={f.key} type="button" className={`wa-chip ${filter === f.key ? 'is-on' : ''}`} onClick={() => setFilter(f.key)}>
@@ -647,6 +873,19 @@ function SalesAssistant({ token }) {
           <span className={`wa-live ${live ? 'is-on' : ''}`} title={live ? 'Los mensajes nuevos aparecen solos' : 'Sin conexión en vivo: se actualiza cada 25 segundos'}>
             <i />{live ? '' : 'Reconectando'}
           </span>
+        </div>
+        <div className="wa-push-row">
+          <button
+            type="button"
+            className={`wa-bell ${push === 'on' ? 'is-on' : ''}`}
+            onClick={togglePush}
+            disabled={pushBusy}
+            aria-pressed={push === 'on'}
+            title={push === 'on' ? 'Avisos activos en este equipo. Toca para desactivarlos.' : 'Recibir avisos de mensajes nuevos con la aplicación cerrada'}
+          >
+            <Icon name="bell" />{push === 'on' ? 'Avisos activos' : 'Activar avisos'}
+          </button>
+          {push !== 'on' && <small>Para enterarte de un mensaje nuevo con la aplicación cerrada.</small>}
         </div>
         <div className="wa-list">
           {shownConversations.length === 0 && (
@@ -715,16 +954,29 @@ function SalesAssistant({ token }) {
               </button>
               <button type="button" className="wa-pill wa-quote" onClick={() => openCotizar()} disabled={!conversation} title="Abrir Cotizar con este cliente ya cargado">Cotizar</button>
               {conversation?.contact_phone && (
-                <a
-                  className="wa-icon-btn"
-                  href={`https://wa.me/${String(conversation.contact_phone).replace(/\D/g, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title="Abrir este chat en el WhatsApp del teléfono para llamar"
-                  aria-label="Llamar por WhatsApp"
-                >
-                  <Icon name="phone" />
-                </a>
+                calls.enabled ? (
+                  <button
+                    type="button"
+                    className="wa-icon-btn"
+                    onClick={() => calls.start({ conversationId: selectedId, name: conversation.contact_name || conversation.contact_phone })}
+                    disabled={Boolean(calls.call)}
+                    title="Llamar por WhatsApp"
+                    aria-label="Llamar por WhatsApp"
+                  >
+                    <Icon name="phone" />
+                  </button>
+                ) : (
+                  <a
+                    className="wa-icon-btn"
+                    href={`https://wa.me/${String(conversation.contact_phone).replace(/\D/g, '')}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Abrir este chat en el WhatsApp del teléfono para llamar"
+                    aria-label="Llamar por WhatsApp"
+                  >
+                    <Icon name="phone" />
+                  </a>
+                )
               )}
               <div className="wa-menu-wrap">
                 <button type="button" className="wa-icon-btn" onClick={() => setMenuOpen((v) => !v)} aria-label="Más opciones" aria-expanded={menuOpen}><Icon name="more" /></button>
@@ -733,6 +985,7 @@ function SalesAssistant({ token }) {
                     <div className="wa-menu-backdrop" onClick={() => setMenuOpen(false)} />
                     <div className="wa-menu" role="menu">
                       <button type="button" role="menuitem" onClick={openCustomerCard}>Ficha del cliente</button>
+                      <button type="button" role="menuitem" onClick={openTemplates}>Enviar una plantilla</button>
                       {!conversation?.pending_callback && (
                         <button type="button" role="menuitem" disabled={callbackBusy || windowClosed} onClick={() => { setMenuOpen(false); requestCallback(); }}>
                           Preguntar si prefiere una llamada
@@ -813,32 +1066,104 @@ function SalesAssistant({ token }) {
                   {replyWindow.last_inbound_at
                     ? 'Pasaron más de 24 horas desde el último mensaje del cliente y WhatsApp lo bloquea hasta que vuelva a escribir.'
                     : 'Este cliente todavía no escribió por WhatsApp.'}
-                  {' '}Puedes contactarlo desde el WhatsApp del teléfono.
+                  {' '}Solo se le puede enviar una plantilla aprobada.
                 </span>
+                <button type="button" className="wa-pill" onClick={openTemplates}>Enviar plantilla</button>
+              </div>
+            )}
+
+            {calls.permissionFor === selectedId && (
+              <div className="wa-banner" role="status">
+                <span><strong>Falta el permiso del cliente.</strong> WhatsApp solo deja llamar a quien aceptó recibir llamadas.</span>
+                <button type="button" className="wa-pill" onClick={() => calls.askPermission(selectedId)} disabled={windowClosed}>Pedir permiso para llamar</button>
+                <button type="button" className="wa-icon-btn" onClick={() => calls.setPermissionFor(null)} aria-label="Cerrar">✕</button>
+              </div>
+            )}
+
+            {tplOpen && (
+              <div className="wa-tpl" role="dialog" aria-label="Enviar una plantilla">
+                <div className="wa-tpl-head">
+                  <strong>Enviar una plantilla</strong>
+                  <button type="button" className="wa-icon-btn" onClick={() => setTplOpen(false)} aria-label="Cerrar">✕</button>
+                </div>
+                <div className="wa-tpl-body">
+                  {!templates && <p className="wa-tpl-note">Cargando plantillas…</p>}
+                  {templates?.error && <p className="wa-tpl-note is-bad">{templates.error}</p>}
+                  {templates && !templates.configured && (
+                    <p className="wa-tpl-note">Las plantillas todavía no están conectadas. Admin debe cargar el identificador de la cuenta de WhatsApp en el servidor.</p>
+                  )}
+                  {templates?.configured && !templates.error && templates.list.length === 0 && (
+                    <p className="wa-tpl-note">No hay plantillas aprobadas. Se crean en el WhatsApp Manager de Meta y aparecen aquí cuando Meta las aprueba.</p>
+                  )}
+                  {!tplChosen && (templates?.list || []).map((item) => (
+                    <button key={item.key} type="button" className="wa-tpl-item" disabled={!item.supported} onClick={() => { setTplKey(item.key); setTplValues({ header: {}, body: {} }); }}>
+                      <span className="wa-tpl-name">{item.name.replace(/_/g, ' ')} <em>{TEMPLATE_CATEGORY_LABELS[item.category] || item.category}</em></span>
+                      <span className="wa-tpl-text">{templatePreview(item, {})}</span>
+                      {!item.supported && <span className="wa-tpl-off">No se puede enviar desde aquí. {item.unsupported_reason}</span>}
+                    </button>
+                  ))}
+                  {tplChosen && (
+                    <>
+                      <button type="button" className="shop-link wa-tpl-back" onClick={() => setTplKey('')}>Elegir otra plantilla</button>
+                      {['header', 'body'].flatMap((group) => (tplChosen.variables[group] || []).map((key) => (
+                        <label key={`${group}-${key}`} className="wa-tpl-field">
+                          {group === 'header' ? 'Encabezado' : 'Texto'}: dato {/^\d+$/.test(key) ? key : `«${key}»`}
+                          <input type="text" value={tplValues[group]?.[key] || ''} maxLength={300} onChange={(e) => setTplValue(group, key, e.target.value)} />
+                        </label>
+                      )))}
+                      <div className="wa-tpl-preview">
+                        <small>Así lo leerá el cliente</small>
+                        <div className="wa-bubble">{templatePreview(tplChosen, tplValues)}</div>
+                        {tplChosen.buttons.length > 0 && <small>Botones: {tplChosen.buttons.join(' · ')}</small>}
+                      </div>
+                      <button type="button" className="wa-pill wa-quote wa-tpl-send" onClick={sendTemplate} disabled={tplSending || !templateReady(tplChosen, tplValues)}>
+                        {tplSending ? 'Enviando…' : 'Enviar plantilla'}
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             )}
 
             <footer className="wa-composer">
               <input ref={fileRef} type="file" hidden accept="image/jpeg,image/png,application/pdf,video/mp4,audio/*,.doc,.docx,.xls,.xlsx" onChange={sendFile} />
-              <button type="button" className="wa-icon-btn" onClick={() => fileRef.current?.click()} disabled={attaching || windowClosed} title="Adjuntar foto o archivo" aria-label="Adjuntar foto o archivo">
-                <Icon name="clip" />
-              </button>
-              <textarea
-                ref={inputRef}
-                rows={1}
-                value={reply}
-                onChange={(e) => setReply(e.target.value)}
-                onKeyDown={onComposerKey}
-                placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : attaching ? 'Enviando archivo…' : 'Escribe un mensaje'}
-                disabled={sending || windowClosed}
-                aria-label="Mensaje"
-              />
-              {aiEnabled && <button type="button" className={`wa-icon-btn wa-ai-btn ${aiOpen ? 'is-on' : ''}`} onClick={() => setAiOpen((v) => !v)} title="Sugerencias de IA" aria-label="Sugerencias de IA" aria-pressed={aiOpen}>
-                ✦
-              </button>}
-              <button type="button" className="wa-send" onClick={sendReply} disabled={sending || windowClosed || !reply.trim()} aria-label="Enviar">
-                <Icon name="send" />
-              </button>
+              {voice === 'recording' ? (
+                <div className="wa-rec" role="status">
+                  <button type="button" className="wa-icon-btn" onClick={() => stopVoice(true)} title="Descartar" aria-label="Descartar la nota de voz"><Icon name="trash" /></button>
+                  <span className="wa-rec-dot" aria-hidden="true" />
+                  <span className="wa-rec-time">{clockLabel(voiceSeconds)}</span>
+                  <span className="wa-rec-hint">Grabando nota de voz</span>
+                  <button type="button" className="wa-send" onClick={() => stopVoice(false)} title="Enviar nota de voz" aria-label="Enviar nota de voz"><Icon name="send" /></button>
+                </div>
+              ) : (
+                <>
+                <button type="button" className="wa-icon-btn" onClick={() => fileRef.current?.click()} disabled={attaching || windowClosed} title="Adjuntar foto o archivo" aria-label="Adjuntar foto o archivo">
+                  <Icon name="clip" />
+                </button>
+                <textarea
+                  ref={inputRef}
+                  rows={1}
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  onKeyDown={onComposerKey}
+                  placeholder={windowClosed ? 'Ventana de 24 horas cerrada' : voice === 'sending' ? 'Enviando nota de voz…' : attaching ? 'Enviando archivo…' : 'Escribe un mensaje'}
+                  disabled={sending || windowClosed}
+                  aria-label="Mensaje"
+                />
+                {aiEnabled && <button type="button" className={`wa-icon-btn wa-ai-btn ${aiOpen ? 'is-on' : ''}`} onClick={() => setAiOpen((v) => !v)} title="Sugerencias de IA" aria-label="Sugerencias de IA" aria-pressed={aiOpen}>
+                  ✦
+                </button>}
+                {canVoice && !reply.trim() ? (
+                  <button type="button" className="wa-send" onClick={startVoice} disabled={windowClosed || voice !== 'idle' || attaching} title="Grabar nota de voz" aria-label="Grabar nota de voz">
+                    <Icon name="mic" />
+                  </button>
+                ) : (
+                  <button type="button" className="wa-send" onClick={sendReply} disabled={sending || windowClosed || !reply.trim()} aria-label="Enviar">
+                    <Icon name="send" />
+                  </button>
+                )}
+                </>
+              )}
             </footer>
           </>
         )}
