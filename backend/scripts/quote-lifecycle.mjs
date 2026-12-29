@@ -1,7 +1,6 @@
 // End-to-end quote lifecycle against a running local backend:
-// create -> confirm (deducts stock) -> delete (restores stock).
+// create -> paid (deducts stock) -> check stock -> delete (restores stock).
 //   node scripts/quote-lifecycle.mjs
-// confirm (deducts stock), check stock, delete (restores stock).
 const BASE = 'http://localhost:4000';
 
 const req = async (method, path, token, body) => {
@@ -92,12 +91,17 @@ console.log(`quote total ${total} (list ${SUBTOTAL}), campaign stamp: ${stamped 
 const quoteId = create.json?.id || create.json?.quote?.id;
 console.log('created quote', quoteId, 'status', create.status);
 
-const confirm = await req('PATCH', `/api/quotes/${quoteId}/status`, token, { status: 'Confirmado' });
-if (confirm.status !== 200) fail(`confirm: ${confirm.status} ${JSON.stringify(confirm.json).slice(0, 200)}`);
-console.log('confirmed quote (stock deducted)');
+// «Confirmado» se retiró: el servidor no deja pasar una cotización a ese estado.
+const retired = await req('PATCH', `/api/quotes/${quoteId}/status`, token, { status: 'Confirmado' });
+if (retired.status !== 400) fail(`retired status was not rejected: ${retired.status} ${JSON.stringify(retired.json).slice(0, 200)}`);
+console.log('PASS retired status Confirmado rejected (400)');
+
+const paid = await req('PATCH', `/api/quotes/${quoteId}/status`, token, { status: 'Pagado' });
+if (paid.status !== 200) fail(`paid: ${paid.status} ${JSON.stringify(paid.json).slice(0, 200)}`);
+console.log('paid quote (stock deducted)');
 
 const stockAfter = await req('GET', `/api/stock?sku=${sku}&store_location=${encodeURIComponent('Santa Cruz')}`, token);
-console.log('stock after confirm:', JSON.stringify(stockAfter.json).slice(0, 120));
+console.log('stock after paid:', JSON.stringify(stockAfter.json).slice(0, 120));
 
 const del = await req('DELETE', `/api/quotes/${quoteId}`, adminToken);
 if (del.status !== 200) fail(`delete: ${del.status} ${JSON.stringify(del.json).slice(0, 200)}`);
