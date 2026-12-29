@@ -1236,7 +1236,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
   };
 
   const deleteQuote = async (quote) => {
-    if (!canMutateQuotes || deletingId) return;
+    if (!isAdmin || !canMutateQuotes || deletingId) return;
     const confirmDelete = window.confirm(`¿Eliminar la cotización #${quote.id}? Esta acción no se puede deshacer.`);
     if (!confirmDelete) return;
     setDeletingId(quote.id);
@@ -1552,7 +1552,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                                 <span>{canUndoWrongNumber(quote) ? 'Quitar «número equivocado»' : 'Número equivocado'}</span>
                               </button>
                             )}
-                            <button
+                            {isAdmin && <button
                               type="button"
                               className="quote-actions-item quote-actions-item--delete"
                               disabled={deletingId === quote.id}
@@ -1563,7 +1563,7 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                             >
                               <span aria-hidden="true">{deletingId === quote.id ? '⏳' : '🗑️'}</span>
                               <span>{deletingId === quote.id ? 'Eliminando...' : 'Eliminar'}</span>
-                            </button>
+                            </button>}
                           </div>
                         )}
                       </div>
@@ -1765,9 +1765,9 @@ function QuoteHistory({ token, role, access, onStatusUpdated }) {
                               <button type="button" className="history-icon-btn" onClick={() => openEditModal(quote)} title="Editar" aria-label={`Editar cotización ${quote.id}`}>
                                 <span aria-hidden="true">✏️</span>
                               </button>
-                              <button type="button" className="history-icon-btn is-delete" disabled={deletingId === quote.id} onClick={() => deleteQuote(quote)} title="Eliminar" aria-label={`Eliminar cotización ${quote.id}`}>
+                              {isAdmin && <button type="button" className="history-icon-btn is-delete" disabled={deletingId === quote.id} onClick={() => deleteQuote(quote)} title="Eliminar" aria-label={`Eliminar cotización ${quote.id}`}>
                                 <span aria-hidden="true">{deletingId === quote.id ? '⏳' : '🗑️'}</span>
-                              </button>
+                              </button>}
                             </>
                           )}
                         </div>

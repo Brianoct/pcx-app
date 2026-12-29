@@ -1441,6 +1441,11 @@ router.delete('/api/quotes/:id', authenticateToken, async (req, res) => {
   const userContext = await loadUserContext(req.user.id);
   if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
   const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
+  // Eliminar es solo de Admin: borra la cotización sin dejar rastro y puede
+  // mover inventario, comisiones y el turno de reparto.
+  if (normalizeRole(userContext.role || '') !== ROLE_KEYS.admin) {
+    return res.status(403).json({ error: 'Solo Admin puede eliminar cotizaciones' });
+  }
 
   const client = await pool.connect();
   try {
