@@ -72,7 +72,7 @@ export default function CareersAdmin({ token }) {
     }
   };
 
-  if (loading) return <p className="dashboard-muted">Cargando convocatorias…</p>;
+  if (loading) return <p className="ad-loading">Cargando convocatorias…</p>;
 
   if (form) {
     return (
@@ -138,10 +138,10 @@ export default function CareersAdmin({ token }) {
     <div>
       <div className="careers-admin-head">
         <button type="button" className="btn btn-primary" onClick={() => setForm(emptyForm())}>
-          + Nueva convocatoria
+          Nueva convocatoria
         </button>
         <a className="careers-public-link" href="#/carreras" target="_blank" rel="noreferrer">
-          Ver página pública ↗
+          Ver página pública
         </a>
       </div>
 
@@ -167,7 +167,7 @@ export default function CareersAdmin({ token }) {
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleActive(posting)}>
               {posting.is_active ? 'Cerrar' : 'Republicar'}
             </button>
-            <button type="button" className="camp-delete" title="Eliminar" onClick={() => remove(posting)}>🗑</button>
+            <button type="button" className="btn btn-secondary btn-sm is-danger" onClick={() => remove(posting)}>Eliminar</button>
           </div>
         </div>
       ))}

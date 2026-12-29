@@ -1,5 +1,5 @@
 // Mapa de Bolivia con ventas por departamento + ranking Departamento → Ciudad.
-// Extraído de Estadísticas (AdminDashboard) para reutilizarlo tal cual en el
+// Extraído de Estadísticas para reutilizarlo tal cual en el
 // Panel de Marketing. Recibe los datos ya agregados por el backend:
 //   - salesByDepartment: [{ department, total_sales }]
 //   - topLocations: [{ location, order_count, total_sales, cities: [...] }]

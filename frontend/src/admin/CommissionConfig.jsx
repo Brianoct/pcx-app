@@ -1,190 +1,71 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { apiRequest } from '../apiClient';
-import { useOutbox } from '../OutboxProvider';
-function CommissionConfig({ token }) {
-  const { enqueueWrite } = useOutbox();
-  const [settings, setSettings] = useState({
-    ventas_lider_percent: 5,
-    ventas_top_percent: 12,
-    ventas_regular_percent: 8,
-    almacen_percent: 5,
-    marketing_lider_percent: 5,
-    produccion_percent: 0,
-    almacen_lider_percent: 0,
-    admin_percent: 0
-  });
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
+import useAdminSave from './useAdminSave';
+
+const GROUPS = [
+  { title: 'Sobre sus propias ventas', rows: [
+    { key: 'ventas_top_percent', label: 'Mejor vendedor del mes' },
+    { key: 'ventas_regular_percent', label: 'Demás vendedores' }
+  ] },
+  { title: 'Sobre las ventas de su almacén', rows: [{ key: 'almacen_percent', label: 'Almacén' }] },
+  { title: 'Sobre todas las ventas del mes', rows: [
+    { key: 'ventas_lider_percent', label: 'Ventas Líder' },
+    { key: 'marketing_lider_percent', label: 'Marketing Líder' },
+    { key: 'almacen_lider_percent', label: 'Almacén Líder' },
+    { key: 'produccion_percent', label: 'Producción' },
+    { key: 'admin_percent', label: 'Admin' }
+  ] }
+];
+const KEYS = GROUPS.flatMap((group) => group.rows.map((row) => row.key));
+const pick = (data) => Object.fromEntries(KEYS.map((key) => [key, Number(data?.[key] ?? 0)]));
+
+export default function CommissionConfig({ token }) {
+  const { save, saving, toast } = useAdminSave(token);
+  const [saved, setSaved] = useState(null);
+  const [draft, setDraft] = useState({});
 
   useEffect(() => {
-    const loadSettings = async () => {
-      setLoading(true);
-      setMessage('');
-      try {
-        const data = await apiRequest('/api/commission/settings', { token });
-        setSettings({
-          ventas_lider_percent: Number(data.ventas_lider_percent ?? 5),
-          ventas_top_percent: Number(data.ventas_top_percent ?? 12),
-          ventas_regular_percent: Number(data.ventas_regular_percent ?? 8),
-          almacen_percent: Number(data.almacen_percent ?? 5),
-          marketing_lider_percent: Number(data.marketing_lider_percent ?? 5),
-          produccion_percent: Number(data.produccion_percent ?? 0),
-          almacen_lider_percent: Number(data.almacen_lider_percent ?? 0),
-          admin_percent: Number(data.admin_percent ?? 0)
-        });
-      } catch (err) {
-        setMessage(`Error: ${err.message}`);
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadSettings();
+    let active = true;
+    apiRequest('/api/commission/settings', { token })
+      .then((data) => { if (active) { setSaved(pick(data)); setDraft(pick(data)); } })
+      .catch((err) => { if (active) toast.error(err.message || 'No se pudieron cargar las comisiones'); });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
-  const handlePercentChange = (key, value) => {
-    const parsed = Number(value);
-    const safe = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0;
-    setSettings((prev) => ({ ...prev, [key]: safe }));
-    setMessage('');
+  if (!saved) return <p className="ad-loading">Cargando comisiones…</p>;
+  const invalid = KEYS.some((key) => draft[key] === '' || !(Number(draft[key]) >= 0 && Number(draft[key]) <= 100));
+  const dirty = KEYS.some((key) => String(draft[key]) !== String(saved[key]));
+
+  const submit = async () => {
+    const res = await save({ path: '/api/commission/settings', body: { settings: pick(draft) }, label: 'Comisiones', done: 'Comisiones guardadas' });
+    if (!res) return;
+    const next = res.settings ? pick(res.settings) : pick(draft);
+    setSaved(next);
+    setDraft(next);
   };
-
-  const saveSettings = async () => {
-    setSaving(true);
-    setMessage('');
-    try {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: 'Guardar configuración de comisiones',
-          path: '/api/commission/settings',
-          options: {
-            method: 'PATCH',
-            body: { settings },
-            retries: 0
-          }
-        });
-        setMessage('Sin conexión: configuración de comisiones en cola para sincronizar.');
-      } else {
-        const data = await apiRequest('/api/commission/settings', {
-          method: 'PATCH',
-          token,
-          body: { settings }
-        });
-        setSettings({
-          ventas_lider_percent: Number(data.settings?.ventas_lider_percent ?? settings.ventas_lider_percent),
-          ventas_top_percent: Number(data.settings?.ventas_top_percent ?? settings.ventas_top_percent),
-          ventas_regular_percent: Number(data.settings?.ventas_regular_percent ?? settings.ventas_regular_percent),
-          almacen_percent: Number(data.settings?.almacen_percent ?? settings.almacen_percent),
-          marketing_lider_percent: Number(data.settings?.marketing_lider_percent ?? settings.marketing_lider_percent),
-          produccion_percent: Number(data.settings?.produccion_percent ?? settings.produccion_percent),
-          almacen_lider_percent: Number(data.settings?.almacen_lider_percent ?? settings.almacen_lider_percent),
-          admin_percent: Number(data.settings?.admin_percent ?? settings.admin_percent)
-        });
-        setMessage('Configuración de comisiones guardada.');
-      }
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (loading) {
-    return <div style={{ textAlign: 'center', padding: '40px' }}>Cargando comisiones...</div>;
-  }
-
-  const rows = [
-    { key: 'ventas_lider_percent', label: 'Ventas Líder (% sobre el total de ventas)' },
-    { key: 'ventas_top_percent', label: 'Ventas top (% sobre ventas propias)' },
-    { key: 'ventas_regular_percent', label: 'Asesor de ventas (% sobre ventas propias)' },
-    { key: 'almacen_percent', label: 'Almacén (% sobre ventas del almacén local)' },
-    { key: 'marketing_lider_percent', label: 'Marketing Líder (% sobre total de ventas)' },
-    { key: 'almacen_lider_percent', label: 'Almacén Líder (% sobre total de ventas)' },
-    { key: 'produccion_percent', label: 'Producción (% sobre total de ventas)' },
-    { key: 'admin_percent', label: 'Admin (% sobre total de ventas)' }
-  ];
 
   return (
-    <div className="card">
-      <h3 style={{ marginBottom: '12px' }}>Comisiones por Rol</h3>
-      <p style={{ color: '#78716c', marginBottom: '16px' }}>
-        Aquí defines los porcentajes configurables de comisión. Los cambios impactan el cálculo en tiempo real.
-      </p>
-
-      <div style={{ display: 'grid', gap: '12px', marginBottom: '16px' }}>
-        {rows.map((row) => (
-          <div
-            key={row.key}
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(280px, 1fr) 140px',
-              gap: '12px',
-              alignItems: 'center',
-              border: '1px solid #e7e0d8',
-              borderRadius: '10px',
-              padding: '10px 12px'
-            }}
-          >
-            <span style={{ color: '#292524' }}>{row.label}</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', justifySelf: 'end' }}>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                step="0.1"
-                value={settings[row.key]}
-                onChange={(e) => handlePercentChange(row.key, e.target.value)}
-                style={{
-                  width: '88px',
-                  padding: '8px',
-                  borderRadius: '8px',
-                  border: '1px solid #e7e0d8',
-                  background: '#ffffff',
-                  color: '#292524',
-                  textAlign: 'right'
-                }}
-              />
-              <span style={{ color: '#78716c' }}>%</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div style={{ color: '#78716c', fontSize: '0.92rem', lineHeight: 1.5, marginBottom: '14px' }}>
-        <div>• Marketing: compensación por contrato.</div>
-        <div>• Producción, Almacén Líder y Admin: porcentaje sobre el total de ventas del mes.</div>
-      </div>
-
-      {message && (
-        <div style={{
-          marginBottom: '12px',
-          padding: '10px 12px',
-          borderRadius: '8px',
-          background: message.startsWith('Error') ? 'rgba(254,226,226,0.35)' : 'rgba(6,78,59,0.35)',
-          border: message.startsWith('Error') ? '1px solid #ef4444' : '1px solid #047857',
-          color: message.startsWith('Error') ? '#b91c1c' : '#047857'
-        }}>
-          {message}
+    <>
+      {GROUPS.map((group) => (
+        <section key={group.title} className="ad-card">
+          <h3>{group.title}</h3>
+          {group.rows.map((row) => (
+            <label key={row.key} className="ad-setting">
+              <span>{row.label}</span>
+              <span className="ad-unit"><input type="number" min="0" max="100" step="0.1" value={draft[row.key]} onChange={(event) => setDraft((prev) => ({ ...prev, [row.key]: event.target.value }))} />%</span>
+            </label>
+          ))}
+        </section>
+      ))}
+      <p className="ad-note">Marketing cobra por contrato. Los meses ya cerrados en Pagos no cambian; los abiertos se recalculan al guardar.</p>
+      {dirty && (
+        <div className="ad-savebar">
+          <span>{invalid ? 'Cada porcentaje va de 0 a 100.' : 'Hay cambios sin guardar.'}</span>
+          <button type="button" className="crm-second-btn" onClick={() => setDraft(saved)}>Descartar</button>
+          <button type="button" className="btn btn-primary ad-add" disabled={saving || invalid} onClick={submit}>{saving ? 'Guardando…' : 'Guardar'}</button>
         </div>
       )}
-
-      <button
-        onClick={saveSettings}
-        disabled={saving}
-        style={{
-          padding: '10px 16px',
-          borderRadius: '8px',
-          border: 'none',
-          background: '#3b82f6',
-          color: 'white',
-          cursor: saving ? 'not-allowed' : 'pointer',
-          fontWeight: 600
-        }}
-      >
-        {saving ? 'Guardando...' : 'Guardar comisiones'}
-      </button>
-    </div>
+    </>
   );
 }
-
-export default CommissionConfig;

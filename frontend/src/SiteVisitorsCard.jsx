@@ -52,7 +52,7 @@ export default function SiteVisitorsCard({ token }) {
   return (
     <section className="card dashboard-card ls-card sv-card">
       <div className="dashboard-card-head">
-        <h3>🌐 Visitantes del sitio</h3>
+        <h3>Visitantes del sitio</h3>
         <div className="sv-periods" role="group" aria-label="Periodo">
           {PERIODS.map((p) => (
             <button key={p} type="button" className={`sv-period ${p === days ? 'is-active' : ''}`} aria-pressed={p === days} onClick={() => setDays(p)}>

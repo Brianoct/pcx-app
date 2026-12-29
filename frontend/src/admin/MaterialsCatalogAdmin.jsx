@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
 import jsPDF from 'jspdf';
 import { apiRequest } from '../apiClient';
-import { useOutbox } from '../OutboxProvider';
+import AdminSheet, { Field, Search } from './AdminSheet';
+import useAdminSave from './useAdminSave';
+import { matchesText, materialPayload } from './adminRules';
 import QrCode from '../ui/QrCode';
 
 const buildScanUrl = (qrToken) => {
@@ -103,74 +105,80 @@ const drawMaterialLabel = (doc, x, y, material, qrDataUrl) => {
 
 const generateQrDataUrl = (url) => QRCode.toDataURL(url, { width: 512, margin: 0, errorCorrectionLevel: 'M' });
 
-function MaterialsCatalogAdmin({ token }) {
-  const { enqueueWrite } = useOutbox();
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState('');
-  const [qrMaterial, setQrMaterial] = useState(null);
-  const [newRow, setNewRow] = useState({
-    code: '',
-    name: '',
-    unit_measure: '',
-    unit_cost_bs: '',
-    waste_pct: '',
-    reorder_qty: '',
-    supplier: '',
-    notes: ''
-  });
+const EMPTY = { code: '', name: '', unit_measure: '', unit_cost_bs: '', waste_pct: '', reorder_qty: '', supplier: '', notes: '' };
+const number = (value) => Number(value || 0).toLocaleString('es-BO', { maximumFractionDigits: 2 });
 
-  const loadRows = async () => {
-    setLoading(true);
-    setMessage('');
-    try {
-      const data = await apiRequest('/api/admin/materiales?include_inactive=1', { token });
-      setRows(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
+function MaterialSheet({ row, token, onClose, onSaved, onPrint }) {
+  const { save, saving, toast } = useAdminSave(token);
+  const [form, setForm] = useState({ ...EMPTY, ...Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value ?? ''])) });
+  const [dirty, setDirty] = useState(false);
+  const isNew = !row.id;
+  const set = (key) => (event) => { setForm((prev) => ({ ...prev, [key]: key === 'code' ? event.target.value.toUpperCase() : event.target.value })); setDirty(true); };
+
+  const send = async (active, done) => {
+    let body;
+    try { body = materialPayload(form); } catch (err) { toast.error(err.message); return; }
+    const res = await save({
+      path: isNew ? '/api/admin/materiales' : `/api/admin/materiales/${row.id}`, method: isNew ? 'POST' : 'PATCH',
+      body: isNew ? body : { ...body, is_active: active }, label: `Material ${body.code}`, done
+    });
+    if (res) { onSaved(); onClose(); }
+  };
+  const deactivate = async () => {
+    if (!window.confirm(`¿Desactivar ${row.name}?`)) return;
+    const res = await save({ path: `/api/admin/materiales/${row.id}`, method: 'DELETE', label: `Desactivar ${row.code}`, done: 'Material desactivado' });
+    if (res) { onSaved(); onClose(); }
   };
 
-  useEffect(() => {
-    loadRows();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  return (
+    <AdminSheet
+      title={isNew ? 'Nuevo material' : row.name} subtitle={isNew ? null : row.code} dirty={dirty} onClose={onClose}
+      onSubmit={() => send(isNew || row.is_active, 'Material guardado')}
+      footer={<>
+        <button type="submit" className="btn btn-primary crm-main-btn" disabled={saving}>{saving ? 'Guardando…' : isNew ? 'Agregar material' : 'Guardar'}</button>
+        {!isNew && (row.is_active
+          ? <button type="button" className="crm-second-btn is-danger" disabled={saving} onClick={deactivate}>Desactivar</button>
+          : <button type="button" className="crm-second-btn" disabled={saving} onClick={() => send(true, 'Material reactivado')}>Reactivar</button>)}
+      </>}
+    >
+      <div className="ad-fields">
+        <Field label="Nombre" wide><input type="text" required value={form.name} onChange={set('name')} /></Field>
+        <Field label="Código"><input type="text" required value={form.code} onChange={set('code')} /></Field>
+        <Field label="Unidad" hint="kg, m2, unidad"><input type="text" required value={form.unit_measure} onChange={set('unit_measure')} /></Field>
+        <Field label="Costo por unidad (Bs)"><input type="number" min="0" step="0.01" value={form.unit_cost_bs} onChange={set('unit_cost_bs')} /></Field>
+        <Field label="Merma (%)" hint="Lo que se pierde al cortar"><input type="number" min="0" max="100" step="0.01" value={form.waste_pct} onChange={set('waste_pct')} /></Field>
+        <Field label="Compra cada vez" hint="Lo pide el QR de reposición"><input type="number" min="0" step="0.01" value={form.reorder_qty} onChange={set('reorder_qty')} /></Field>
+        <Field label="Proveedor"><input type="text" value={form.supplier} onChange={set('supplier')} /></Field>
+        <Field label="Notas" wide><input type="text" value={form.notes} onChange={set('notes')} /></Field>
+      </div>
+      {row.qr_token && (
+        <details className="ad-fold">
+          <summary>QR de reposición</summary>
+          <div className="ad-qr">
+            <QrCode value={buildScanUrl(row.qr_token)} size={180} alt={`QR ${row.code}`} />
+            <button type="button" className="crm-second-btn" onClick={() => onPrint(row)}>Descargar etiqueta</button>
+          </div>
+        </details>
+      )}
+    </AdminSheet>
+  );
+}
 
-  const onRowField = (id, field, value) => {
-    setRows((prev) => prev.map((row) => (
-      row.id === id ? { ...row, [field]: value } : row
-    )));
-    setMessage('');
-  };
+export default function MaterialsCatalogAdmin({ token }) {
+  const { toast } = useAdminSave(token);
+  const [rows, setRows] = useState(null);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(true);
+  const [open, setOpen] = useState(null);
 
-  const buildPayload = (input = {}) => {
-    const payload = {
-      code: String(input.code || '').toUpperCase().trim(),
-      name: String(input.name || '').trim(),
-      unit_measure: String(input.unit_measure || '').trim(),
-      unit_cost_bs: Number(input.unit_cost_bs || 0),
-      waste_pct: Number(input.waste_pct || 0),
-      reorder_qty: Number(input.reorder_qty || 0),
-      supplier: String(input.supplier || '').trim() || null,
-      notes: String(input.notes || '').trim() || null
-    };
-    if (!payload.code || !payload.name || !payload.unit_measure) {
-      throw new Error('Código, nombre y unidad son requeridos');
-    }
-    if (!Number.isFinite(payload.unit_cost_bs) || payload.unit_cost_bs < 0) {
-      throw new Error('Costo unitario inválido');
-    }
-    if (!Number.isFinite(payload.waste_pct) || payload.waste_pct < 0 || payload.waste_pct > 100) {
-      throw new Error('Merma % inválida (0-100)');
-    }
-    if (!Number.isFinite(payload.reorder_qty) || payload.reorder_qty < 0) {
-      throw new Error('Cantidad de reposición inválida');
-    }
-    return payload;
-  };
+  const load = useCallback(() => apiRequest('/api/admin/materiales?include_inactive=1', { token })
+    .then((data) => setRows(Array.isArray(data) ? data : []))
+    .catch((err) => { toast.error(err.message || 'No se pudieron cargar los materiales'); setRows((prev) => prev || []); }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [token]);
+  useEffect(() => { load(); }, [load]);
+  const shown = useMemo(() => (rows || []).filter((row) => Boolean(row.is_active) === active && matchesText(row, query, ['code', 'name', 'supplier'])), [rows, active, query]);
+  const inactive = (rows || []).filter((row) => !row.is_active).length;
 
   // One label per PDF page (90×62mm) — for sticker/label printers.
   const printLabel = async (row) => {
@@ -180,15 +188,15 @@ function MaterialsCatalogAdmin({ token }) {
       drawMaterialLabel(doc, 0, 0, row, qrDataUrl);
       doc.save(`qr_${String(row.code || 'material').toLowerCase()}.pdf`);
     } catch {
-      setMessage('Error: no se pudo generar la etiqueta QR');
+      toast.error('No se pudo generar la etiqueta QR');
     }
   };
 
   // All active materials on A4 sheets, 8 labels per page (2×4), ready to cut.
   const printAllLabels = async () => {
-    const printable = rows.filter((row) => row.is_active && row.qr_token);
+    const printable = (rows || []).filter((row) => row.is_active && row.qr_token);
     if (printable.length === 0) {
-      setMessage('Error: no hay materiales activos con QR para imprimir');
+      toast.error('No hay materiales activos con QR para imprimir');
       return;
     }
     try {
@@ -209,367 +217,40 @@ function MaterialsCatalogAdmin({ token }) {
       }
       doc.save('qr_materiales_pcx.pdf');
     } catch {
-      setMessage('Error: no se pudieron generar las etiquetas QR');
+      toast.error('No se pudieron generar las etiquetas QR');
     }
   };
 
-  const createRow = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    setMessage('');
-    try {
-      const payload = buildPayload(newRow);
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Crear material ${payload.code}`,
-          path: '/api/admin/materiales',
-          options: {
-            method: 'POST',
-            body: payload,
-            retries: 0
-          },
-          meta: { code: payload.code, name: payload.name }
-        });
-        setRows((prev) => [...prev, { ...payload, id: Date.now(), is_active: true }]);
-        setMessage('Sin conexión: material en cola para sincronizar.');
-      } else {
-        await apiRequest('/api/admin/materiales', {
-          method: 'POST',
-          token,
-          body: payload
-        });
-        setMessage('Material agregado.');
-        await loadRows();
-      }
-      setNewRow({
-        code: '',
-        name: '',
-        unit_measure: '',
-        unit_cost_bs: '',
-        waste_pct: '',
-        reorder_qty: '',
-        supplier: '',
-        notes: ''
-      });
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const saveRow = async (row) => {
-    setSaving(true);
-    setMessage('');
-    try {
-      const payload = {
-        ...buildPayload(row),
-        is_active: Boolean(row.is_active)
-      };
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Editar material #${row.id}`,
-          path: `/api/admin/materiales/${row.id}`,
-          options: {
-            method: 'PATCH',
-            body: payload,
-            retries: 0
-          },
-          meta: { id: row.id, code: payload.code }
-        });
-        setMessage(`Sin conexión: cambios de ${payload.code} en cola para sincronizar.`);
-      } else {
-        await apiRequest(`/api/admin/materiales/${row.id}`, {
-          method: 'PATCH',
-          token,
-          body: payload
-        });
-        setMessage(`Material ${payload.code} actualizado.`);
-        await loadRows();
-      }
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const deactivateRow = async (row) => {
-    if (!window.confirm(`¿Desactivar material ${row.code}?`)) return;
-    setSaving(true);
-    setMessage('');
-    try {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Desactivar material ${row.code}`,
-          path: `/api/admin/materiales/${row.id}`,
-          options: {
-            method: 'DELETE',
-            retries: 0
-          },
-          meta: { id: row.id, code: row.code }
-        });
-        setRows((prev) => prev.map((item) => (
-          item.id === row.id ? { ...item, is_active: false } : item
-        )));
-        setMessage(`Sin conexión: desactivación de ${row.code} en cola para sincronizar.`);
-      } else {
-        await apiRequest(`/api/admin/materiales/${row.id}`, {
-          method: 'DELETE',
-          token
-        });
-        setMessage(`Material ${row.code} desactivado.`);
-        await loadRows();
-      }
-    } catch (err) {
-      setMessage(`Error: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
+  if (!rows) return <p className="ad-loading">Cargando materiales…</p>;
   return (
-    <div style={{ display: 'grid', gap: '16px' }}>
-      <div className="card">
-        <h3 style={{ marginBottom: '12px' }}>Materiales</h3>
-        <form onSubmit={createRow} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
-          <input
-            placeholder="Código"
-            value={newRow.code}
-            onChange={(e) => setNewRow((prev) => ({ ...prev, code: e.target.value.toUpperCase() }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            placeholder="Nombre"
-            value={newRow.name}
-            onChange={(e) => setNewRow((prev) => ({ ...prev, name: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            placeholder="Unidad (kg, m2, unidad...)"
-            value={newRow.unit_measure}
-            onChange={(e) => setNewRow((prev) => ({ ...prev, unit_measure: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder="Costo unitario (Bs)"
-            value={newRow.unit_cost_bs}
-            onChange={(e) => setNewRow((prev) => ({ ...prev, unit_cost_bs: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            type="number"
-            min="0"
-            max="100"
-            step="0.01"
-            placeholder="Merma %"
-            value={newRow.waste_pct}
-            onChange={(e) => setNewRow((prev) => ({ ...prev, waste_pct: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            placeholder="Reposición (cant. a comprar)"
-            value={newRow.reorder_qty}
-            onChange={(e) => setNewRow((prev) => ({ ...prev, reorder_qty: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            placeholder="Proveedor (opcional)"
-            value={newRow.supplier}
-            onChange={(e) => setNewRow((prev) => ({ ...prev, supplier: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <input
-            placeholder="Notas (opcional)"
-            value={newRow.notes}
-            onChange={(e) => setNewRow((prev) => ({ ...prev, notes: e.target.value }))}
-            className="form-input form-input--inline"
-          />
-          <button
-            type="submit"
-            disabled={saving}
-            style={{ border: 'none', borderRadius: '8px', background: '#3b82f6', color: 'white', fontWeight: 700, cursor: saving ? 'not-allowed' : 'pointer' }}
-          >
-            {saving ? 'Guardando...' : 'Agregar material'}
-          </button>
-        </form>
-      </div>
-
-      {message && (
-        <div style={{
-          padding: '10px 12px',
-          borderRadius: '8px',
-          background: message.startsWith('Error') ? 'rgba(254,226,226,0.35)' : 'rgba(6,78,59,0.35)',
-          border: message.startsWith('Error') ? '1px solid #ef4444' : '1px solid #047857',
-          color: message.startsWith('Error') ? '#b91c1c' : '#047857'
-        }}>
-          {message}
-        </div>
-      )}
-
-      <div className="card">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
-          <h3 style={{ margin: 0 }}>Catálogo de materiales</h3>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={printAllLabels}
-            disabled={loading}
-            title="Genera un PDF A4 con las etiquetas QR de todos los materiales activos (8 por hoja, listas para recortar)"
-          >
-            Imprimir etiquetas QR (A4)
-          </button>
-        </div>
-        {loading ? (
-          <p style={{ color: '#78716c' }}>Cargando materiales...</p>
-        ) : rows.length === 0 ? (
-          <p style={{ color: '#78716c' }}>Sin materiales</p>
-        ) : (
-          <div className="cat-list">
-            {rows.map((row) => (
-              <div key={row.id} className={`cat-item ${row.is_active ? '' : 'is-inactive'}`}>
-                <div className="cat-item-fields">
-                  <div className="cat-row">
-                    <label className="cat-field cat-field--code">
-                      <span>Código</span>
-                      <input
-                        value={row.code || ''}
-                        onChange={(e) => onRowField(row.id, 'code', e.target.value.toUpperCase())}
-                        className="form-input"
-                      />
-                    </label>
-                    <label className="cat-field cat-field--grow">
-                      <span>Nombre</span>
-                      <input
-                        value={row.name || ''}
-                        onChange={(e) => onRowField(row.id, 'name', e.target.value)}
-                        className="form-input"
-                      />
-                    </label>
-                    <label className="cat-field cat-field--sm">
-                      <span>Unidad</span>
-                      <input
-                        value={row.unit_measure || ''}
-                        onChange={(e) => onRowField(row.id, 'unit_measure', e.target.value)}
-                        className="form-input"
-                      />
-                    </label>
-                    <label className="cat-switch" title={row.is_active ? 'Activo' : 'Inactivo'}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(row.is_active)}
-                        onChange={(e) => onRowField(row.id, 'is_active', e.target.checked)}
-                      />
-                      {row.is_active ? 'Activo' : 'Inactivo'}
-                    </label>
-                  </div>
-
-                  <div className="cat-row">
-                    <label className="cat-field cat-field--num">
-                      <span>Costo unitario (Bs)</span>
-                      <input
-                        type="number" min="0" step="0.01"
-                        value={Number(row.unit_cost_bs || 0)}
-                        onChange={(e) => onRowField(row.id, 'unit_cost_bs', e.target.value)}
-                        className="form-input"
-                      />
-                    </label>
-                    <label className="cat-field cat-field--num" title="Desperdicio esperado; se suma al costo por unidad producida">
-                      <span>Merma %</span>
-                      <input
-                        type="number" min="0" max="100" step="0.01"
-                        value={Number(row.waste_pct || 0)}
-                        onChange={(e) => onRowField(row.id, 'waste_pct', e.target.value)}
-                        className="form-input"
-                      />
-                    </label>
-                    <label className="cat-field cat-field--num" title="Cantidad a comprar cuando se escanea el QR de reposición">
-                      <span>Reposición</span>
-                      <input
-                        type="number" min="0" step="0.01"
-                        value={Number(row.reorder_qty || 0)}
-                        onChange={(e) => onRowField(row.id, 'reorder_qty', e.target.value)}
-                        className="form-input"
-                      />
-                    </label>
-                    <label className="cat-field cat-field--grow">
-                      <span>Proveedor</span>
-                      <input
-                        value={row.supplier || ''}
-                        onChange={(e) => onRowField(row.id, 'supplier', e.target.value)}
-                        className="form-input"
-                      />
-                    </label>
-                  </div>
-
-                  <label className="cat-field">
-                    <span>Notas</span>
-                    <input
-                      value={row.notes || ''}
-                      onChange={(e) => onRowField(row.id, 'notes', e.target.value)}
-                      className="form-input"
-                    />
-                  </label>
-                </div>
-
-                <div className="cat-actions">
-                  <button type="button" className="cat-action cat-action--save" onClick={() => saveRow(row)} disabled={saving}>
-                    Guardar
-                  </button>
-                  <button
-                    type="button"
-                    className="cat-action cat-action--qr"
-                    onClick={() => setQrMaterial(row)}
-                    disabled={!row.qr_token}
-                    title={row.qr_token ? 'Ver código QR' : 'Guarda el material para generar su QR'}
-                  >
-                    QR
-                  </button>
-                  <button
-                    type="button"
-                    className="cat-action cat-action--danger"
-                    onClick={() => deactivateRow(row)}
-                    disabled={saving || !row.is_active}
-                  >
-                    Desactivar
-                  </button>
-                </div>
-              </div>
-            ))}
+    <>
+      <div className="ad-toolbar">
+        <Search value={query} onChange={setQuery} placeholder="Buscar material o proveedor" />
+        {inactive > 0 && (
+          <div className="seg" role="group" aria-label="Estado">
+            <button type="button" aria-pressed={active} onClick={() => setActive(true)}>Activos</button>
+            <button type="button" aria-pressed={!active} onClick={() => setActive(false)}>Inactivos {inactive}</button>
           </div>
         )}
+        <button type="button" className="crm-second-btn" onClick={printAllLabels} title="PDF en hojas A4, 8 etiquetas por hoja">Etiquetas QR</button>
+        <button type="button" className="btn btn-primary ad-add" onClick={() => setOpen({})}>Agregar material</button>
       </div>
-
-      {qrMaterial && (
-        <div className="compras-modal-overlay" onClick={() => setQrMaterial(null)}>
-          <div className="compras-modal card" style={{ maxWidth: 380, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-            <div className="compras-modal-header">
-              <h3 style={{ margin: 0 }}>QR de reposición</h3>
-              <button type="button" className="compras-modal-close" onClick={() => setQrMaterial(null)} aria-label="Cerrar">×</button>
-            </div>
-            <div style={{ fontWeight: 700 }}>{qrMaterial.name}</div>
-            <div style={{ color: '#78716c', marginBottom: 12 }}>{qrMaterial.code}{qrMaterial.unit_measure ? ` · ${qrMaterial.unit_measure}` : ''}</div>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
-              <QrCode value={buildScanUrl(qrMaterial.qr_token)} size={220} alt={`QR ${qrMaterial.code}`} />
-            </div>
-            <p style={{ color: '#a8a29e', fontSize: '0.78rem', wordBreak: 'break-all', marginBottom: 12 }}>
-              {buildScanUrl(qrMaterial.qr_token)}
-            </p>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-              <button type="button" className="btn btn-primary" onClick={() => printLabel(qrMaterial)}>Imprimir etiqueta</button>
-              <button type="button" className="btn" onClick={() => setQrMaterial(null)}>Cerrar</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+      <ul className="ad-list">
+        {shown.map((row) => (
+          <li key={row.id}>
+            <button type="button" className="ad-row ad-row-material" onClick={() => setOpen(row)}>
+              <span className="ad-name"><strong>{row.name}</strong><small>{row.code}</small></span>
+              <span className="ad-soft">{row.supplier || 'Sin proveedor'}</span>
+              <span className="ad-soft">{Number(row.waste_pct || 0) > 0 ? `${number(row.waste_pct)}% merma` : ''}</span>
+              {Number(row.unit_cost_bs || 0) > 0
+                ? <b className="ad-amount">{number(row.unit_cost_bs)} Bs<small>por {row.unit_measure}</small></b>
+                : <span className="ad-tags"><em className="is-warn">Falta el costo</em></span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {shown.length === 0 && <p className="stk-empty">{query ? 'Ningún material coincide.' : 'Todavía no hay materiales.'}</p>}
+      {open && <MaterialSheet key={open.id || 'nuevo'} row={open} token={token} onClose={() => setOpen(null)} onSaved={load} onPrint={printLabel} />}
+    </>
   );
 }
-
-export default MaterialsCatalogAdmin;

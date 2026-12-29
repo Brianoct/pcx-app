@@ -167,6 +167,7 @@ const computeRentabilidad = async ({ month, year } = {}) => {
       product_type: p.product_type || null,
       cost_source: costSource,
       cost: cost !== null ? Number(cost.toFixed(2)) : null,
+      direct_cost: direct !== null ? Number(direct.toFixed(2)) : null,
       cost_breakdown: costSource === 'estructura'
         ? { materials: Number(mat.toFixed(2)), equipment: Number(eq.toFixed(2)), commissions: Number(commissions.toFixed(2)) }
         : null,
@@ -214,6 +215,7 @@ const computeRentabilidad = async ({ month, year } = {}) => {
       name: c.name,
       product_line: c.product_line || null,
       cost: finalCost,
+      direct_cost: complete ? Number(direct.toFixed(2)) : null,
       sf,
       margin: finalCost !== null ? Number((sf - finalCost).toFixed(2)) : null,
       margin_pct: finalCost !== null && sf > 0 ? Number((((sf - finalCost) / sf) * 100).toFixed(1)) : null,

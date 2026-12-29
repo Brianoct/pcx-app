@@ -53,7 +53,9 @@ describe('buscador', () => {
     expect(find('estacion')[0]).toBe('Estación');
     expect(find('stock')).toEqual(['Inventario']);
     expect(find('pedidos pendientes')).toEqual(['Pedidos']);
-    expect(find('costeo')).toContain('Costeo');
+    expect(find('costeo')).toContain('Estructura y costo');
+    expect(find('permisos')[0]).toBe('Permisos por rol');
+    expect(find('precios')).toContain('Productos');
     expect(find('a')).toEqual([]);
     expect(find('rosa quispe')).toEqual([]);
   });

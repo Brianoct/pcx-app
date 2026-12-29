@@ -58,7 +58,7 @@ export default function MorningBrief({ token }) {
     <section className="morning-brief-card">
       <div className="morning-brief-head">
         <div>
-          <p className="morning-brief-eyebrow">☀️ Resumen de la mañana</p>
+          <p className="morning-brief-eyebrow">Resumen de la mañana</p>
           <h3 className="morning-brief-headline">
             {loading ? 'Cargando…' : (brief?.headline || 'Aún no hay resumen de hoy')}
           </h3>

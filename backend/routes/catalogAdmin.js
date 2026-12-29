@@ -242,7 +242,7 @@ router.delete('/api/product-catalog/:sku', authenticateToken, requireRole(['admi
       [sku]
     );
     if (inUseRes.rowCount > 0) {
-      return res.status(409).json({ error: 'No se puede eliminar: producto usado en combos' });
+      return res.status(409).json({ error: 'No se puede desactivar: el producto está en un combo' });
     }
     const result = await pool.query(
       `UPDATE products

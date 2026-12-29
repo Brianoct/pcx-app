@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { apiRequest } from '../apiClient';
 import { useToast } from '../ui/toastContext';
@@ -357,6 +357,13 @@ function ProductStructureAdmin({ token }) {
     }
   };
 
+  // En el celular el editor queda debajo de la lista: al elegir, se baja solo.
+  const editorRef = useRef(null);
+  const pickProduct = (sku) => {
+    loadStructure(sku);
+    if (window.matchMedia('(max-width: 900px)').matches) editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const filteredProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
     if (!term) return products;
@@ -365,19 +372,15 @@ function ProductStructureAdmin({ token }) {
 
   const routeProcesses = structure ? structure.steps.map((s) => s.process) : [];
 
-  if (loading) return <div className="card" style={{ color: '#78716c' }}>Cargando estructura de productos…</div>;
+  if (loading) return <p className="ad-loading">Cargando productos…</p>;
   if (error) return <div className="card" style={{ borderColor: '#ef4444', color: '#b91c1c' }}>{error}</div>;
 
   return (
     <div className="est-shell">
+      <details className="ad-fold est-settings">
+        <summary>Tarifas del costeo <em>Mano de obra {money(Number(laborRate) || 0)} por hora</em></summary>
       {/* Labor rate */}
       <div className="card est-rate-card">
-        <div>
-          <h3 style={{ margin: 0 }}>Estructura de productos</h3>
-          <p style={{ color: '#78716c', margin: '4px 0 0', fontSize: '0.86rem' }}>
-            Ruta de procesos, materiales (BOM) y costo derivado por producto. La comparación con el costeo manual aparece al seleccionar un producto.
-          </p>
-        </div>
         <div className="est-rate-controls">
           <label className="est-rate-label">
             Mano de obra (Bs/hora)
@@ -472,6 +475,7 @@ function ProductStructureAdmin({ token }) {
           </div>
         </div>
       )}
+      </details>
 
       <div className="est-grid">
         {/* Product picker */}
@@ -489,7 +493,7 @@ function ProductStructureAdmin({ token }) {
                 key={p.sku}
                 type="button"
                 className={`est-product-item ${selectedSku === p.sku ? 'is-active' : ''}`}
-                onClick={() => loadStructure(p.sku)}
+                onClick={() => pickProduct(p.sku)}
               >
                 <span className="est-product-sku">{p.sku}</span>
                 <span className="est-product-name">{p.name}</span>
@@ -500,7 +504,7 @@ function ProductStructureAdmin({ token }) {
         </div>
 
         {/* Editor */}
-        <div className="est-editor">
+        <div className="est-editor" ref={editorRef}>
           {!selectedSku ? (
             <div className="card" style={{ color: '#78716c' }}>Selecciona un producto para editar su ruta y materiales.</div>
           ) : loadingStructure || !structure ? (

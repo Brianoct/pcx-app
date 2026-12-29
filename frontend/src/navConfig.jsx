@@ -1,12 +1,13 @@
 import { lazy } from 'react';
 import { canAccessPanel } from './roleAccess';
+import { ADMIN_TABS } from './admin/adminRules';
 
 // Route-level code splitting: each panel loads on first visit, keeping the
 // initial bundle small for mobile connections.
 const Home = lazy(() => import('./Home'));
 const QuoteTool = lazy(() => import('./QuoteTool'));
 const QuoteHistory = lazy(() => import('./QuoteHistory'));
-const AdminDashboard = lazy(() => import('./AdminDashboard'));
+const Stats = lazy(() => import('./stats/Stats'));
 const AdminPanel = lazy(() => import('./admin/AdminPanel'));
 const InventoryPanel = lazy(() => import('./InventoryPanel'));
 const PedidosPanel = lazy(() => import('./PedidosPanel'));
@@ -81,7 +82,7 @@ export const NAV_ITEMS = [
     label: 'WhatsApp',
     // Bandeja de WhatsApp por fases (Admin → Paneles): el líder entra con
     // whatsapp_inbox_lider, los vendedores con whatsapp_inbox_ventas. Admin
-    // la tiene siempre (también en Admin → Ventas IA).
+    // la tiene siempre.
     routeAccess: ['cotizar', 'historial_global', 'admin'],
     visibleWhen: (access, features) => (
       canAccessPanel(access, 'admin')
@@ -240,7 +241,7 @@ export const NAV_ITEMS = [
     path: '/dashboard',
     label: 'Estadísticas',
     routeAccess: ['admin'],
-    render: (ctx) => <AdminDashboard token={ctx.token} />
+    render: (ctx) => <Stats token={ctx.token} />
   }
 ];
 
@@ -252,7 +253,7 @@ const SIDEBAR_SECTIONS = [
   { key: 'produccion', label: 'Producción', icon: 'factory', paths: ['/produccion-planificacion', '/produccion-linea', '/produccion-estacion', '/produccion-kanban', '/produccion-costos'] },
   { key: 'marketing', label: 'Marketing', icon: 'megaphone', paths: ['/marketing-calendario', '/campanas', '/live', '/promos', '/marketing-inversion', '/combos', '/sitio-web'] },
   { key: 'finanzas', label: 'Finanzas', icon: 'wallet', paths: ['/gastos', '/comprar'] },
-  { key: 'administracion', label: 'Administración', icon: 'settings', paths: ['/admin', '/dashboard'] }
+  { key: 'administracion', label: 'Administración', icon: 'settings', paths: ['/dashboard', '/admin'] }
 ];
 
 // Materiales, equipos y costos: una pestaña de Admin con acceso directo.
@@ -285,7 +286,7 @@ export const NAV_ICON_BY_PATH = {
   '/gastos': 'wallet',
   '/comprar': 'wallet',
   '/admin': 'settings',
-  '/dashboard': 'settings'
+  '/dashboard': 'chart'
 };
 
 export const allowsAny = (access, keys) =>
@@ -309,11 +310,11 @@ export function getSidebarSections(access, features = {}) {
     .filter((section) => section.items.length > 0);
 }
 
-// Todo lo que el buscador puede abrir: el menú, el perfil y el costeo.
+// Todo lo que el buscador puede abrir: el menú, el perfil y cada sección de Admin.
 export const getSearchItems = (sections) => {
   const items = sections.flatMap((section) => section.items);
   const isAdmin = items.some((item) => item.to === '/admin');
-  return [...items, { to: '/perfil', label: 'Perfil' }, ...(isAdmin ? [{ to: COSTING_PATH, label: 'Costeo' }] : [])];
+  return [...items, { to: '/perfil', label: 'Perfil' }, ...(isAdmin ? ADMIN_TABS.map((tab) => ({ to: `/admin?tab=${tab.key}`, label: tab.label })) : [])];
 };
 
 export function getNavLabel(pathname) {

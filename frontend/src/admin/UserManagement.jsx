@@ -1,842 +1,180 @@
-import { useState, useEffect } from 'react';
-import { ACCESS_GROUPS, buildAccessForUser, ROLE_OPTIONS } from '../roleAccess';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../apiClient';
-import { useOutbox } from '../OutboxProvider';
-import { useToast } from '../ui/toastContext';
+import { ROLE_OPTIONS, buildAccessForUser } from '../roleAccess';
+import AdminSheet, { Field, Search } from './AdminSheet';
+import AccessGrid from './AccessGrid';
+import useAdminSave from './useAdminSave';
+import { hasOwnAccess, matchesText, roleLabel } from './adminRules';
 
-const ROLE_SELECT_OPTIONS = ROLE_OPTIONS.map((role) => ({
-  value: role,
-  label: role === 'Almacen Lider'
-    ? 'Almacén Líder'
-    : role === 'Almacen'
-      ? 'Almacén'
-      : role
-}));
+const EMPTY = { email: '', password: '', display_name: '', role: 'Ventas', city: 'Santa Cruz', phone: '' };
+// Contraseña fácil de dictar por WhatsApp, por ejemplo Pcx48213.
+const easyPassword = () => `Pcx${Math.floor(10000 + Math.random() * 90000)}`;
+const nameOf = (user) => user.display_name || String(user.email || '').split('@')[0] || 'Sin nombre';
+const sells = (user) => ['ventas', 'ventas lider'].includes(String(user.role || '').trim().toLowerCase());
 
-// User management component
-function UserManagement({ token }) {
-  const toast = useToast();
-  const { enqueueWrite } = useOutbox();
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [newUser, setNewUser] = useState({
-    email: '',
-    password: '',
-    display_name: '',
-    role: 'Ventas',
-    city: 'Santa Cruz',
-    phone: '',
-    panel_access: buildAccessForUser('Ventas')
-  });
-  const [editModal, setEditModal] = useState(null); // { userId, email, role, city, phone, panel_access }
-  const [pwReset, setPwReset] = useState({ value: '', busy: false, done: '' });
+function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
+  const { save, saving, toast } = useAdminSave(token);
+  const isNew = !user.id;
+  const [form, setForm] = useState({ ...EMPTY, ...user, display_name: user.display_name || '', city: user.city || (isNew ? EMPTY.city : ''), phone: user.phone || '' });
+  const [access, setAccess] = useState(null); // null: sin tocar
+  const [password, setPassword] = useState('');
+  const [setTo, setSetTo] = useState('');
+  const [dirty, setDirty] = useState(false);
 
-  // Clear the password-reset box whenever a different user's modal opens/closes.
-  useEffect(() => {
-    setPwReset({ value: '', busy: false, done: '' });
-  }, [editModal?.userId]);
+  const roleChanged = !isNew && form.role !== user.role;
+  const fromRole = roleAccess(form.role);
+  const current = access || (isNew || roleChanged ? fromRole : buildAccessForUser(user.role, user.panel_access));
+  const custom = hasOwnAccess(current, fromRole);
+  const change = (patch) => { setForm((prev) => ({ ...prev, ...patch })); setDirty(true); };
 
-  // Readable temp password that's easy to dictate over WhatsApp (e.g. "Pcx48213").
-  const generateTempPassword = () => `Pcx${Math.floor(10000 + Math.random() * 90000)}`;
-
-  const handleResetPassword = async () => {
-    const value = String(pwReset.value || '').trim();
-    if (value.length < 6) {
-      toast.error('La contraseña temporal debe tener al menos 6 caracteres.');
-      return;
-    }
-    setPwReset((prev) => ({ ...prev, busy: true }));
-    try {
-      await apiRequest(`/api/users/${editModal.userId}/password`, {
-        method: 'POST',
-        token,
-        body: { new_password: value }
-      });
-      setPwReset({ value: '', busy: false, done: value });
-      toast.success('Contraseña temporal fijada.');
-    } catch (err) {
-      setPwReset((prev) => ({ ...prev, busy: false }));
-      toast.error(err.message || 'No se pudo restablecer la contraseña.');
-    }
-  };
-
-  const refreshUsers = async () => {
-    const data = await apiRequest('/api/users', { token });
-    setUsers(Array.isArray(data) ? data : []);
-  };
-
-  useEffect(() => {
-    const fetchUsers = async () => {
-      try {
-        await refreshUsers();
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchUsers();
-  }, [token]);
-
-  const handleAddUser = async (e) => {
-    e.preventDefault();
-
-    if (newUser.phone && !/^\d{8}$/.test(newUser.phone)) {
-      toast.error('El teléfono debe tener exactamente 8 dígitos numéricos.');
-      return;
-    }
-
-    try {
-      const payload = { ...newUser };
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Crear usuario ${payload.email || ''}`.trim(),
-          path: '/api/users',
-          options: {
-            method: 'POST',
-            body: payload,
-            retries: 0
-          },
-          meta: { email: payload.email || '', role: payload.role || '' }
-        });
-        toast.info('Sin conexión: creación de usuario en cola para sincronizar.');
-      } else {
-        await apiRequest('/api/users', {
-          method: 'POST',
-          token,
-          body: payload
-        });
-      }
-      toast.success('Usuario agregado con éxito');
-      await refreshUsers();
-      setNewUser({
-        email: '',
-        password: '',
-        display_name: '',
-        role: 'Ventas',
-        city: 'Santa Cruz',
-        phone: '',
-        panel_access: buildAccessForUser('Ventas')
-      });
-    } catch (err) {
-      toast.error('Error: ' + err.message);
-    }
-  };
-
-  const handleUpdateRole = async (userId, newRole) => {
-    try {
-      const payload = {
-        role: newRole,
-        panel_access: buildAccessForUser(newRole)
-      };
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Actualizar rol usuario #${userId} -> ${newRole}`,
-          path: `/api/users/${userId}`,
-          options: {
-            method: 'PATCH',
-            body: payload,
-            retries: 0
-          },
-          meta: { userId, role: newRole }
-        });
-        setUsers((prev) => prev.map((u) => (
-          u.id === userId ? { ...u, role: newRole, panel_access: payload.panel_access } : u
-        )));
-        toast.info('Sin conexión: cambio de rol en cola para sincronizar.');
-        return;
-      }
-      await apiRequest(`/api/users/${userId}`, {
-        method: 'PATCH',
-        token,
-        body: payload
-      });
-      toast.success('Rol actualizado');
-      await refreshUsers();
-    } catch (err) {
-      toast.error('Error: ' + err.message);
-    }
-  };
-
-  const handleDeleteUser = async (userId) => {
-    if (!window.confirm('¿Desactivar este usuario? No podrá iniciar sesión ni aparecer en listas activas, pero su historial se conservará.')) return;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Desactivar usuario #${userId}`,
-          path: `/api/users/${userId}`,
-          options: {
-            method: 'DELETE',
-            retries: 0
-          },
-          meta: { userId }
-        });
-        setUsers((prev) => prev.map((u) => (
-          u.id === userId ? { ...u, is_active: false } : u
-        )));
-        toast.info('Sin conexión: desactivación de usuario en cola para sincronizar.');
-        return;
-      }
-      await apiRequest(`/api/users/${userId}`, {
-        method: 'DELETE',
-        token
-      });
-      toast.success('Usuario desactivado');
-      await refreshUsers();
-    } catch (err) {
-      toast.error('Error: ' + err.message);
-    }
-  };
-
-  const handleSetUserActivation = async (userId, isActive) => {
-    const actionLabel = isActive ? 'reactivar' : 'desactivar';
-    if (!window.confirm(`¿Seguro que deseas ${actionLabel} este usuario?`)) return;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `${isActive ? 'Reactivar' : 'Desactivar'} usuario #${userId}`,
-          path: `/api/users/${userId}/activation`,
-          options: {
-            method: 'PATCH',
-            body: { is_active: isActive },
-            retries: 0
-          },
-          meta: { userId, is_active: isActive }
-        });
-        setUsers((prev) => prev.map((u) => (
-          u.id === userId ? { ...u, is_active: isActive } : u
-        )));
-        toast.info(`Sin conexión: ${isActive ? 'reactivación' : 'desactivación'} en cola para sincronizar.`);
-        return;
-      }
-      await apiRequest(`/api/users/${userId}/activation`, {
-        method: 'PATCH',
-        token,
-        body: { is_active: isActive }
-      });
-      toast.success(`Usuario ${isActive ? 'reactivado' : 'desactivado'}`);
-      await refreshUsers();
-    } catch (err) {
-      toast.error('Error: ' + err.message);
-    }
-  };
-
-  const openEditModal = (user) => {
-    setEditModal({
-      userId: user.id,
-      email: user.email,
-      display_name: user.display_name || '',
-      originalRole: user.role,
-      role: user.role,
-      city: user.city || '',
-      phone: user.phone || '',
-      panel_access: buildAccessForUser(user.role, user.panel_access),
-      showPanelOverride: false
+  const submit = async () => {
+    if (form.phone && !/^\d{8}$/.test(form.phone)) { toast.error('El teléfono debe tener 8 dígitos.'); return; }
+    const body = { role: form.role, city: form.city, phone: form.phone, display_name: form.display_name.trim() || null };
+    if (access) body.panel_access = access; // si no se tocó, el servidor usa la plantilla del puesto
+    if (isNew) Object.assign(body, { email: form.email.trim(), password: form.password });
+    const res = await save({
+      path: isNew ? '/api/users' : `/api/users/${user.id}`, method: isNew ? 'POST' : 'PATCH', body, queue: false,
+      done: isNew ? 'Usuario agregado' : 'Usuario guardado'
     });
+    if (res) { await onSaved(); onClose(); }
   };
 
-  const handleEditSubmit = async (e) => {
-    e.preventDefault();
-
-    if (editModal.phone && !/^\d{8}$/.test(editModal.phone)) {
-      toast.error('El teléfono debe tener exactamente 8 dígitos numéricos.');
-      return;
-    }
-
-    try {
-      const roleChanged = String(editModal.role || '') !== String(editModal.originalRole || '');
-      const shouldSendPanelAccess = Boolean(editModal.showPanelOverride) || roleChanged;
-      const payload = {
-        role: editModal.role,
-        city: editModal.city,
-        phone: editModal.phone,
-        display_name: String(editModal.display_name || '').trim() || null
-      };
-      if (shouldSendPanelAccess) {
-        payload.panel_access = editModal.panel_access;
-      }
-
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        enqueueWrite({
-          label: `Editar usuario #${editModal.userId}`,
-          path: `/api/users/${editModal.userId}`,
-          options: {
-            method: 'PATCH',
-            body: payload,
-            retries: 0
-          },
-          meta: { userId: editModal.userId, role: payload.role || '' }
-        });
-        setUsers((prev) => prev.map((u) => (
-          u.id === editModal.userId
-            ? {
-                ...u,
-                role: payload.role,
-                city: payload.city,
-                phone: payload.phone,
-                display_name: payload.display_name,
-                panel_access: payload.panel_access || u.panel_access
-              }
-            : u
-        )));
-        setEditModal(null);
-        toast.info('Sin conexión: edición de usuario en cola para sincronizar.');
-        return;
-      }
-      await apiRequest(`/api/users/${editModal.userId}`, {
-        method: 'PATCH',
-        token,
-        body: payload
-      });
-      toast.success('Usuario actualizado con éxito');
-      await refreshUsers();
-      setEditModal(null);
-    } catch (err) {
-      toast.error('Error: ' + err.message);
-    }
+  const resetPassword = async () => {
+    const value = password.trim();
+    if (value.length < 6) { toast.error('Mínimo 6 caracteres.'); return; }
+    const res = await save({ path: `/api/users/${user.id}/password`, method: 'POST', body: { new_password: value }, queue: false, done: 'Contraseña cambiada' });
+    if (res) { setSetTo(value); setPassword(''); }
   };
 
-  // Reparto de clientes nuevos (sitio y WhatsApp): solo aplica a Ventas y
-  // Ventas Líder activos.
-  const inSalesRotationRole = (user) => ['ventas', 'ventas lider'].includes(String(user.role || '').trim().toLowerCase());
-  const [rotationBusyId, setRotationBusyId] = useState(null);
-  const toggleRoundRobin = async (user) => {
-    if (rotationBusyId) return;
-    setRotationBusyId(user.id);
-    try {
-      const data = await apiRequest(`/api/users/${user.id}/round-robin`, { method: 'PATCH', token, body: { in_round_robin: !user.in_round_robin } });
-      setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, in_round_robin: data.in_round_robin } : u)));
-      toast.success(data.in_round_robin ? 'Entra al reparto de clientes nuevos' : 'Queda fuera del reparto');
-    } catch (err) {
-      toast.error('Error: ' + err.message);
-    } finally {
-      setRotationBusyId(null);
-    }
+  const setActive = async (active) => {
+    if (!active && !window.confirm(`¿Desactivar a ${nameOf(user)}? No podrá entrar; su historial se conserva.`)) return;
+    const res = await save({ path: `/api/users/${user.id}/activation`, body: { is_active: active }, queue: false, done: active ? 'Usuario reactivado' : 'Usuario desactivado' });
+    if (res) { await onSaved(); onClose(); }
   };
-
-  // Filter input to only allow digits and max 8
-  const handlePhoneChange = (e) => {
-    const value = e.target.value.replace(/\D/g, '');
-    if (value.length <= 8) {
-      setNewUser({ ...newUser, phone: value });
-    }
-  };
-
-  const handleEditPhoneChange = (e) => {
-    const value = e.target.value.replace(/\D/g, '');
-    if (value.length <= 8) {
-      setEditModal({ ...editModal, phone: value });
-    }
-  };
-
-  const handleNewRoleChange = (role) => {
-    setNewUser({
-      ...newUser,
-      role,
-      panel_access: buildAccessForUser(role)
-    });
-  };
-
-  const handleNewAccessToggle = (field) => {
-    setNewUser((prev) => ({
-      ...prev,
-      panel_access: {
-        ...(prev.panel_access || buildAccessForUser(prev.role)),
-        [field]: !(prev.panel_access || buildAccessForUser(prev.role))[field]
-      }
-    }));
-  };
-
-  const handleEditRoleChange = (role) => {
-    setEditModal((prev) => ({
-      ...prev,
-      role,
-      panel_access: buildAccessForUser(role)
-    }));
-  };
-
-  const handleEditAccessToggle = (field) => {
-    setEditModal((prev) => ({
-      ...prev,
-      panel_access: {
-        ...(prev.panel_access || buildAccessForUser(prev.role)),
-        [field]: !(prev.panel_access || buildAccessForUser(prev.role))[field]
-      }
-    }));
-  };
-
-  const toggleEditPanelOverride = () => {
-    setEditModal((prev) => (
-      prev
-        ? { ...prev, showPanelOverride: !prev.showPanelOverride }
-        : prev
-    ));
-  };
-
-  if (loading) return <div style={{ textAlign: 'center', padding: '50px' }}>Cargando usuarios...</div>;
-  if (error) return <div style={{ color: '#dc2626', textAlign: 'center', padding: '50px' }}>Error: {error}</div>;
 
   return (
-    <div>
-      {/* Add new user form */}
-      <div style={{ background: '#ffffff', padding: '24px', borderRadius: '14px', marginBottom: '28px', border: '1px solid rgba(214, 204, 192, 0.5)' }}>
-        <h3 style={{ marginBottom: '16px' }}>Agregar Nuevo Usuario</h3>
-        <form onSubmit={handleAddUser}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
-            <div>
-              <label className="form-label">Email</label>
-              <input
-                type="email"
-                value={newUser.email}
-                onChange={(e) => setNewUser({ ...newUser, email: e.target.value })}
-                required
-                className="form-input"
-              />
-            </div>
-            <div>
-              <label className="form-label">Contraseña</label>
-              <input
-                type="password"
-                value={newUser.password}
-                onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
-                required
-                className="form-input"
-              />
-            </div>
-            <div>
-              <label className="form-label">Nombre visible</label>
-              <input
-                type="text"
-                value={newUser.display_name || ''}
-                onChange={(e) => setNewUser({ ...newUser, display_name: e.target.value })}
-                placeholder="Ej: Wendy"
-                className="form-input"
-              />
-            </div>
-            <div>
-              <label className="form-label">Teléfono (8 dígitos)</label>
-              <input
-                type="tel"
-                value={newUser.phone}
-                onChange={handlePhoneChange}
-                placeholder="Ej: 77778888"
-                maxLength={8}
-                pattern="\d{8}"
-                title="Solo números, exactamente 8 dígitos"
-                className="form-input"
-              />
-            </div>
-            <div>
-              <label className="form-label">Rol</label>
-              <select
-                value={newUser.role}
-                onChange={(e) => handleNewRoleChange(e.target.value)}
-                className="form-select"
-              >
-                {ROLE_SELECT_OPTIONS.map((roleOption) => (
-                  <option key={roleOption.value} value={roleOption.value}>
-                    {roleOption.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="form-label">Ciudad</label>
-              <input
-                type="text"
-                value={newUser.city}
-                onChange={(e) => setNewUser({ ...newUser, city: e.target.value })}
-                className="form-input"
-              />
-            </div>
-          </div>
-
-          <div style={{ marginTop: '18px' }}>
-            <h4 style={{ marginBottom: '10px', color: '#292524' }}>Acceso por panel</h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
-              {ACCESS_GROUPS.map((group) => (
-                <div key={group.label} style={{ gridColumn: '1 / -1' }}>
-                  <div style={{ fontSize: '0.66rem', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#a8a29e', margin: '2px 0 6px' }}>
-                    {group.label}
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
-                    {group.keys.map((field) => (
-                      <label
-                        key={field.key}
-                        style={{
-                          display: 'flex',
-                          gap: '9px',
-                          alignItems: 'center',
-                          color: '#292524',
-                          border: '1px solid #e7e0d8',
-                          borderRadius: '10px',
-                          padding: '10px 12px',
-                          background: '#f5f1ec'
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(newUser.panel_access?.[field.key])}
-                          onChange={() => handleNewAccessToggle(field.key)}
-                        />
-                        {field.label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <button type="submit" style={{ width: '100%', padding: '14px', background: '#dc2626', color: 'white', border: 'none', borderRadius: '10px', marginTop: '22px', fontWeight: '700' }}>
-            Agregar Usuario
-          </button>
-        </form>
+    <AdminSheet
+      title={isNew ? 'Nuevo usuario' : nameOf(user)} subtitle={isNew ? 'Nace con los permisos de su puesto' : user.email}
+      dirty={dirty} onClose={onClose} onSubmit={submit}
+      footer={<>
+        <button type="submit" className="btn btn-primary crm-main-btn" disabled={saving}>{saving ? 'Guardando…' : isNew ? 'Agregar usuario' : 'Guardar'}</button>
+        {!isNew && user.is_active && <button type="button" className="crm-second-btn is-danger" disabled={saving} onClick={() => setActive(false)}>Desactivar</button>}
+        {!isNew && !user.is_active && <button type="button" className="crm-second-btn" disabled={saving} onClick={() => setActive(true)}>Reactivar</button>}
+      </>}
+    >
+      <div className="ad-fields">
+        <Field label="Nombre" wide><input type="text" value={form.display_name} placeholder="Ej: Wendy" onChange={(event) => change({ display_name: event.target.value })} /></Field>
+        {isNew && <Field label="Correo" wide><input type="email" required value={form.email} onChange={(event) => change({ email: event.target.value })} /></Field>}
+        {isNew && (
+          <Field label="Contraseña" wide>
+            <span className="ad-join">
+              <input type="text" required minLength={6} autoComplete="off" value={form.password} onChange={(event) => change({ password: event.target.value })} />
+              <button type="button" className="crm-second-btn" onClick={() => change({ password: easyPassword() })}>Generar</button>
+            </span>
+          </Field>
+        )}
+        <Field label="Puesto">
+          <select value={form.role} onChange={(event) => { change({ role: event.target.value }); setAccess(null); }}>
+            {ROLE_OPTIONS.map((role) => <option key={role} value={role}>{roleLabel(role)}</option>)}
+          </select>
+        </Field>
+        <Field label="Ciudad"><input type="text" value={form.city} onChange={(event) => change({ city: event.target.value })} /></Field>
+        <Field label="Celular (8 dígitos)"><input type="tel" inputMode="numeric" value={form.phone} onChange={(event) => change({ phone: event.target.value.replace(/\D/g, '').slice(0, 8) })} /></Field>
       </div>
+      {roleChanged && !access && <p className="ad-note">Al guardar, sus permisos pasan a ser los de {roleLabel(form.role)}.</p>}
 
-      {/* Users list */}
-      <h3 style={{ marginBottom: '20px' }}>Lista de Usuarios</h3>
-      {users.length === 0 ? (
-        <p>No hay usuarios.</p>
-      ) : (
-        <div style={{ overflowX: 'auto', border: '1px solid rgba(214, 204, 192, 0.45)', borderRadius: '12px' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '1000px' }}>
-            <thead>
-              <tr style={{ background: '#ffffff' }}>
-                <th style={{ padding: '12px' }}>Nombre visible</th>
-                <th style={{ padding: '12px' }}>Email</th>
-                <th style={{ padding: '12px' }}>Teléfono</th>
-                <th style={{ padding: '12px' }}>Rol</th>
-                <th style={{ padding: '12px' }}>Estado</th>
-                <th style={{ padding: '12px' }}>Ciudad</th>
-                <th style={{ padding: '12px' }}>Creado</th>
-                <th style={{ padding: '12px' }}>Acción</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map(user => (
-                <tr key={user.id} style={{ borderBottom: '1px solid #e7e0d8' }}>
-                  <td style={{ padding: '12px' }}>{user.display_name || String(user.email || '').split('@')[0] || '—'}</td>
-                  <td style={{ padding: '12px' }}>{user.email}</td>
-                  <td style={{ padding: '12px' }}>
-                    {user.phone ? `+591 ${user.phone}` : '—'}
-                  </td>
-                  <td style={{ padding: '12px' }}>
-                    <select
-                      value={user.role}
-                      onChange={(e) => handleUpdateRole(user.id, e.target.value)}
-                      disabled={!user.is_active}
-                      style={{ padding: '6px', background: '#ffffff', color: '#292524', border: '1px solid #e7e0d8', borderRadius: '6px' }}
-                    >
-                      {ROLE_SELECT_OPTIONS.map((roleOption) => (
-                        <option key={roleOption.value} value={roleOption.value}>
-                          {roleOption.label}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td style={{ padding: '12px' }}>
-                    <span style={{
-                      display: 'inline-block',
-                      padding: '4px 10px',
-                      borderRadius: '999px',
-                      fontSize: '0.8rem',
-                      fontWeight: 700,
-                      background: user.is_active ? 'rgba(16,185,129,0.18)' : 'rgba(239,68,68,0.18)',
-                      color: user.is_active ? '#047857' : '#dc2626',
-                      border: user.is_active ? '1px solid rgba(52,211,153,0.45)' : '1px solid rgba(248,113,113,0.45)'
-                    }}>
-                      {user.is_active ? 'Activo' : 'Desactivado'}
-                    </span>
-                    {user.is_active && inSalesRotationRole(user) && (
-                      <button
-                        type="button"
-                        onClick={() => toggleRoundRobin(user)}
-                        disabled={rotationBusyId === user.id}
-                        title="Reparto automático de clientes nuevos del sitio y de WhatsApp. Toca para cambiar."
-                        style={{
-                          display: 'block', marginTop: '6px', padding: '4px 10px', borderRadius: '999px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer',
-                          background: user.in_round_robin !== false ? '#dbeafe' : '#f5f5f4',
-                          color: user.in_round_robin !== false ? '#1e40af' : '#57534e',
-                          border: user.in_round_robin !== false ? '1px solid #93c5fd' : '1px solid #d6d3d1'
-                        }}
-                      >
-                        {user.in_round_robin !== false ? '🔀 En reparto' : 'Fuera de reparto'}
-                      </button>
-                    )}
-                  </td>
-                  <td style={{ padding: '12px' }}>{user.city || '—'}</td>
-                  <td style={{ padding: '12px' }}>{new Date(user.created_at).toLocaleString('es-BO', { hour12: false })}</td>
-                  <td style={{ padding: '12px' }}>
-                    <button
-                      onClick={() => openEditModal(user)}
-                      disabled={!user.is_active}
-                      style={{ padding: '8px 12px', background: '#3b82f6', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', marginRight: '8px' }}
-                    >
-                      Editar
-                    </button>
-                    {user.is_active ? (
-                      <button
-                        onClick={() => handleDeleteUser(user.id)}
-                        style={{ padding: '8px 12px', background: '#ef4444', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                      >
-                        Desactivar
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => handleSetUserActivation(user.id, true)}
-                        style={{ padding: '8px 12px', background: '#047857', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
-                      >
-                        Reactivar
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <details className="ad-fold">
+        <summary>Permisos <em>{custom ? 'Con excepciones propias' : `Los de ${roleLabel(form.role)}`}</em></summary>
+        {custom && <button type="button" className="stk-link" onClick={() => { setAccess(fromRole); setDirty(true); }}>Volver a los de {roleLabel(form.role)}</button>}
+        <AccessGrid access={current} onToggle={(key) => { setAccess({ ...current, [key]: !current[key] }); setDirty(true); }} />
+      </details>
+
+      {!isNew && user.is_active && (
+        <details className="ad-fold">
+          <summary>Cambiar contraseña</summary>
+          <span className="ad-join">
+            <input
+              type="text" autoComplete="off" value={password} placeholder="Nueva, mínimo 6" aria-label="Nueva contraseña" onChange={(event) => setPassword(event.target.value)}
+              onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); resetPassword(); } }}
+            />
+            <button type="button" className="crm-second-btn" onClick={() => setPassword(easyPassword())}>Generar</button>
+            <button type="button" className="crm-second-btn" disabled={saving || password.trim().length < 6} onClick={resetPassword}>Cambiar</button>
+          </span>
+          {setTo && <p className="ad-note is-ok">Su contraseña ahora es <strong>{setTo}</strong>. Pídele que la cambie en Perfil.</p>}
+        </details>
       )}
-
-      {/* Edit User Modal */}
-      {editModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.75)',
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'center',
-          zIndex: 1000,
-          overflowY: 'auto',
-          padding: '22px 10px'
-        }}>
-          <div style={{
-            background: '#ffffff',
-            borderRadius: '12px',
-            width: '90%',
-            maxWidth: '820px',
-            color: '#292524',
-            border: '1px solid rgba(214, 204, 192, 0.6)',
-            maxHeight: 'calc(100vh - 44px)',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden'
-          }}>
-            <div style={{ padding: '18px 20px 12px', borderBottom: '1px solid rgba(214, 204, 192, 0.45)' }}>
-              <h3 style={{ margin: 0, color: '#e11d48' }}>Editar Usuario</h3>
-            </div>
-
-            <form onSubmit={handleEditSubmit} style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-              <div style={{ display: 'grid', gap: '14px', padding: '16px 20px', overflowY: 'auto', minHeight: 0 }}>
-                <div>
-                  <label className="form-label">Email (no editable)</label>
-                  <input
-                    type="email"
-                    value={editModal.email}
-                    disabled
-                    style={{ width: '100%', padding: '12px', borderRadius: '8px', background: '#f5f1ec', color: '#6b7280', border: '1px solid #e7e0d8' }}
-                  />
-                </div>
-                <div>
-                  <label className="form-label">Nombre visible</label>
-                  <input
-                    type="text"
-                    value={editModal.display_name || ''}
-                    onChange={(e) => setEditModal({ ...editModal, display_name: e.target.value })}
-                    placeholder="Ej: Wendy"
-                    className="form-input"
-                  />
-                </div>
-                <div>
-                  <label className="form-label">Teléfono (8 dígitos)</label>
-                  <input
-                    type="tel"
-                    value={editModal.phone}
-                    onChange={handleEditPhoneChange}
-                    placeholder="Ej: 77778888"
-                    maxLength={8}
-                    pattern="\d{8}"
-                    title="Solo números, exactamente 8 dígitos"
-                    className="form-input"
-                  />
-                </div>
-                <div>
-                  <label className="form-label">Rol</label>
-                  <select
-                    value={editModal.role}
-                    onChange={(e) => handleEditRoleChange(e.target.value)}
-                    className="form-select"
-                  >
-                    {ROLE_SELECT_OPTIONS.map((roleOption) => (
-                      <option key={roleOption.value} value={roleOption.value}>
-                        {roleOption.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="form-label">Ciudad</label>
-                  <input
-                    type="text"
-                    value={editModal.city}
-                    onChange={(e) => setEditModal({ ...editModal, city: e.target.value })}
-                    className="form-input"
-                  />
-                </div>
-                <div>
-                  <div style={{ border: '1px solid #fde68a', borderRadius: '10px', padding: '12px', background: '#fffbeb' }}>
-                    <div style={{ fontWeight: 700, color: '#92400e', marginBottom: '4px' }}>Restablecer contraseña</div>
-                    <div style={{ color: '#78716c', fontSize: '0.88rem', marginBottom: '10px' }}>
-                      Asigna una contraseña temporal y compártela con <strong>{editModal.email}</strong>. Al ingresar,
-                      pídele que la cambie en <strong>Perfil</strong>.
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <input
-                        type="text"
-                        value={pwReset.value}
-                        onChange={(e) => setPwReset((prev) => ({ ...prev, value: e.target.value, done: '' }))}
-                        placeholder="Contraseña temporal (mín. 6)"
-                        className="form-input"
-                        style={{ flex: '1 1 200px' }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setPwReset((prev) => ({ ...prev, value: generateTempPassword(), done: '' }))}
-                        style={{ padding: '10px 14px', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 700 }}
-                      >
-                        Generar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={pwReset.busy || String(pwReset.value).trim().length < 6}
-                        onClick={handleResetPassword}
-                        style={{
-                          padding: '10px 14px',
-                          background: pwReset.busy || String(pwReset.value).trim().length < 6 ? '#d6d3d1' : '#b45309',
-                          color: '#fff', border: 'none', borderRadius: '8px',
-                          cursor: pwReset.busy || String(pwReset.value).trim().length < 6 ? 'default' : 'pointer',
-                          fontWeight: 700
-                        }}
-                      >
-                        {pwReset.busy ? 'Guardando…' : 'Restablecer'}
-                      </button>
-                    </div>
-                    {pwReset.done && (
-                      <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '8px', background: '#ecfdf5', border: '1px solid #6ee7b7', color: '#065f46' }}>
-                        ✓ Contraseña temporal fijada: <strong style={{ fontSize: '1.1rem', letterSpacing: '0.02em' }}>{pwReset.done}</strong>
-                        <div style={{ fontSize: '0.86rem', marginTop: '2px' }}>Compártela con el usuario y pídele que la cambie en su Perfil al ingresar.</div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ border: '1px solid #e7e0d8', borderRadius: '10px', padding: '12px', background: '#f5f1ec' }}>
-                    <div style={{ color: '#78716c', marginBottom: '8px', fontSize: '0.92rem' }}>
-                      El acceso principal se administra en <strong>Configuración de Roles</strong>.
-                      Personaliza aquí solo si este usuario necesita una excepción.
-                    </div>
-                    <button
-                      type="button"
-                      onClick={toggleEditPanelOverride}
-                      style={{
-                        padding: '8px 12px',
-                        background: editModal.showPanelOverride ? '#f59e0b' : '#3b82f6',
-                        color: 'white',
-                        border: 'none',
-                        borderRadius: '8px',
-                        cursor: 'pointer',
-                        fontWeight: 700,
-                        marginBottom: editModal.showPanelOverride ? '10px' : 0
-                      }}
-                    >
-                      {editModal.showPanelOverride ? 'Ocultar personalización' : 'Personalizar acceso por panel'}
-                    </button>
-                    {editModal.showPanelOverride && (
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
-                        {ACCESS_GROUPS.map((group) => (
-                <div key={group.label} style={{ gridColumn: '1 / -1' }}>
-                  <div style={{ fontSize: '0.66rem', fontWeight: 800, letterSpacing: '0.1em', textTransform: 'uppercase', color: '#a8a29e', margin: '2px 0 6px' }}>
-                    {group.label}
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
-                    {group.keys.map((field) => (
-                      <label
-                        key={field.key}
-                        style={{
-                          display: 'flex',
-                          gap: '9px',
-                          alignItems: 'center',
-                          color: '#292524',
-                          border: '1px solid #e7e0d8',
-                          borderRadius: '10px',
-                          padding: '10px 12px',
-                          background: '#ffffff'
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(editModal.panel_access?.[field.key])}
-                          onChange={() => handleEditAccessToggle(field.key)}
-                        />
-                        {field.label}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div style={{
-                display: 'flex',
-                gap: '10px',
-                padding: '12px 20px 16px',
-                justifyContent: 'flex-end',
-                borderTop: '1px solid rgba(214, 204, 192, 0.45)',
-                background: '#ffffff'
-              }}>
-                <button
-                  type="button"
-                  onClick={() => setEditModal(null)}
-                  style={{
-                    padding: '10px 18px',
-                    background: '#a8a29e',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    fontSize: '0.95rem'
-                  }}
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  style={{
-                    padding: '10px 18px',
-                    background: '#047857',
-                    color: 'white',
-                    border: 'none',
-                    borderRadius: '8px',
-                    cursor: 'pointer',
-                    fontSize: '0.95rem',
-                    fontWeight: 700
-                  }}
-                >
-                  Guardar Cambios
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
+    </AdminSheet>
   );
 }
 
-export default UserManagement;
+export default function UserManagement({ token }) {
+  const { save, saving, toast } = useAdminSave(token);
+  const [users, setUsers] = useState(null);
+  const [roles, setRoles] = useState([]);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(true);
+  const [open, setOpen] = useState(null);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await apiRequest('/api/users', { token });
+      setUsers(Array.isArray(data) ? data : []);
+    } catch (err) {
+      toast.error(err.message || 'No se pudo cargar el equipo');
+      setUsers((prev) => prev || []);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+  useEffect(() => {
+    load();
+    apiRequest('/api/roles/access-defaults', { token }).then((rows) => setRoles(Array.isArray(rows) ? rows : [])).catch(() => {});
+  }, [load, token]);
+
+  const roleAccess = useCallback((role) => buildAccessForUser(role, roles.find((row) => row.role === role)?.panel_access), [roles]);
+  const rows = useMemo(() => (users || [])
+    .filter((user) => Boolean(user.is_active) === active && matchesText({ ...user, role: roleLabel(user.role) }, query, ['display_name', 'email', 'role', 'city', 'phone']))
+    .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'es')), [users, active, query]);
+  const inactive = (users || []).filter((user) => !user.is_active).length;
+
+  const toggleTurn = async (user) => {
+    const res = await save({ path: `/api/users/${user.id}/round-robin`, body: { in_round_robin: !user.in_round_robin }, queue: false, done: user.in_round_robin ? 'Ya no recibe clientes nuevos' : 'Recibe clientes nuevos por turno' });
+    if (res) setUsers((prev) => prev.map((row) => (row.id === user.id ? { ...row, in_round_robin: res.in_round_robin } : row)));
+  };
+
+  if (!users) return <p className="ad-loading">Cargando equipo…</p>;
+  return (
+    <>
+      <div className="ad-toolbar">
+        <Search value={query} onChange={setQuery} placeholder="Buscar por nombre, puesto o ciudad" />
+        {inactive > 0 && (
+          <div className="seg" role="group" aria-label="Estado">
+            <button type="button" aria-pressed={active} onClick={() => setActive(true)}>Activos</button>
+            <button type="button" aria-pressed={!active} onClick={() => setActive(false)}>Inactivos {inactive}</button>
+          </div>
+        )}
+        <button type="button" className="btn btn-primary ad-add" onClick={() => setOpen({ ...EMPTY })}>Agregar usuario</button>
+      </div>
+      <ul className="ad-list">
+        {rows.map((user) => (
+          <li key={user.id}>
+            <button type="button" className="ad-row ad-row-user" onClick={() => setOpen(user)}>
+              <span className="ad-name"><strong>{nameOf(user)}</strong><small>{user.email}</small></span>
+              <span>{roleLabel(user.role)}{user.is_active && hasOwnAccess(buildAccessForUser(user.role, user.panel_access), roleAccess(user.role)) && <small>Permisos propios</small>}</span>
+              <span className="ad-soft">{user.city || 'Sin ciudad'}</span>
+              <span className="ad-soft">{user.phone || 'Sin celular'}</span>
+            </button>
+            {active && !sells(user) && <span className="ad-turn-none" />}
+            {active && sells(user) && (
+              <button
+                type="button" className={`ad-turn ${user.in_round_robin !== false ? 'is-on' : ''}`} aria-pressed={user.in_round_robin !== false} disabled={saving} onClick={() => toggleTurn(user)}
+                title="Reparto automático de clientes nuevos del sitio y de WhatsApp"
+              >{user.in_round_robin !== false ? 'Recibe turnos' : 'Sin turnos'}</button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {rows.length === 0 && <p className="stk-empty">Nadie coincide con la búsqueda.</p>}
+      {open && <UserSheet key={open.id || 'nuevo'} user={open} roleAccess={roleAccess} token={token} onClose={() => setOpen(null)} onSaved={load} />}
+    </>
+  );
+}
