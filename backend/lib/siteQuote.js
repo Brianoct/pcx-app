@@ -131,7 +131,7 @@ const buildSiteQuoteRows = ({ qtyBySku, ventaType }, products, combos) => {
 // la cotización ya guardada en vez de crear otra.
 // `assignOwner(client, { phone, replaces })`: reparto automático (ver
 // lib/siteQuoteAssign.js). Sin él, o si falla o no asigna, la cotización queda
-// sin vendedor y se toma a mano: el reparto nunca impide guardar.
+// sin vendedor y la asigna Admin: el reparto nunca impide guardar.
 // `quoteDelivery({ lat, lng, city })`: costo de la entrega local (anillos de
 // Almacén). Sin él, o si falla o queda fuera de cobertura, se guarda sin envío.
 const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = null, quoteDelivery = null } = {}) => {
@@ -234,29 +234,8 @@ const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = n
   }
 };
 
-// Quién puede tomar una cotización del sitio: quien cotiza y lleva su propio
-// historial (ventas). No depende de permisos globales.
-const canClaimSiteQuote = (access) => Boolean(access?.cotizar && access?.historial_individual);
+// Quién ve en su historial las del sitio sin vendedor: quien cotiza y lleva su
+// propio historial (ventas). Solo las ve; el vendedor lo asigna Admin.
+const canSeeUnassignedSiteQuotes = (access) => Boolean(access?.cotizar && access?.historial_individual);
 
-// Tomar una cotización del sitio: una sola actualización condicionada. Solo
-// tiene efecto si sigue sin vendedor, vino del sitio y está en Cotizado; si
-// dos vendedores la piden a la vez, gana uno y el otro recibe 409. Nunca
-// cambia una cotización que ya tiene dueño.
-const claimSiteQuote = async (db, { quoteId, userId, vendorName }) => {
-  const id = Number(quoteId);
-  const owner = Number(userId);
-  const vendor = String(vendorName || '').trim().slice(0, 50);
-  if (!Number.isInteger(id) || id <= 0) throw createHttpError(400, 'Cotización inválida');
-  if (!Number.isInteger(owner) || owner <= 0 || !vendor) throw createHttpError(400, 'Usuario inválido');
-  const result = await db.query(
-    `UPDATE quotes
-        SET user_id = $2, vendor = $3, updated_by_user_id = $2, updated_by_at = NOW()
-      WHERE id = $1 AND user_id IS NULL AND vendor = $4 AND status = 'Cotizado'
-      RETURNING id, user_id, vendor, status`,
-    [id, owner, vendor, SITE_VENDOR]
-  );
-  if (result.rowCount === 0) throw createHttpError(409, 'Esta cotización ya tiene vendedor o ya no está disponible para tomar');
-  return result.rows[0];
-};
-
-module.exports = { SITE_VENDOR, buildSiteQuoteRows, canClaimSiteQuote, claimSiteQuote, createSiteQuote, deliverySummary, originDetail, validateSiteQuoteInput };
+module.exports = { SITE_VENDOR, buildSiteQuoteRows, canSeeUnassignedSiteQuotes, createSiteQuote, deliverySummary, originDetail, validateSiteQuoteInput };

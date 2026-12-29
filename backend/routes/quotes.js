@@ -11,7 +11,7 @@ const { applyPromosToNewQuote, refreshAccessoryDiscountSnapshot, refreshCodeAggr
 const { resolveGeoDestination } = require('../lib/geo');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, getUserDisplayName } = require('../lib/util');
-const { SITE_VENDOR, canClaimSiteQuote, claimSiteQuote } = require('../lib/siteQuote');
+const { SITE_VENDOR, canSeeUnassignedSiteQuotes } = require('../lib/siteQuote');
 const { flagWrongNumber, returnTurnForQuote, unflagWrongNumber } = require('../lib/sitePhoneCheck');
 const { setReviewFlag } = require('../lib/quoteReview');
 const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
@@ -515,7 +515,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
          COALESCE(NULLIF(TRIM(cb.display_name), ''), split_part(cb.email, '@', 1)) AS created_by_name,
          COALESCE(NULLIF(TRIM(ub.display_name), ''), split_part(ub.email, '@', 1)) AS updated_by_name,
          -- La hizo el cliente en el sitio: sin autor logueado y con la marca
-         -- que deja lib/siteQuote.js (sigue ahí aunque un vendedor la tome).
+         -- que deja lib/siteQuote.js (sigue ahí aunque ya tenga vendedor).
          (q.created_by_user_id IS NULL AND (q.origen_detalle LIKE 'sitio web · %'
            OR q.shipping_notes LIKE 'Cotización hecha por el cliente en el sitio web%')) AS created_on_site`
       : '';
@@ -552,7 +552,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                WHERE q.store_location = $1
                  AND (q.user_id IS NOT NULL OR q.vendor IS DISTINCT FROM $2 OR q.status IS DISTINCT FROM 'Cotizado')
                ORDER BY q.created_at DESC`;
-      // Las del sitio que nadie tomó todavía no son pedidos de la tienda: no se listan aquí.
+      // Las del sitio sin vendedor todavía no son pedidos de la tienda: no se listan aquí.
       params = [pedidosScope.city, SITE_VENDOR];
     } else {
       // Historial individual: las propias, más las que un cliente guardó en el
@@ -571,8 +571,8 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                WHERE q.user_id = $1
                   OR ($3::boolean AND q.user_id IS NULL AND q.vendor = $2 AND q.status = 'Cotizado')
                ORDER BY q.created_at DESC`;
-      // Solo quien puede tomarlas (cotiza y lleva su propio historial) las ve listadas.
-      params = [req.user.id, SITE_VENDOR, canClaimSiteQuote(access)];
+      // Solo quien cotiza y lleva su propio historial las ve; las asigna Admin.
+      params = [req.user.id, SITE_VENDOR, canSeeUnassignedSiteQuotes(access)];
     }
 
     const result = await pool.query(query, params);
@@ -580,24 +580,6 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Error al obtener historial' });
-  }
-});
-
-// ─── Tomar una cotización del sitio web que aún no tiene vendedor ───────────
-// No da permisos de edición sobre cotizaciones ajenas: solo asigna al usuario
-// una cotización del sitio sin dueño; desde ahí rigen las reglas de siempre.
-router.post('/api/quotes/:id/claim', authenticateToken, async (req, res) => {
-  try {
-    const userContext = await loadUserContext(req.user.id);
-    if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
-    const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
-    if (!canClaimSiteQuote(access)) return res.status(403).json({ error: 'No tienes permiso para tomar cotizaciones del sitio' });
-    const claimed = await claimSiteQuote(pool, { quoteId: req.params.id, userId: req.user.id, vendorName: getUserDisplayName(userContext, 'Usuario') });
-    return res.json(claimed);
-  } catch (err) {
-    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
-    console.error('Error tomando cotización del sitio:', err.message);
-    return res.status(500).json({ error: 'No se pudo tomar la cotización' });
   }
 });
 
