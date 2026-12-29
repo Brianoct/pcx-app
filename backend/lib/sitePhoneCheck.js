@@ -61,6 +61,26 @@ const previousInRotation = (users, userId) => {
   return users[(index - 1 + users.length) % users.length];
 };
 
+// Devuelve el turno a quien lo gastó en este pedido del sitio. Solo si el
+// pedido llegó por turno (no por cartera), sigue en Cotizado y el turno no se
+// devolvió ya al marcarlo como número equivocado. Corre dentro de la
+// transacción de quien llama.
+const returnTurnForQuote = async (client, quote, { loadEligible = loadEligibleWhatsAppSalesUsers } = {}) => {
+  if (!quote?.user_id) return false;
+  if (!String(quote.origen_detalle || '').startsWith('sitio web · ')) return false;
+  if (!String(quote.shipping_notes || '').includes('(por turno)')) return false;
+  if (String(quote.status || 'Cotizado') !== 'Cotizado' || quote.phone_status === PHONE_WRONG) return false;
+  const before = previousInRotation(await loadEligible(client), quote.user_id);
+  if (!before) return false;
+  await client.query(
+    `INSERT INTO whatsapp_round_robin_state (singleton_id, last_assigned_user_id, updated_at)
+     VALUES (1, $1, NOW())
+     ON CONFLICT (singleton_id) DO UPDATE SET last_assigned_user_id = EXCLUDED.last_assigned_user_id, updated_at = NOW()`,
+    [before.id]
+  );
+  return true;
+};
+
 const flagWrongNumber = async (client, { quoteId, userId, isAdmin = false } = {}, { loadEligible = loadEligibleWhatsAppSalesUsers } = {}) => {
   const id = Number(quoteId);
   if (!Number.isInteger(id) || id <= 0) throw createHttpError(400, 'Cotización inválida');
@@ -84,20 +104,7 @@ const flagWrongNumber = async (client, { quoteId, userId, isAdmin = false } = {}
     );
 
     // El turno vuelve a quien lo gastó en este pedido.
-    let turnReturned = false;
-    const byTurn = String(quote.shipping_notes || '').includes('(por turno)');
-    if (byTurn && quote.user_id) {
-      const before = previousInRotation(await loadEligible(client), quote.user_id);
-      if (before) {
-        await client.query(
-          `INSERT INTO whatsapp_round_robin_state (singleton_id, last_assigned_user_id, updated_at)
-           VALUES (1, $1, NOW())
-           ON CONFLICT (singleton_id) DO UPDATE SET last_assigned_user_id = EXCLUDED.last_assigned_user_id, updated_at = NOW()`,
-          [before.id]
-        );
-        turnReturned = true;
-      }
-    }
+    const turnReturned = await returnTurnForQuote(client, quote, { loadEligible });
 
     // El número sale de la cartera del vendedor si este pedido era lo único
     // que lo unía a él: así, si su dueño real escribe un día, entra por turno.
@@ -133,4 +140,4 @@ const unflagWrongNumber = async (db, { quoteId }) => {
   return { id: Number(quoteId), phone_status: PHONE_PENDING };
 };
 
-module.exports = { PHONE_PENDING, PHONE_CONFIRMED, PHONE_WRONG, confirmSitePhoneFromWhatsApp, flagWrongNumber, previousInRotation, quoteIdsInText, unflagWrongNumber };
+module.exports = { PHONE_PENDING, PHONE_CONFIRMED, PHONE_WRONG, confirmSitePhoneFromWhatsApp, flagWrongNumber, previousInRotation, quoteIdsInText, returnTurnForQuote, unflagWrongNumber };

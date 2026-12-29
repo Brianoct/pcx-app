@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { flagWrongNumber, previousInRotation, quoteIdsInText } = require('../lib/sitePhoneCheck');
+const { flagWrongNumber, previousInRotation, quoteIdsInText, returnTurnForQuote } = require('../lib/sitePhoneCheck');
 
 test('lee el número de cotización que nombra el mensaje del cliente', () => {
   assert.deepEqual(quoteIdsInText('Hola PCX, guardé la cotización N.º 482 en la web y quiero que la revisen.'), [482]);
@@ -59,4 +59,17 @@ test('número equivocado: solo quien atiende o Admin, solo pedidos del sitio sin
   const failed = fakeClient(siteQuote({ status: 'Pagado' }));
   await assert.rejects(flagWrongNumber(failed, { quoteId: 10, userId: 5 }));
   assert.ok(failed.calls.some((c) => c.sql === 'ROLLBACK'));
+});
+
+test('borrar un pedido del sitio devuelve el turno solo si llegó por turno y no se vendió', async () => {
+  const run = async (extra) => { const client = fakeClient(null); const out = await returnTurnForQuote(client, siteQuote(extra), { loadEligible: eligible }); return { out, client }; };
+  const ok = await run({});
+  assert.equal(ok.out, true);
+  assert.deepEqual(ok.client.calls[0].params, [3]);
+  assert.equal((await run({ shipping_notes: 'Asignada automáticamente a Maria (ya atiende a este cliente).' })).out, false);
+  assert.equal((await run({ status: 'Pagado' })).out, false);
+  assert.equal((await run({ phone_status: 'equivocado' })).out, false); // ya se devolvió al marcarlo
+  assert.equal((await run({ origen_detalle: 'tienda' })).out, false);
+  assert.equal((await run({ user_id: null })).out, false);
+  assert.equal(await returnTurnForQuote(fakeClient(null), undefined, { loadEligible: eligible }), false);
 });
