@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from './apiClient';
+import NavIcon from './NavIcon';
 import { MAX_QTY, searchProducts } from './quotePickerSearch';
 
 const resolveImageUrl = (rawUrl = '') => {
@@ -200,7 +201,7 @@ export default function QuotePicker({
       <div className="qt-picker-head">
         <div className="qt-picker-top">
           <div className="qt-search">
-            <span className="qt-search-icon" aria-hidden="true">🔍</span>
+            <span className="qt-search-icon"><NavIcon name="search" /></span>
             <input
               ref={inputRef}
               type="search"
@@ -216,9 +217,9 @@ export default function QuotePicker({
               enterKeyHint="done"
             />
           </div>
-          <div className="qt-seg" role="group" aria-label="Vista de productos">
-            <button type="button" className={view === 'lista' ? 'active' : ''} onClick={() => onViewChange('lista')}>Lista</button>
-            <button type="button" className={view === 'catalogo' ? 'active' : ''} onClick={() => onViewChange('catalogo')}>Fotos</button>
+          <div className="seg" role="group" aria-label="Vista de productos">
+            <button type="button" aria-pressed={view === 'lista'} onClick={() => onViewChange('lista')}>Lista</button>
+            <button type="button" aria-pressed={view === 'catalogo'} onClick={() => onViewChange('catalogo')}>Fotos</button>
           </div>
         </div>
 
@@ -230,6 +231,7 @@ export default function QuotePicker({
                 type="button"
                 className={`qt-pill ${typeFilter === filter.key ? 'active' : ''}`}
                 onClick={() => { setTypeFilter(filter.key); setActiveIndex(0); }}
+                aria-pressed={typeFilter === filter.key}
               >
                 {filter.label}
               </button>
@@ -261,7 +263,7 @@ export default function QuotePicker({
 
       {showChips && (
         <div className="qt-quick">
-          <span className="qt-quick-label">⚡ Más cotizados</span>
+          <span className="qt-quick-label">Más cotizados</span>
           <div className="qt-quick-chips">
             {quickItems.map((item) => {
               const sku = String(item.sku || '').trim().toUpperCase();
@@ -285,7 +287,7 @@ export default function QuotePicker({
 
       {listHidden ? (
         <button type="button" className="qt-expand" onClick={() => setExpanded(true)}>
-          Ver los {items.length} productos ▾
+          Ver los {items.length} productos
         </button>
       ) : (
         <>
@@ -350,7 +352,7 @@ export default function QuotePicker({
                 // los más cotizados.
                 const sectionTitle = !quickInList
                   ? ''
-                  : (index === 0 ? '⚡ Lo que más cotizas' : (!quick && entries[index - 1]?.quick ? `Todos los productos (${visibleItems.length})` : ''));
+                  : (index === 0 ? 'Lo que más cotizas' : (!quick && entries[index - 1]?.quick ? `Todos los productos (${visibleItems.length})` : ''));
                 return (
                   <li key={key} className="qt-prod-item">
                     {sectionTitle && <div className="qt-prod-section">{sectionTitle}</div>}
@@ -379,7 +381,7 @@ export default function QuotePicker({
           )}
 
           {isMobile && view === 'lista' && browsing && expanded && (
-            <button type="button" className="qt-expand" onClick={() => setExpanded(false)}>Ocultar lista ▴</button>
+            <button type="button" className="qt-expand" onClick={() => setExpanded(false)}>Ocultar lista</button>
           )}
         </>
       )}

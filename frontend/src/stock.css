@@ -1,0 +1,100 @@
+/* Inventario (.stk-*) y el selector de opciones cortas (.seg), que también
+   usa Cotizar. */
+.seg { display: inline-flex; flex: 0 0 auto; gap: 2px; padding: 3px; border-radius: 10px; background: #e9ecf1; }
+.seg button { min-height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--shell-muted); font: inherit; font-size: 0.84rem; font-weight: 600; white-space: nowrap; }
+.seg button:hover { color: var(--shell-ink); }
+.seg button[aria-pressed="true"] { background: #fff; color: var(--shell-ink); font-weight: 700; box-shadow: 0 1px 2px rgba(27, 36, 51, 0.16); }
+.seg button:focus-visible, .stk-page button:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+
+.container.stk-page { padding-top: 0; }
+.stk-head { position: sticky; top: 0; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding-top: 14px; background: #f5f7f9; }
+.stk-search { position: relative; flex: 1 1 260px; max-width: 620px; display: flex; align-items: center; color: var(--shell-muted); }
+.stk-search svg { position: absolute; left: 12px; pointer-events: none; }
+.stk-search input { width: 100%; min-height: 42px; padding: 0 12px 0 38px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; color: var(--shell-ink); font: inherit; font-size: 0.95rem; }
+.stk-search input:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.18); }
+.stk-tools { flex: 1 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.stk-suggest, .stk-discard { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; color: var(--shell-ink); font: inherit; font-size: 0.88rem; font-weight: 600; white-space: nowrap; }
+.stk-suggest { margin-left: auto; }
+.stk-suggest:hover, .stk-discard:hover { background: #eef1f5; }
+.stk-suggest:disabled, .stk-discard:disabled { opacity: 0.6; cursor: wait; }
+.stk-head .stage-tabs { flex: 1 0 100%; margin: 6px 0 12px; border-color: var(--shell-line); }
+.stk-empty { padding: 36px 12px; text-align: center; color: var(--shell-muted); }
+.stk-empty.is-error { color: var(--shell-danger); }
+
+.stk-table { border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; }
+.stk-row { display: grid; grid-template-columns: minmax(170px, 1fr) repeat(var(--stk-stores, 2), minmax(0, 330px)); align-items: center; gap: 16px; padding: 8px 14px; border-bottom: 1px solid #eceff3; }
+.stk-row:last-child { border-bottom: 0; border-radius: 0 0 12px 12px; }
+.stk-row:not(.is-head):hover { background: #f8fafc; }
+.stk-row.is-changed { box-shadow: inset 3px 0 0 #d97706; }
+.stk-row.is-head { position: sticky; top: var(--stk-head, 118px); z-index: 10; align-items: end; border-radius: 12px 12px 0 0; background: #fff; color: var(--shell-muted); font-size: 0.8rem; font-weight: 600; }
+.stk-row.is-head strong { display: block; margin-bottom: 2px; color: var(--shell-ink); font-size: 0.88rem; }
+.stk-table.is-one .stk-row { grid-template-columns: minmax(170px, 460px) minmax(0, 330px); }
+.stk-product { min-width: 0; }
+.stk-cols.stk-captions { display: none; }
+.stk-name { display: block; color: var(--shell-ink); font-size: 0.92rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.stk-sub { color: var(--shell-muted); font-size: 0.78rem; }
+.stk-row:not(.is-head) .stk-store { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.stk-store-name { display: none; }
+.stk-cols { flex: 0 0 auto; display: grid; grid-template-columns: 72px 62px 62px; gap: 6px; }
+.stk-cols > span { text-align: center; }
+.stk-input { width: 100%; min-height: 38px; padding: 0 4px; border: 1px solid transparent; border-radius: 8px; background: #f3f5f8; color: var(--shell-muted); font: inherit; font-size: 0.9rem; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.stk-input::placeholder { color: #98a2b1; }
+.stk-input.is-stock { border-color: #cbd2dc; background: #fff; color: var(--shell-ink); font-size: 1rem; font-weight: 700; }
+.stk-input.is-critical, .stk-input.is-low { border-color: #f0a3a3; background: #fef2f2; color: var(--shell-danger); }
+.stk-input:hover { border-color: #98a2b1; }
+.stk-input.is-changed { border-color: #d97706; background: #fffbeb; color: #92400e; }
+.stk-input:focus { outline: none; border-color: #3b82f6; background: #fff; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25); color: var(--shell-ink); }
+.stk-level { font-size: 0.78rem; font-weight: 600; line-height: 1.2; }
+.stk-level.is-critical, .stk-level.is-low { color: var(--shell-danger); }
+.stk-level.is-nomin { color: #92400e; }
+.stk-level.is-over { color: #1d4ed8; }
+
+.stk-savebar { position: sticky; bottom: 0; z-index: 25; display: flex; align-items: center; gap: 10px; margin: 14px -16px 0; padding: 10px 16px; border-top: 1px solid var(--shell-line); background: #fff; box-shadow: 0 -6px 18px rgba(27, 36, 51, 0.1); }
+.stk-savebar-text { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; color: var(--shell-ink); font-size: 0.92rem; }
+.stk-link { min-height: 28px; padding: 0; background: none; color: #1d4ed8; font: inherit; font-size: 0.86rem; font-weight: 600; }
+.stk-link:hover { text-decoration: underline; }
+.btn.stk-save { min-height: 42px; padding: 0 18px; font: inherit; font-size: 0.92rem; font-weight: 700; }
+body:has(.stk-savebar) .toast-viewport { bottom: calc(84px + max(var(--bottom-nav, 0px), env(safe-area-inset-bottom, 0px))); }
+
+/* Dos almacenes en pantallas medianas: el aviso va debajo de las casillas. */
+@media (max-width: 1279px) {
+  .stk-row { grid-template-columns: minmax(130px, 1fr) repeat(var(--stk-stores, 2), 196px); gap: 14px; }
+  .stk-cols { grid-template-columns: 66px 56px 56px; }
+  .stk-row:not(.is-head) .stk-store { flex-wrap: wrap; gap: 3px 10px; }
+}
+
+/* Celular: tarjetas. Solo el buscador queda fijo arriba. */
+@media (max-width: 767px) {
+  .stk-head { display: contents; }
+  .stk-search { position: sticky; top: 0; z-index: 20; max-width: none; margin: 0 -12px; padding: 10px 12px; background: #f5f7f9; }
+  .stk-search svg { left: 24px; }
+  .stk-search input { font-size: 16px; }
+  .stk-tools { gap: 8px; }
+  .stk-tools .seg { flex: 1 1 auto; }
+  .stk-tools .seg button { flex: 1 1 auto; min-height: 38px; padding: 0 6px; }
+  .stk-suggest { min-height: 44px; }
+  .stk-tools .seg + .stk-suggest { padding: 0 12px; }
+  .stk-tools .seg + .stk-suggest span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stk-page .stage-tabs { margin: 6px 0 12px; border-color: var(--shell-line); overflow-x: auto; scrollbar-width: none; }
+  .stk-page .stage-tab { flex: 1 0 auto; justify-content: center; gap: 5px; padding: 0 6px; font-size: 0.82rem; }
+  .stk-table { display: grid; gap: 10px; border: 0; background: none; }
+  .stk-row, .stk-row:last-child, .stk-table.is-one .stk-row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; }
+  .stk-row.is-head { display: none; }
+  .stk-row:not(.is-head) .stk-store { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+  .stk-product { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; }
+  .stk-cols.stk-captions { display: grid; align-self: end; color: var(--shell-muted); font-size: 0.76rem; font-weight: 600; }
+  .stk-store-name { display: block; align-self: center; color: var(--shell-ink); font-size: 0.86rem; font-weight: 600; }
+  .stk-cols { grid-row: 1 / span 2; grid-column: 2; grid-template-columns: 74px 60px 60px; }
+  .stk-level { align-self: start; }
+  .stk-store:not(:has(.stk-level)) .stk-store-name { grid-row: 1 / span 2; }
+  .stk-input { min-height: 44px; font-size: 16px; }
+  .stk-savebar { flex-wrap: wrap; margin: 12px -12px 0; padding: 10px 12px; }
+  .stk-savebar-text { flex: 1 0 100%; }
+  .stk-savebar .stk-discard { min-height: 44px; }
+  .stk-savebar .stk-save { flex: 1 1 auto; min-height: 44px; }
+}
+/* Celular acostado: nada fijo, para que la tabla respire. */
+@media (max-height: 520px) {
+  .stk-head, .stk-search { position: static; }
+  .stk-row.is-head { top: 0; }
+}

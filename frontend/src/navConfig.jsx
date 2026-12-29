@@ -57,7 +57,7 @@ export const NAV_ITEMS = [
     path: '/cotizar',
     label: 'Cotizar',
     routeAccess: ['cotizar'],
-    render: (ctx) => <QuoteTool token={ctx.token} user={ctx.user} />
+    render: (ctx) => <QuoteTool token={ctx.token} user={ctx.user} access={ctx.access} />
   },
   {
     path: '/history',
