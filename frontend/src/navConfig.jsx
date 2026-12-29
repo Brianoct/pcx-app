@@ -95,7 +95,7 @@ export const NAV_ITEMS = [
     label: 'Pedidos',
     routeAccess: ['pedidos_global', 'pedidos_individual'],
     render: (ctx) => (
-      <PedidosPanel token={ctx.token} role={ctx.role} access={ctx.access} onStatusUpdated={ctx.onQuoteStatusChanged} />
+      <PedidosPanel token={ctx.token} role={ctx.role} access={ctx.access} userId={ctx.user?.id} onStatusUpdated={ctx.onQuoteStatusChanged} />
     )
   },
   {

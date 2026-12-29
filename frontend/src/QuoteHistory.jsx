@@ -10,8 +10,9 @@ import { useToast } from './ui/toastContext';
 import { useNavigate } from 'react-router-dom';
 import { ORIGIN_OPTIONS, activeFilterChips, inDateRange, matchesOrigin, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
 import { DateRange, FilterChips, FilterMenu, FilterSelect, ScopedSearch } from './QuoteFilters';
-import { statusFilterOptions, statusOptionsFor } from './quoteStatus';
-import { ageText, rowUrgency, whatsappLink } from './historyRow';
+import { historyStatusOptions, statusFilterOptions } from './quoteStatus';
+import { canSkipChecklist } from './pedidoRules';
+import { CARDS_MAX_WIDTH, ageText, rowUrgency, whatsappLink } from './historyRow';
 import RowMenu from './RowMenu';
 import { WhatsAppIcon } from './WhatsAppIcon';
 const STORE_OPTIONS = ['Cochabamba', 'Santa Cruz'];
@@ -23,9 +24,6 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: 'Mixto', label: 'Mixto' }
 ];
 const PAYMENT_ALLOWED_STATUSES = ['Pagado', 'Embalado', 'Enviado'];
-
-// Hasta este ancho la tabla no entra junto al menú lateral: van tarjetas.
-const CARDS_MAX_WIDTH = 1100;
 
 function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
   const navigate = useNavigate();
@@ -1395,7 +1393,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
       disabled={!canChange(quote)}
       onChange={(e) => updateStatus(quote.id, e.target.value)}
     >
-      {statusOptionsFor(quote.status).map((item) => <option key={item} value={item}>{item}</option>)}
+      {historyStatusOptions(quote.status, canSkipChecklist(role)).map((item) => <option key={item} value={item}>{item}</option>)}
     </select>
   );
   const menuItems = (quote) => [
@@ -1681,7 +1679,7 @@ function QuoteHistory({ token, role, access, userId = null, onStatusUpdated }) {
                   value={editingQuote.status}
                   onChange={(e) => onEditField('status', e.target.value)}
                 >
-                  {statusOptionsFor(editingQuote.status).map((item) => (
+                  {historyStatusOptions(quotes.find((q) => q.id === editingQuote.id)?.status || editingQuote.status, canSkipChecklist(role)).map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}
                 </select>

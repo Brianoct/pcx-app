@@ -103,6 +103,19 @@ console.log('paid quote (stock deducted)');
 const stockAfter = await req('GET', `/api/stock?sku=${sku}&store_location=${encodeURIComponent('Santa Cruz')}`, token);
 console.log('stock after paid:', JSON.stringify(stockAfter.json).slice(0, 120));
 
+// Volver a «Cotizado» devuelve el inventario; cobrar otra vez lo saca una sola vez.
+const stockNow = async () => JSON.stringify((await req('GET', `/api/stock?sku=${sku}&store_location=${encodeURIComponent('Santa Cruz')}`, token)).json);
+const setStatus = async (status, as = token) => (await req('PATCH', `/api/quotes/${quoteId}/status`, as, { status })).status;
+if (await setStatus('Cotizado') !== 200) fail('paid -> Cotizado');
+if (await stockNow() !== JSON.stringify(stockBefore.json)) fail('stock was not returned when the quote went back to Cotizado');
+if (await setStatus('Pagado') !== 200) fail('Cotizado -> paid again');
+if (await stockNow() !== JSON.stringify(stockAfter.json)) fail('stock was deducted twice');
+console.log('PASS back to Cotizado returns stock; paying again deducts it once');
+
+// Embalar sin completar la lista de empaque: un vendedor no puede.
+if (await setStatus('Embalado') !== 409) fail('seller packed without the checklist');
+console.log('PASS packing without the checklist rejected (409)');
+
 const del = await req('DELETE', `/api/quotes/${quoteId}`, adminToken);
 if (del.status !== 200) fail(`delete: ${del.status} ${JSON.stringify(del.json).slice(0, 200)}`);
 console.log('deleted quote (stock restored)');

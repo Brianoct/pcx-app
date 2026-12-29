@@ -14,6 +14,7 @@ const { createHttpError, getUserDisplayName } = require('../lib/util');
 const { SITE_VENDOR, canSeeUnassignedSiteQuotes } = require('../lib/siteQuote');
 const { flagWrongNumber, returnTurnForQuote, unflagWrongNumber } = require('../lib/sitePhoneCheck');
 const { setReviewFlag } = require('../lib/quoteReview');
+const { assertChecklistDone, buildPackingItems, canSkipChecklist, isPacked } = require('../lib/packing');
 const { REPLACED_PROMO_TOOLS, couponBeatsCampaign, resolveQuoteCampaign, syncCampaignStampOnEdit } = require('../lib/quoteCampaign');
 
 const router = express.Router();
@@ -33,7 +34,7 @@ const assertQuoteMutationPermission = async (client, quoteId, reqUserId, userCon
     `SELECT id, user_id, customer_name, customer_phone, department, provincia, ciudad, dest_geo_id, shipping_notes, uso, uso_detalle, origen, origen_detalle, campaign_id,
             alternative_name, alternative_phone, store_location, vendor, venta_type, discount_percent,
             coupon_code, coupon_discount_percent, gift_name, gift_sku, gift_qty, gift_items, payment_method, payment_cash_bs,
-            line_items, subtotal, total, status, delivery_fee_bs, delivery_label, delivery_gps, promos
+            line_items, subtotal, total, status, delivery_fee_bs, delivery_label, delivery_gps, promos, prep_checked
      FROM quotes
      WHERE id = $1
      FOR UPDATE`,
@@ -155,6 +156,9 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
   const normalizedStatus = String(status || 'Cotizado').trim();
   if (!QUOTE_STATUSES.includes(normalizedStatus)) {
     return res.status(400).json({ error: `Estado inválido. Usa: ${QUOTE_STATUSES.join(', ')}` });
+  }
+  if (isPacked(normalizedStatus) && !canSkipChecklist(userContext.role)) {
+    return res.status(400).json({ error: 'Una cotización nueva se guarda como Cotizado o Pagado' });
   }
 
   // Dónde se usará el tablero y cómo nos conoció (segmentación).
@@ -532,7 +536,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
                       q.gift_name, q.gift_sku, q.gift_qty, q.gift_items, q.promos, q.ciudad, q.dest_geo_id,
                       q.delivery_fee_bs, q.delivery_label, q.delivery_gps,
-                      q.created_at, u.phone AS vendor_phone, u.phone AS seller_phone${auditSelect}
+                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, u.phone AS vendor_phone, u.phone AS seller_phone${auditSelect}
                FROM quotes q
                LEFT JOIN users u ON u.id = q.user_id${auditJoin}
                ORDER BY q.created_at DESC`;
@@ -546,7 +550,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
                       q.gift_name, q.gift_sku, q.gift_qty, q.gift_items, q.promos, q.ciudad, q.dest_geo_id,
                       q.delivery_fee_bs, q.delivery_label, q.delivery_gps,
-                      q.created_at, u.phone AS vendor_phone, u.phone AS seller_phone
+                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, u.phone AS vendor_phone, u.phone AS seller_phone
                FROM quotes q
                LEFT JOIN users u ON u.id = q.user_id
                WHERE q.store_location = $1
@@ -565,7 +569,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                       q.total, q.status, q.payment_method, q.payment_cash_bs,
                       q.gift_name, q.gift_sku, q.gift_qty, q.gift_items, q.promos, q.ciudad, q.dest_geo_id,
                       q.delivery_fee_bs, q.delivery_label, q.delivery_gps,
-                      q.created_at, u.phone AS vendor_phone, u.phone AS seller_phone
+                      q.created_at, (q.paid_at AT TIME ZONE 'UTC') AS paid_at, u.phone AS vendor_phone, u.phone AS seller_phone
                FROM quotes q
                LEFT JOIN users u ON u.id = q.user_id
                WHERE q.user_id = $1
@@ -594,6 +598,7 @@ router.post('/api/quotes/:id/review-flag', authenticateToken, async (req, res) =
     const out = await setReviewFlag(pool, {
       quoteId: req.params.id, userId: req.user.id, isAdmin,
       canSeeAll: Boolean(access.historial_global || access.pedidos_global),
+      storeCity: access.pedidos_individual ? getPedidosAccessScope(userContext, access).city : null,
       note: req.body?.note, clear: Boolean(req.body?.clear)
     });
     return res.json({ ...out, review_flag_by_name: out.review_flag_at ? getUserDisplayName(userContext, 'Usuario') : null });
@@ -661,149 +666,43 @@ router.get('/api/quotes/:id/seller-contact', authenticateToken, async (req, res)
 });
 
 // ─── GET single quote for checklist with displayName ────────────────────────
-router.get('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
-  const { id } = req.params;
+const loadChecklistQuote = async (req) => {
   const userContext = await loadUserContext(req.user.id);
-  if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
+  if (!userContext) throw createHttpError(401, 'Usuario no encontrado');
   const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
   const canAccessAllQuotes = access.pedidos_global || access.historial_global;
   const pedidosScope = getPedidosAccessScope(userContext, access);
-  if (pedidosScope.error) return res.status(403).json({ error: pedidosScope.error });
+  if (pedidosScope.error) throw createHttpError(403, pedidosScope.error);
 
+  const result = await pool.query(
+    `SELECT id, user_id, customer_name, customer_phone, department, provincia, ciudad, store_location,
+            vendor, status, line_items, created_at, alternative_name, alternative_phone,
+            coupon_code, coupon_discount_percent, gift_name, gift_sku, gift_qty, gift_items,
+            delivery_fee_bs, delivery_label, delivery_gps, prep_checked
+     FROM quotes WHERE id = $1`,
+    [req.params.id]
+  );
+  if (result.rowCount === 0) throw createHttpError(404, 'Pedido no encontrado');
+
+  const quote = result.rows[0];
+  const isPedidosIndividualScoped = Boolean(access?.pedidos_individual)
+    && !canAccessAllQuotes
+    && !Boolean(access?.historial_individual)
+    && !pedidosScope.isGlobal;
+  if (isPedidosIndividualScoped) {
+    if (quote.store_location !== pedidosScope.city) throw createHttpError(403, 'No autorizado para ver pedidos de otra ciudad');
+  } else if (!canAccessAllQuotes && quote.user_id !== req.user.id) {
+    throw createHttpError(403, 'No autorizado para ver este pedido');
+  }
+  return quote;
+};
+
+router.get('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
   try {
-    const result = await pool.query(
-      `SELECT id, user_id, customer_name, customer_phone, department, provincia, ciudad, store_location,
-              vendor, status, line_items, created_at, alternative_name, alternative_phone,
-              coupon_code, coupon_discount_percent, gift_name, gift_sku, gift_qty, gift_items,
-              delivery_fee_bs, delivery_label, delivery_gps
-       FROM quotes WHERE id = $1`,
-      [id]
-    );
-
-    if (result.rowCount === 0) {
-      return res.status(404).json({ error: 'Pedido no encontrado' });
-    }
-
-    const quote = result.rows[0];
-    const isPedidosIndividualScoped = Boolean(access?.pedidos_individual)
-      && !canAccessAllQuotes
-      && !Boolean(access?.historial_individual)
-      && !pedidosScope.isGlobal;
-    if (isPedidosIndividualScoped) {
-      if (quote.store_location !== pedidosScope.city) {
-        return res.status(403).json({ error: 'No autorizado para ver pedidos de otra ciudad' });
-      }
-    } else if (!canAccessAllQuotes && quote.user_id !== req.user.id) {
-      return res.status(403).json({ error: 'No autorizado para ver este pedido' });
-    }
-
-    const rawLineItems = Array.isArray(quote.line_items) ? quote.line_items : [];
-    const formatRowLabel = (row) => {
-      const rawLabel = String(row?.displayName || row?.skuDisplay || row?.sku || 'Producto desconocido').trim() || 'Producto desconocido';
-      const comboMatch = String(row?.sku || '').trim().toUpperCase().match(/^COMBO_(\d+)$/);
-      if (!comboMatch) return rawLabel;
-      const cleaned = rawLabel.replace(/^COMBO_\d+\s*-\s*/i, '').trim();
-      return cleaned || rawLabel;
-    };
-    const normalizeSkuName = (skuValue = '', nameValue = '') => {
-      const normalizedSku = String(skuValue || '').trim().toUpperCase();
-      const rawName = String(nameValue || '').trim();
-      if (!normalizedSku) return rawName || 'Producto desconocido';
-      if (!rawName) return 'Producto desconocido';
-      const duplicatePrefixPattern = new RegExp(`^${normalizedSku}\\s*-\\s*`, 'i');
-      const withoutDuplicatePrefix = rawName.replace(duplicatePrefixPattern, '').trim();
-      if (!withoutDuplicatePrefix) return 'Producto desconocido';
-      const normalizedName = withoutDuplicatePrefix.toUpperCase() === normalizedSku
-        ? 'Producto desconocido'
-        : withoutDuplicatePrefix;
-      return normalizedName || 'Producto desconocido';
-    };
-
-    const resolveComboItems = async (row) => {
-      const components = await resolveComboComponents(pool, row);
-      if (components.length === 0) return [];
-      const namesRes = await pool.query(
-        'SELECT sku, name FROM products WHERE UPPER(sku) = ANY($1::text[])',
-        [components.map((component) => component.sku)]
-      );
-      const namesBySku = new Map(
-        (namesRes.rows || []).map((productRow) => [
-          String(productRow?.sku || '').trim().toUpperCase(),
-          String(productRow?.name || '').trim()
-        ])
-      );
-      return components.map((component) => ({
-        ...component,
-        name: namesBySku.get(component.sku) || component.sku
-      }));
-    };
-
-    const items = [];
-    for (const row of rawLineItems) {
-      const rowQty = Number.parseInt(row?.qty, 10);
-      if (!Number.isInteger(rowQty) || rowQty <= 0) continue;
-
-      const rowLabel = formatRowLabel(row);
-      const comboItems = await resolveComboItems(row);
-      if (comboItems.length > 0) {
-        items.push({
-          displayName: rowLabel,
-          qty: rowQty,
-          isComboHeader: true,
-          isIndented: false,
-          isCheckable: false
-        });
-        for (const comboItem of comboItems) {
-          const componentQty = comboItem.quantity * rowQty;
-          items.push({
-            displayName: normalizeSkuName(comboItem.sku, comboItem.name),
-            sku: comboItem.sku,
-            qty: componentQty,
-            isComboHeader: false,
-            isIndented: true,
-            isCheckable: true
-          });
-        }
-        continue;
-      }
-
-      items.push({
-        displayName: rowLabel,
-        sku: String(row?.sku || '').trim().toUpperCase() || null,
-        qty: rowQty,
-        isComboHeader: false,
-        isIndented: false,
-        isCheckable: true
-      });
-    }
-
-    // The regalo must be PACKED, so it is a checkable line in the list — not
-    // just an informative chip that's easy to miss. Un paquete de regalo
-    // (promo «Regalo por compra») genera una línea por producto.
+    const quote = await loadChecklistQuote(req);
+    const items = await buildPackingItems(pool, quote);
+    const checkedKeys = new Set(Array.isArray(quote.prep_checked) ? quote.prep_checked : []);
     const giftItemsList = normalizeGiftItems(quote.gift_items);
-    if (giftItemsList) {
-      for (const giftItem of giftItemsList) {
-        items.push({
-          displayName: `REGALO — ${giftItem.name || giftItem.sku}`,
-          sku: giftItem.sku,
-          qty: giftItem.qty,
-          isComboHeader: false,
-          isIndented: false,
-          isCheckable: true,
-          isGift: true
-        });
-      }
-    } else if (quote.gift_name || quote.gift_sku) {
-      items.push({
-        displayName: `REGALO — ${String(quote.gift_name || quote.gift_sku).trim()}`,
-        sku: String(quote.gift_sku || '').trim().toUpperCase() || null,
-        qty: Math.max(1, Number.parseInt(quote.gift_qty, 10) || 1),
-        isComboHeader: false,
-        isIndented: false,
-        isCheckable: true,
-        isGift: true
-      });
-    }
 
     const promoSections = [];
     if (quote.coupon_code) {
@@ -872,15 +771,43 @@ router.get('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
             : null
         }
         : null,
-      items
+      items: items.map((item) => ({ ...item, checked: item.isCheckable && checkedKeys.has(item.key) }))
     });
   } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error('Error fetching checklist:', err);
     res.status(500).json({ error: 'Error al obtener checklist' });
   }
 });
 
-// ─── UPDATE quote status (deduct stock only from Cotizado → other) ──────────
+// Marca o desmarca una línea de la lista de empaque. Una sola actualización:
+// dos personas marcando a la vez no se pisan.
+router.patch('/api/quotes/:id/checklist', authenticateToken, async (req, res) => {
+  try {
+    const quote = await loadChecklistQuote(req);
+    const key = String(req.body?.key || '');
+    const items = await buildPackingItems(pool, quote);
+    if (!items.some((item) => item.isCheckable && item.key === key)) {
+      return res.status(409).json({ error: 'El pedido cambió. Cierra la lista y vuelve a abrirla.' });
+    }
+    const saved = await pool.query(
+      `UPDATE quotes
+          SET prep_checked = (COALESCE(prep_checked, '[]'::jsonb) - $2::text)
+                             || CASE WHEN $3::boolean THEN jsonb_build_array($2::text) ELSE '[]'::jsonb END
+        WHERE id = $1 AND status NOT IN ('Embalado', 'Enviado')
+        RETURNING prep_checked`,
+      [quote.id, key, req.body?.checked === true]
+    );
+    if (saved.rowCount === 0) return res.status(409).json({ error: 'Este pedido ya está embalado' });
+    return res.json({ checked: saved.rows[0].prep_checked });
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error('Error guardando la lista de empaque:', err.message);
+    return res.status(500).json({ error: 'No se pudo guardar la marca' });
+  }
+});
+
+// ─── UPDATE quote status (stock sale al cobrar y vuelve al regresar a Cotizado)
 router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
   const { status } = req.body;
   const validStatuses = QUOTE_STATUSES;
@@ -900,11 +827,12 @@ router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
     await client.query('BEGIN');
 
     const currentRes = await client.query(
-      'SELECT user_id, status, store_location, line_items, gift_sku, gift_qty, gift_items, customer_phone, phone_status FROM quotes WHERE id = $1',
+      'SELECT user_id, status, store_location, line_items, gift_sku, gift_qty, gift_items, gift_name, prep_checked, customer_phone, phone_status FROM quotes WHERE id = $1 FOR UPDATE',
       [req.params.id]
     );
 
     if (currentRes.rowCount === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Cotización no encontrada' });
     }
     // Un pedido marcado como número equivocado devolvió el turno a su
@@ -917,25 +845,35 @@ router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
     const isPedidosIndividualScoped = access.pedidos_individual && !canManageAnyQuote && !pedidosScope.isGlobal;
     if (isPedidosIndividualScoped) {
       if (currentRes.rows[0].store_location !== pedidosScope.city) {
+        await client.query('ROLLBACK');
         return res.status(403).json({ error: 'No autorizado para actualizar pedidos de otra ciudad' });
       }
     } else if (!canManageAnyQuote && currentRes.rows[0].user_id !== req.user.id) {
+      await client.query('ROLLBACK');
       return res.status(403).json({ error: 'No autorizado para actualizar este pedido' });
     }
 
-    const currentStatus = currentRes.rows[0].status;
+    const currentStatus = String(currentRes.rows[0].status || 'Cotizado');
     const storeLocation = currentRes.rows[0].store_location;
     const lineItems = currentRes.rows[0].line_items;
-    const giftSku = String(currentRes.rows[0].gift_sku || '').trim().toUpperCase() || null;
-    const giftQty = Math.max(1, Number.parseInt(currentRes.rows[0].gift_qty, 10) || 1);
+    const giftSelection = {
+      gift_sku: String(currentRes.rows[0].gift_sku || '').trim().toUpperCase() || null,
+      gift_qty: Math.max(1, Number.parseInt(currentRes.rows[0].gift_qty, 10) || 1),
+      gift_items: currentRes.rows[0].gift_items || null
+    };
+    await assertChecklistDone(client, { quote: currentRes.rows[0], nextStatus: status, role: userContext.role, checkedKeys: req.body?.checked_keys });
 
-    // Deduct stock only if moving FROM Cotizado to something else
-    if (currentStatus === 'Cotizado' && status !== 'Cotizado') {
-      await deductStockForQuote(client, req.params.id, storeLocation, lineItems, {
-        gift_sku: giftSku,
-        gift_qty: giftQty,
-        gift_items: currentRes.rows[0].gift_items || null
-      });
+    // El inventario sale una vez, al dejar «Cotizado», y vuelve si regresa.
+    const wasFinalized = FINALIZED_QUOTE_STATUSES.includes(currentStatus);
+    const willBeFinalized = FINALIZED_QUOTE_STATUSES.includes(status);
+    if (!wasFinalized && willBeFinalized) {
+      await deductStockForQuote(client, req.params.id, storeLocation, lineItems, giftSelection);
+    } else if (wasFinalized && !willBeFinalized) {
+      await restockStockForQuote(client, storeLocation, lineItems, giftSelection);
+    }
+    // Si un pedido embalado regresa, la lista se vuelve a comprobar.
+    if (isPacked(currentStatus) && !isPacked(status)) {
+      await client.query('UPDATE quotes SET prep_checked = NULL WHERE id = $1', [req.params.id]);
     }
 
     const updateRes = await client.query(
@@ -959,6 +897,7 @@ router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
     res.json({ message: 'Estado actualizado', status: updateRes.rows[0].status });
   } catch (err) {
     await client.query('ROLLBACK');
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: err.message || 'Error al actualizar estado' });
   } finally {
@@ -1165,6 +1104,7 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
     if (!isAllowedStatus(normalizedStatus, oldStatus)) {
       throw createHttpError(400, `Estado inválido. Usa: ${QUOTE_STATUSES.join(', ')}`);
     }
+    await assertChecklistDone(client, { quote: currentQuote, nextStatus: normalizedStatus, role: userContext.role });
     const oldStore = currentQuote.store_location;
     const oldLineItems = Array.isArray(currentQuote.line_items) ? currentQuote.line_items : [];
     // Un combo editado sin componentes (p. ej. desde una pantalla antigua)
@@ -1295,6 +1235,10 @@ router.put('/api/quotes/:id', authenticateToken, async (req, res) => {
     }
     if (willBeFinalized && (!wasFinalized || storeChanged || lineItemsChanged || giftChanged)) {
       await deductStockForQuote(client, quoteId, store_location, lineItemsWithDisplay, nextGiftSelection);
+    }
+    // Si un pedido embalado regresa, la lista se vuelve a comprobar.
+    if (isPacked(oldStatus) && !isPacked(normalizedStatus)) {
+      await client.query('UPDATE quotes SET prep_checked = NULL WHERE id = $1', [quoteId]);
     }
 
     await client.query(
