@@ -106,4 +106,28 @@ const assertChecklistDone = async (db, { quote, nextStatus, role, checkedKeys = 
   throw err;
 };
 
-module.exports = { assertChecklistDone, buildPackingItems, canSkipChecklist, isPacked, withPackKeys };
+// Productos que se venden por paquete (docena de ganchos): cuántas piezas trae.
+const addPackSizes = async (db, items) => {
+  const skus = [...new Set(items.map((item) => item.sku).filter(Boolean))];
+  if (skus.length === 0) return items;
+  const res = await db.query(
+    `SELECT UPPER(sku) AS sku, attributes->>'unidades_por_lote' AS pieces, attributes->>'presentacion' AS label
+       FROM products WHERE UPPER(sku) = ANY($1::text[])`,
+    [skus]
+  );
+  const bySku = new Map((res.rows || []).map((row) => [row.sku, row]));
+  return items.map((item) => {
+    const pack = bySku.get(item.sku);
+    const pieces = Number.parseInt(pack?.pieces, 10);
+    return pieces > 1 ? { ...item, pack_pieces: pieces, pack_label: String(pack.label || '').trim() || null } : item;
+  });
+};
+
+// Bultos: entero de 1 a 20, o null si no sirve.
+const MAX_PACKAGES = 20;
+const parsePackageCount = (value) => {
+  const count = Number(value);
+  return value !== null && value !== '' && Number.isInteger(count) && count >= 1 && count <= MAX_PACKAGES ? count : null;
+};
+
+module.exports = { addPackSizes, assertChecklistDone, buildPackingItems, canSkipChecklist, isPacked, parsePackageCount, withPackKeys };

@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { activeFilterChips, matchesQuoteSearch, rankQuoteSearch } from './quoteSearch';
 import { FilterChips, FilterMenu, FilterSelect, ScopedSearch } from './QuoteFilters';
 import RowMenu from './RowMenu';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { CARDS_MAX_WIDTH, ageText, whatsappLink } from './historyRow';
-import { STAGES, canSkipChecklist, deliveryInfo, labelNotes, pedidoUrgency, sortStage, stageOf, waitingSince, withPackKeys } from './pedidoRules';
-import jsPDF from 'jspdf';
+import { STAGES, canSkipChecklist, deliveryInfo, labelNotes, packText, pedidoUrgency, sortStage, stageOf, waitingSince, withPackKeys } from './pedidoRules';
+import { labelData, labelPdf, labelSvg, layoutLabel, printLabels } from './pedidoLabel';
 import logo from './assets/logo.png';
 import { buildAccessForUser, canAccessPanel, normalizeRole } from './roleAccess';
 import { apiRequest } from './apiClient';
@@ -38,6 +39,7 @@ if (typeof window !== 'undefined') {
 
 const ALERT_SOUND_PREF_KEY = 'pcx.pedidosAlertSound';
 const PEDIDOS_POLL_MS = 30000;
+const MAX_PACKAGES = 20;
 
 function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
   const toast = useToast();
@@ -51,7 +53,6 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
   const [error, setError] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
   const [prepModal, setPrepModal] = useState(null);
-  const [labelCopies, setLabelCopies] = useState(1);
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= CARDS_MAX_WIDTH : false
   );
@@ -97,17 +98,6 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
     if (normalized.includes('cochabamba') || normalized.includes('cbba')) return 'Cochabamba';
     if (normalized.includes('lima')) return 'Lima';
     return String(value || '').trim();
-  };
-  const fitTextByWidth = (doc, text = '', maxWidth = 0, suffix = '...') => {
-    const safe = String(text || '').trim();
-    if (!safe) return '—';
-    if (doc.getTextWidth(safe) <= maxWidth) return safe;
-    const suffixW = doc.getTextWidth(suffix);
-    let out = safe;
-    while (out.length > 0 && (doc.getTextWidth(out) + suffixW) > maxWidth) {
-      out = out.slice(0, -1);
-    }
-    return `${out}${suffix}`;
   };
   const formatChecklistItemLabel = (item) => {
     if (item?.isGift) return String(item?.displayName || 'REGALO').trim();
@@ -180,6 +170,9 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
 
   // Una respuesta que salió antes del último cambio no lo pisa.
   const fetchSeqRef = useRef(0);
+  // Bultos recién tocados que todavía no llegaron al servidor.
+  const pendingPackagesRef = useRef(new Map());
+  const withPendingPackages = (rows) => rows.map((q) => (pendingPackagesRef.current.has(q.id) ? { ...q, package_count: pendingPackagesRef.current.get(q.id).count } : q));
   const fetchPedidos = async ({ silent = false } = {}) => {
     fetchSeqRef.current += 1;
     const seq = fetchSeqRef.current;
@@ -197,7 +190,7 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
       }
       knownPagadoIdsRef.current = pagadoIds;
 
-      setPedidos(filtered);
+      setPedidos(withPendingPackages(filtered));
     } catch (err) {
       if (!silent) {
         setError(err.message);
@@ -258,6 +251,18 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
   // Solo cambiar lo que se busca vuelve a la página 1, no la recarga de datos.
   useEffect(() => { setCurrentPage(1); }, [searchTerm, searchScope, stage, vendorFilter, warehouseFilter]);
 
+  // El QR de la etiqueta abre Pedidos con ese N.º ya buscado.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const scannedId = searchParams.get('n');
+  useEffect(() => {
+    if (!scannedId) return;
+    if (/^\d+$/.test(scannedId)) {
+      setSearchScope('id');
+      setSearchTerm(scannedId);
+    }
+    setSearchParams({}, { replace: true });
+  }, [scannedId, setSearchParams]);
+
   const openStage = (key) => {
     setSearchTerm('');
     setStage(key);
@@ -272,8 +277,8 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
     if (key === 'warehouse') setWarehouseFilter('');
   };
 
-  const handleStatusChange = async (quoteId, newStatus, { checkedKeys } = {}) => {
-    const body = { status: newStatus, ...(checkedKeys ? { checked_keys: checkedKeys } : {}) };
+  const handleStatusChange = async (quoteId, newStatus, extra = {}, { quiet = false } = {}) => {
+    const body = { status: newStatus, ...extra };
     setUpdatingId(quoteId);
     // Don't alert over a change this same user just made.
     if (newStatus === 'Pagado' && knownPagadoIdsRef.current) {
@@ -312,7 +317,7 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
       setPedidos((prev) => prev.map((q) => (q.id === quoteId ? { ...q, status: newStatus } : q)));
       fetchPedidos({ silent: true });
       const target = STAGES.find((item) => item.key === stageOf(newStatus));
-      toast.success(`Pedido #${quoteId}: pasó a ${target?.label || newStatus}`);
+      if (!quiet) toast.success(`Pedido #${quoteId}: pasó a ${target?.label || newStatus}`);
       return true;
     } catch (err) {
       toast.error('Error al actualizar estado: ' + err.message);
@@ -409,18 +414,6 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
     return `${city} · ${dept}`;
   };
 
-  // Recipient/destination data shared by the printed label and the on-screen preview.
-  const buildLabelData = (quote) => ({
-    recipientName: (quote?.alternative_name && String(quote.alternative_name).trim())
-      ? quote.alternative_name.trim()
-      : (quote?.customer_name || '—'),
-    recipientPhone: (quote?.alternative_phone && String(quote.alternative_phone).trim())
-      ? quote.alternative_phone.trim()
-      : (quote?.customer_phone || '—'),
-    destination: destinationLabel(quote),
-    notes: labelNotes(quote)
-  });
-
   const openPrep = async (quote) => {
     let checklistPayload = null;
     let items = [];
@@ -438,21 +431,19 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
     const packed = stageOf(quote.status) !== 'prep';
     const checked = items.map((item) => packed || !item.isCheckable || item.checked === true);
     const promoSections = Array.isArray(checklistPayload?.promo_sections) ? checklistPayload.promo_sections : [];
-    setLabelCopies(1);
     setPrepModal({
       quote,
       items,
       checked,
       promoSections,
-      delivery: checklistPayload?.delivery || null,
-      packed
+      delivery: checklistPayload?.delivery || null
     });
   };
 
   // Cada marca se guarda al tocarla: cerrar la ventana no pierde el avance.
   const toggleItem = async (index) => {
     const item = prepModal?.items?.[index];
-    if (!item?.isCheckable || prepModal.packed) return;
+    if (!item?.isCheckable || prepPacked) return;
     const quoteId = prepModal.quote.id;
     const next = !prepModal.checked[index];
     const apply = (value) => setPrepModal((prev) => (prev?.quote?.id === quoteId
@@ -468,15 +459,47 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
     }
   };
 
-  const confirmPacking = async () => {
-    const quoteId = prepModal?.quote?.id;
-    if (!quoteId) return;
+  // La ventana sigue al pedido: si otra persona lo embala, se ve aquí.
+  const prepQuote = prepModal ? (pedidos.find((q) => q.id === prepModal.quote.id) || prepModal.quote) : null;
+  const prepPacked = Boolean(prepQuote) && stageOf(prepQuote.status) !== 'prep';
+  const packagesOf = (quote) => Math.min(MAX_PACKAGES, Math.max(1, Number(quote?.package_count) || 1));
+
+  const confirmPacking = () => {
     const checkedKeys = prepModal.items.filter((item, i) => item.isCheckable && prepModal.checked[i]).map((item) => item.key);
-    const ok = await handleStatusChange(quoteId, 'Embalado', { checkedKeys });
-    if (ok) {
-      setPrepModal((prev) => (prev ? { ...prev, packed: true } : prev));
-    }
+    // Sin aviso flotante: el pie ya dice «Embalado» y el aviso taparía «Marcar enviado».
+    return handleStatusChange(prepQuote.id, 'Embalado', { checked_keys: checkedKeys, package_count: packagesOf(prepQuote) }, { quiet: true });
   };
+  const sendFromPrep = async () => {
+    if (await handleStatusChange(prepQuote.id, 'Enviado')) setPrepModal(null);
+  };
+
+  // Los bultos se guardan solos, una vez que se deja de tocar + o −.
+  const changePackages = (quote, count) => {
+    if (count < 1 || count > MAX_PACKAGES) return;
+    const pending = pendingPackagesRef.current;
+    clearTimeout(pending.get(quote.id)?.timer);
+    const entry = { count };
+    entry.timer = setTimeout(async () => {
+      try {
+        if (isOnline) await apiRequest(`/api/quotes/${quote.id}/packages`, { method: 'PATCH', token, body: { count } });
+        fetchSeqRef.current += 1; // una recarga ya en camino traería el número anterior
+      } catch (err) {
+        toast.error(err.message || 'No se pudieron guardar los bultos');
+      } finally {
+        if (pending.get(quote.id) === entry) pending.delete(quote.id);
+      }
+    }, 400);
+    pending.set(quote.id, entry);
+    setPedidos((prev) => prev.map((q) => (q.id === quote.id ? { ...q, package_count: count } : q)));
+  };
+
+  const prepOpen = Boolean(prepModal);
+  useEffect(() => {
+    if (!prepOpen) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape') setPrepModal(null); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [prepOpen]);
 
   // «Para revisar»: la misma marca de Historial, para que Admin decida.
   const canClearReview = (quote) => isAdmin || (userId != null && Number(quote.review_flag_by) === Number(userId));
@@ -497,79 +520,18 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
     }
   };
 
-  // 70×40mm thermal label, one page per bulto with a "Bulto i/N" counter.
-  const printLabel = (quote, copies = 1) => {
-    const totalCopies = Math.min(Math.max(1, Number.parseInt(copies, 10) || 1), 20);
-    const { recipientName, recipientPhone, destination, notes } = buildLabelData(quote);
-
-    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [70, 40] });
-    const pageW = 70;
-    const pageH = 40;
-    const margin = 2.2;
-    const contentW = pageW - margin * 2;
-
-    for (let copy = 0; copy < totalCopies; copy++) {
-      if (copy > 0) doc.addPage([70, 40], 'landscape');
-
-      doc.setDrawColor(0);
-      doc.setLineWidth(0.25);
-      doc.roundedRect(margin, margin, contentW, pageH - margin * 2, 1.2, 1.2);
-
-      // Header: logo left, order number + bulto counter right.
-      if (labelLogoPrepared) {
-        const logoH = 5.6;
-        const logoW = Math.min(16, logoH * labelLogoPrepared.ratio);
-        doc.addImage(labelLogoPrepared.dataUrl, 'PNG', margin + 2, margin + 1.6, logoW, logoH);
-      } else {
-        doc.addImage(logo, 'PNG', margin + 2, margin + 1.6, 14.5, 5.6);
-      }
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.2);
-      doc.text(`PEDIDO #${quote.id}`, pageW - margin - 2, margin + 4, { align: 'right' });
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.6);
-      doc.text(`Bulto ${copy + 1}/${totalCopies}`, pageW - margin - 2, margin + 6.8, { align: 'right' });
-
-      const sepY = margin + 8.4;
-      doc.setLineWidth(0.2);
-      doc.line(margin + 1.5, sepY, pageW - margin - 1.5, sepY);
-
-      // Recipient block.
-      doc.setFontSize(5.8);
-      doc.setTextColor(110, 110, 110);
-      doc.text('D E S T I N A T A R I O', margin + 2, sepY + 3);
-      doc.setTextColor(0, 0, 0);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11.5);
-      doc.text(fitTextByWidth(doc, recipientName, contentW - 4), margin + 2, sepY + 7.6);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.6);
-      doc.text(fitTextByWidth(doc, `Cel: ${recipientPhone}`, contentW - 4), margin + 2, sepY + 11.6);
-
-      // Destination in a high-contrast inverted bar (easy to sort at a glance).
-      const barY = sepY + 13.5;
-      const barH = 6.4;
-      doc.setFillColor(0, 0, 0);
-      doc.rect(margin + 1.5, barY, contentW - 3, barH, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10.5);
-      doc.text(fitTextByWidth(doc, destination.toUpperCase(), contentW - 9), pageW / 2, barY + barH / 2 + 1.4, { align: 'center' });
-      doc.setTextColor(0, 0, 0);
-
-      if (notes) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.6);
-        const noteLines = doc.splitTextToSize(`Nota: ${notes}`, contentW - 4).slice(0, 2);
-        noteLines.forEach((line, idx) => {
-          doc.text(line, margin + 2, barY + barH + 3.2 + idx * 2.8);
-        });
-      }
+  const labelOf = (quote) => labelData(quote, window.location.origin);
+  const downloadLabel = (quote) => {
+    labelPdf(labelOf(quote), packagesOf(quote), labelLogoPrepared).save(`etiqueta_${quote.id}.pdf`);
+  };
+  const printLabel = async (quote) => {
+    try {
+      await printLabels(labelOf(quote), packagesOf(quote), labelLogoPrepared);
+    } catch (err) {
+      console.error('No se pudo abrir la impresión:', err);
+      downloadLabel(quote);
+      toast.info('No se pudo abrir la impresión. Se descargó la etiqueta en PDF.');
     }
-
-    doc.save(`etiqueta_${quote.id}_${recipientName.replace(/\s+/g, '_') || 'cliente'}.pdf`);
   };
 
   if (loading) return <div style={{ textAlign: 'center', padding: '50px', color: '#78716c' }}>Cargando pedidos...</div>;
@@ -626,6 +588,7 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
       <>
         {searching && <span className={`history-tag is-stage-${stageOf(quote.status)}`}>{STAGES.find((item) => item.key === stageOf(quote.status))?.label}</span>}
         {delivery && <span className={`history-tag is-${delivery.kind}`}>{delivery.text}</span>}
+        {stageOf(quote.status) !== 'prep' && packagesOf(quote) > 1 && <span className="history-tag is-packages">📦 {packagesOf(quote)} bultos</span>}
         {quote.review_flag_at && <span className="history-tag is-review" title={reviewTitle(quote)}>🚩 {quote.review_flag_note || 'Para revisar'}</span>}
         {quote.sync_status === 'queued' && <span className="history-tag">En cola</span>}
       </>
@@ -797,23 +760,32 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
 
       {/* Preparar pedido: lista de chequeo + etiqueta en un solo diálogo */}
       {prepModal && (() => {
-        const { quote } = prepModal;
-        const labelData = buildLabelData(quote);
+        const quote = prepQuote;
         const checkableTotal = prepModal.items.filter((item) => item.isCheckable).length;
-        const checkedCount = prepModal.items.reduce(
-          (sum, item, index) => sum + (item.isCheckable && prepModal.checked[index] ? 1 : 0),
-          0
-        );
-        const allChecked = prepModal.checked.every(Boolean);
+        const checkedCount = prepPacked ? checkableTotal : prepModal.items.filter((item, i) => item.isCheckable && prepModal.checked[i]).length;
+        const missing = checkableTotal - checkedCount;
         const busy = updatingId === quote.id;
+        const delivery = deliveryInfo(quote);
+        const packages = packagesOf(quote);
+        const label = layoutLabel(labelOf(quote), { total: packages, logo: labelLogoPrepared });
+        const askLink = quote.vendor_phone && whatsappLink(quote.vendor_phone);
+        const printText = `Imprimir ${packages === 1 ? 'etiqueta' : `${packages} etiquetas`}`;
         return (
           <div className="pedidos-prep-overlay" onClick={() => setPrepModal(null)}>
-            <div className="pedidos-prep-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="pedidos-prep-modal" role="dialog" aria-modal="true" aria-labelledby="pedidos-prep-title" onClick={(e) => e.stopPropagation()}>
               <div className="pedidos-prep-head">
                 <div>
-                  <h3 className="pedidos-prep-title">Preparar pedido #{quote.id}</h3>
+                  <h3 className="pedidos-prep-title" id="pedidos-prep-title">Preparar pedido #{quote.id}</h3>
                   <div className="pedidos-prep-sub">
-                    {labelData.recipientName} · {labelData.destination}
+                    {quote.alternative_name || quote.customer_name || '—'} · {destinationLabel(quote)}
+                  </div>
+                  <div className="pedidos-prep-delivery">
+                    <span className={`history-tag ${delivery ? `is-${delivery.kind}` : 'is-unknown'}`}>{delivery ? delivery.text : 'Entrega sin definir'}</span>
+                    {!delivery && askLink && (
+                      <a className="history-phone-link" target="_blank" rel="noopener noreferrer" href={`${askLink}?text=${encodeURIComponent(`Hola, el pedido #${quote.id} de ${quote.customer_name || 'cliente'}: ¿recojo en tienda o envío?`)}`}>
+                        <WhatsAppIcon /><span>Preguntar a {quote.vendor || 'su vendedor'}</span>
+                      </a>
+                    )}
                   </div>
                 </div>
                 <button
@@ -826,6 +798,7 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
                 </button>
               </div>
 
+              <div className="pedidos-prep-body">
               {quote.review_flag_at && (
                 <div className="pedidos-prep-warning" role="alert">🚩 {reviewTitle(quote)}. Consulta con Admin antes de embalar.</div>
               )}
@@ -880,38 +853,29 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
                     {prepModal.items.map((item, index) => (
                       <li
                         key={index}
-                        className={`pedidos-check-item ${item.isComboHeader ? 'is-combo' : ''} ${item.isIndented ? 'is-indented' : ''} ${item.isGift ? 'is-gift-item' : ''} ${prepModal.checked[index] && item.isCheckable ? 'is-checked' : ''}`}
+                        className={`pedidos-check-item ${item.isComboHeader ? 'is-combo' : ''} ${item.isIndented ? 'is-indented' : ''} ${item.isGift ? 'is-gift-item' : ''} ${(prepPacked || prepModal.checked[index]) && item.isCheckable ? 'is-checked' : ''}`}
                       >
-                        {item.isCheckable ? (
-                          <input
-                            type="checkbox"
-                            className="pedidos-check-box"
-                            checked={prepModal.checked[index]}
-                            disabled={prepModal.packed}
-                            onChange={() => toggleItem(index)}
-                          />
-                        ) : (
-                          <span className="pedidos-check-combo-mark" aria-hidden="true" />
-                        )}
-                        <span className="pedidos-check-label">
-                          <strong>{item.qty}</strong> × {formatChecklistItemLabel(item)}
-                        </span>
+                        <label>
+                          {item.isCheckable ? (
+                            <input
+                              type="checkbox"
+                              className="pedidos-check-box"
+                              checked={prepPacked || prepModal.checked[index]}
+                              disabled={prepPacked}
+                              onChange={() => toggleItem(index)}
+                            />
+                          ) : (
+                            <span className="pedidos-check-combo-mark" aria-hidden="true" />
+                          )}
+                          <span className="pedidos-check-label">
+                            <strong className={item.qty > 1 && item.isCheckable ? 'pedidos-check-many' : ''}>{item.qty}</strong> × {formatChecklistItemLabel(item)}
+                            {item.isCheckable && packText(item) && <span className="pedidos-check-pack">{packText(item)}</span>}
+                          </span>
+                        </label>
                       </li>
                     ))}
                   </ul>
 
-                  {prepModal.packed ? (
-                    <div className="pedidos-prep-packed">✓ Empaque confirmado — pedido embalado</div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-primary pedidos-prep-confirm"
-                      onClick={confirmPacking}
-                      disabled={!allChecked || busy}
-                    >
-                      {busy ? 'Guardando…' : 'Confirmar empaque'}
-                    </button>
-                  )}
                 </section>
 
                 {/* ── Etiqueta de envío ── */}
@@ -920,50 +884,47 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
                     <span className="pedidos-prep-col-title">Etiqueta de envío</span>
                   </div>
 
-                  <div className="pedidos-label-preview" aria-label="Vista previa de etiqueta">
-                    <div className="pedidos-label-head">
-                      <img src={logo} alt="PCX" className="pedidos-label-logo" />
-                      <div className="pedidos-label-order">
-                        <strong>PEDIDO #{quote.id}</strong>
-                        <span>Bulto 1/{labelCopies}</span>
-                      </div>
+                  {/* El mismo dibujo que se imprime; sus textos van escapados en labelSvg. */}
+                  <div className="pedidos-label-preview" role="img" aria-label={`Vista previa de la etiqueta del pedido ${quote.id}`} dangerouslySetInnerHTML={{ __html: labelSvg(label.ops) }} />
+                  {label.cut.length > 0 && (
+                    <div className="pedidos-label-cut" role="alert">
+                      En la etiqueta no entra todo. Se corta: {label.cut.join(' y ').toLowerCase()}. Escribe a mano lo que falta.
+                      {label.cut.includes('La nota') && <span>Nota completa: {labelNotes(quote)}</span>}
                     </div>
-                    <div className="pedidos-label-kicker">DESTINATARIO</div>
-                    <div className="pedidos-label-name">{labelData.recipientName}</div>
-                    <div className="pedidos-label-phone">Cel: {labelData.recipientPhone}</div>
-                    <div className="pedidos-label-dest">{labelData.destination.toUpperCase()}</div>
-                    {labelData.notes && <div className="pedidos-label-notes">Nota: {labelData.notes}</div>}
-                  </div>
+                  )}
 
                   <div className="pedidos-copies">
-                    <span className="pedidos-copies-label">Etiquetas (bultos)</span>
+                    <span className="pedidos-copies-label">Bultos<small>Una etiqueta por bulto</small></span>
                     <div className="pedidos-copies-stepper">
-                      <button
-                        type="button"
-                        onClick={() => setLabelCopies((prev) => Math.max(1, prev - 1))}
-                        aria-label="Menos etiquetas"
-                      >
-                        −
-                      </button>
-                      <span className="pedidos-copies-value">{labelCopies}</span>
-                      <button
-                        type="button"
-                        onClick={() => setLabelCopies((prev) => Math.min(20, prev + 1))}
-                        aria-label="Más etiquetas"
-                      >
-                        +
-                      </button>
+                      <button type="button" onClick={() => changePackages(quote, packages - 1)} disabled={packages <= 1} aria-label="Menos bultos">−</button>
+                      <span className="pedidos-copies-value" aria-live="polite">{packages}</span>
+                      <button type="button" onClick={() => changePackages(quote, packages + 1)} disabled={packages >= MAX_PACKAGES} aria-label="Más bultos">+</button>
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn btn-secondary pedidos-prep-print"
-                    onClick={() => printLabel(quote, labelCopies)}
-                  >
-                    Imprimir {labelCopies === 1 ? 'etiqueta' : `${labelCopies} etiquetas`}
-                  </button>
+                  {!prepPacked && (
+                    <button type="button" className="btn btn-secondary pedidos-prep-print" onClick={() => printLabel(quote)}>{printText}</button>
+                  )}
+                  <button type="button" className="pedidos-prep-pdf" onClick={() => downloadLabel(quote)}>Descargar en PDF</button>
                 </section>
+              </div>
+              </div>
+
+              {/* Siempre a la vista: qué falta, o qué sigue. */}
+              <div className="pedidos-prep-foot">
+                {prepPacked ? (
+                  <>
+                    <span className="pedidos-prep-packed">✓ {quote.status}</span>
+                    <button type="button" className="btn btn-secondary" onClick={() => printLabel(quote)}>{printText}</button>
+                    {quote.status === 'Embalado' && (
+                      <button type="button" className="btn pedidos-prep-send" disabled={busy} onClick={sendFromPrep}>{busy ? 'Guardando…' : 'Marcar enviado'}</button>
+                    )}
+                  </>
+                ) : (
+                  <button type="button" className="btn btn-primary pedidos-prep-confirm" onClick={confirmPacking} disabled={missing > 0 || busy}>
+                    {busy ? 'Guardando…' : missing > 0 ? `${missing === 1 ? 'Falta' : 'Faltan'} ${missing} por marcar` : 'Confirmar empaque'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
