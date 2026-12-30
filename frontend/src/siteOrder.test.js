@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addAnotherBoard, addBoardBack, colorInfo, currentBoard, currentLine, familyTitle, groupAccessories, itemTitle, matchBoardColor, needsFor, orderMissing, orderQty, orderSummary, orderedAccessories,
-  pickBoard, setItemQty, shownVariant, stashedUnits, suggestedBoard, switchLine, tidyCart
+  pickBoard, placesFor, setItemQty, shownVariant, stashedUnits, suggestedBoard, switchLine, tidyCart
 } from './siteOrder';
 import { cartLines, cartTotals, emptyCart, formatBs, loadCart, quotePayload, requestFor, saveCart, savedQuoteFor } from './siteShop';
 
@@ -123,7 +123,30 @@ describe('guía: no sé qué necesito', () => {
     const red = items.find((item) => item.sku === 'T9495R');
     expect(suggestedBoard(items, 'acero', 3, red).sku).toBe('T6195R');
     expect(suggestedBoard(items, 'acero', 4, red).sku).toBe('T9495R');
-    expect(suggestedBoard(items, 'armonia', 5, red).sku).toBe('T4764B');
+    expect(suggestedBoard(items, 'armonia', 3, red).sku).toBe('T4764B');
+    expect(suggestedBoard(items, 'armonia', 4, red).sku).toBe('T6464B');
+    // El 64x64 de esta lista no viene en negro: no se cambia el color elegido.
+    expect(suggestedBoard(items, 'armonia', 4, board('T4764N', 'Tablero 47x64 Negro', 220, 255, 'armonia')).sku).toBe('T4764N');
+  });
+});
+
+describe('guía en Armonía', () => {
+  const pair = (sku, name, price, more = {}) => ['Blanco', 'Negro'].map((color, i) => ({ ...extra(`${sku}${i}`, name.replace('*', color), price, price + 5, 'armonia'), ...more }));
+  const home = [
+    ...pair('BP', 'Bandeja Pequeña *', 34), ...pair('BG', 'Bandeja Grande *', 48), ...pair('GJ', 'Gancho J * (Media Docena)', 22), ...pair('GD', 'Gancho J * (Docena)', 40),
+    ...pair('CP', 'Cubo Pequeño *', 45), ...pair('CG', 'Cubo Grande *', 60), ...pair('CO', 'Contenedor *', 45), ...pair('ZZ', 'Atril *', 30)
+  ];
+  it('ofrece todos los accesorios de la línea con cualquier código, sin repetir presentaciones', () => {
+    const needs = needsFor([...items.filter((item) => item.product_line === 'acero'), ...home], 'armonia');
+    expect(needs.map((need) => need.label)).toEqual(['Lápices y marcadores', 'Celular y cosas chicas', 'Llaves y audífonos', 'Plantas y adornos', 'Cámara y cargadores', 'Atril', 'Cubo grande']);
+    expect(needs.every((need) => need.variants.length === 2)).toBe(true);
+    expect(needs.find((need) => need.key === 'llaves').variants.map((item) => item.sku)).toEqual(['GJ0', 'GJ1']);
+  });
+  it('sugiere por lugar solo con lo que hay', () => {
+    const places = (list) => placesFor(needsFor(list, 'armonia'), 'armonia').map((place) => [place.key, place.needs.join()]);
+    expect(places(home)).toEqual([['escritorio', 'lapices,chicas,llaves,camara'], ['cocina', 'plantas,llaves'], ['entrada', 'llaves,chicas']]);
+    expect(places(items)).toEqual([]);
+    expect(placesFor(needsFor(items, 'acero'), 'acero')).toEqual([]);
   });
 });
 
@@ -163,7 +186,7 @@ describe('accesorios en varios colores', () => {
   });
   it('en Acero nada se junta y el pedido nombra el color en Armonía', () => {
     expect(groupAccessories(orderedAccessories(all, 'acero')).every((group) => group.variants.length === 1)).toBe(true);
-    expect(home.slice(0, 2).map(itemTitle)).toEqual(['Bandeja pequeña blanca', 'Bandeja pequeño negro']);
+    expect(home.slice(0, 2).map(itemTitle)).toEqual(['Bandeja pequeña blanca', 'Bandeja pequeña negra']);
   });
   it('se ve el color tocado; si no, el del pedido; si no, el del tablero', () => {
     const pair = home.slice(0, 2); const black = all.find((item) => item.sku === 'T4764N');

@@ -8,7 +8,7 @@ const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
 const { CUSTOMER_MENU_CATEGORIES, CUSTOMER_MENU_IMAGE_ALLOWED_EXTENSIONS, CUSTOMER_MENU_IMAGE_DIR, CUSTOMER_MENU_IMAGE_MIME_TO_EXT, CUSTOMER_MENU_TOKEN_PURPOSE, LEGACY_MENU_IMAGE_DIR, ensureCustomerMenuImageDir, getCatalogImageAbsolutePath, normalizeCatalogImageUrl, resolveCatalogLocalImagePath, rewriteLegacyMenuImagePath, toCustomerMenuImageAbsoluteUrl } = require('../lib/customerMenu');
 const { resolveInventoryScopeByCity } = require('../lib/inventory');
-const { inferProductMenuCategory, isRetiredSku, loadProductCatalogRows, normalizeProductSku } = require('../lib/products');
+const { inferProductMenuCategory, isRetiredSku, loadProductCatalogRows, normalizeProductSku, useNewDesigns } = require('../lib/products');
 const { parseAndNormalizeQuoteRows } = require('../lib/quotes');
 const { campaignStamp } = require('../lib/quoteCampaign');
 const { campaignPricing, loadSiteCampaigns, publicCampaign } = require('../lib/siteCampaign');
@@ -253,7 +253,7 @@ router.get('/api/public/menu/:shareToken', async (req, res) => {
     const cityScope = resolveInventoryScopeByCity(seller.city || '');
     const defaultStore = cityScope?.canonical || 'Cochabamba';
     const productRows = await loadProductCatalogRows({ includeInactive: false });
-    const products = productRows
+    const products = useNewDesigns(productRows)
       .filter((row) => !isRetiredSku(row.sku))
       .map((row) => ({
         sku: String(row.sku || '').toUpperCase(),
