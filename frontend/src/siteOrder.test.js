@@ -164,6 +164,17 @@ describe('accesorios en varios colores', () => {
     expect(shownVariant(pair, { picked: 'B11NP', qty: { B11BP: 1 } }).sku).toBe('B11NP');
     expect(shownVariant(pair).sku).toBe('B11BP');
   });
+  it('los colores van siempre en el mismo orden y sin tablero de ese color abre el primero, aunque se venda más el otro', () => {
+    const hooks = [{ ...extra('J6N', 'Gancho J Negro (Media Docena)', 22, 26, 'armonia'), best_seller_rank: 1 }, extra('J6B', 'Gancho J Blanco (Media Docena)', 22, 26, 'armonia')];
+    const [group] = groupAccessories(orderedAccessories(hooks, 'armonia'));
+    expect(group.variants.map((item) => item.sku)).toEqual(['J6B', 'J6N']);
+    expect(shownVariant(group.variants, { board: board('T9495R', 'Tablero 94x95 Rojo', 450, 522) }).sku).toBe('J6B');
+  });
+  it('lee el color del tablero aunque vaya antes de la medida', () => {
+    const black = board('T4764N', 'Tablero Negro 47x64', 220, 255, 'armonia');
+    expect(itemTitle(black)).toBe('Tablero 47 × 64 negro');
+    expect(shownVariant(home.slice(0, 2), { board: black }).sku).toBe('B11NP');
+  });
   it('en la guía, cambiar el color del tablero cambia el de sus accesorios', () => {
     const cart = { ...emptyCart(), line: 'armonia', board: 'T4764N', qty: { B11BP: 2, PR20B: 1 } };
     expect(matchBoardColor(cart, all, all.find((item) => item.sku === 'T4764N')).qty).toEqual({ B11NP: 2, PR20B: 1 });

@@ -21,7 +21,7 @@ export const colorInfo = (raw) => {
 export const sizeKey = (item) => { const size = parseSize(item?.name); return size ? `${size.w}x${size.h}` : String(item?.sku || ''); };
 export const shortSize = (item) => { const size = parseSize(item?.name); return size ? `${size.w} × ${size.h}` : displayName(item); };
 // "Tablero 94 × 95 negro": el nombre corto del tablero en el pedido.
-export const boardTitle = (item) => (item ? `Tablero ${shortSize(item)} ${colorInfo(colorOf(item.name)).label.toLowerCase()}`.trim() : '');
+export const boardTitle = (item) => (item ? `Tablero ${shortSize(item)} ${itemColor(item).label.toLowerCase()}`.trim() : '');
 // El catálogo dice «Llave Grande Negro» y un cliente entiende que vendemos la
 // llave. Aquí se nombra por lo que es; el pedido guardado y el mensaje llevan
 // el nombre y el código del catálogo.
@@ -43,7 +43,13 @@ export const itemTitle = (item) => (isBoard(item) ? boardTitle(item) : item?.is_
 // ── Accesorios por color ───────────────────────────────────────────────────
 // En el catálogo cada color es un producto, con su código y su stock. En el
 // sitio, los que se llaman igual salvo el color van en una sola tarjeta.
-export const itemColor = (item) => colorInfo(isBoard(item) ? colorOf(item.name) : (String(item?.name || '').match(COLOR_WORD) || [])[1]);
+// El color puede ir en cualquier parte del nombre; en un tablero de un color que
+// no conocemos, es lo que sigue a la medida.
+export const itemColor = (item) => colorInfo((String(item?.name || '').match(COLOR_WORD) || [])[1] || (isBoard(item) ? colorOf(item.name) : ''));
+// Los colores van siempre en el mismo orden, se venda más uno u otro.
+const COLOR_ORDER = ['Blanco', 'Negro', 'Amarillo', 'Azul petróleo', 'Rojo'];
+const colorRank = (item) => { const at = COLOR_ORDER.indexOf(itemColor(item).label); return at < 0 ? COLOR_ORDER.length : at; };
+export const byColor = (list) => [...list].sort((a, b) => colorRank(a) - colorRank(b));
 const familyKey = (item) => `${item.product_line}|${String(item.name || '').replace(COLOR_WORD, '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\bpequen[oa]\b/g, 'pequen').replace(/\s+/g, ' ').trim()}`;
 export const groupAccessories = (items) => {
   const groups = [];
@@ -53,7 +59,7 @@ export const groupAccessories = (items) => {
     const group = color && isAccessory(item) ? groups.find((entry) => entry.key === key && entry.colors.length > 0 && !entry.colors.includes(color)) : null;
     if (group) { group.variants.push(item); group.colors.push(color); } else groups.push({ key, colors: color && isAccessory(item) ? [color] : [], variants: [item] });
   }
-  return groups;
+  return groups.map((group) => ({ ...group, variants: byColor(group.variants) }));
 };
 export const variantsOf = (items, item) => (item && isAccessory(item)
   ? groupAccessories(items.filter((entry) => isAccessory(entry) && entry.product_line === item.product_line)).find((group) => group.variants.some((entry) => entry.sku === item.sku))?.variants || [item]
@@ -217,8 +223,8 @@ export const suggestedBoard = (items, line, count, like = null) => {
 };
 // El mismo color en otra medida; si esa medida no lo tiene, el primero.
 export const sameColor = (group, like) => {
-  const wanted = like ? colorInfo(colorOf(like.name)).label : '';
-  return group.variants.find((item) => colorInfo(item.color).label === wanted) || group.variants[0];
+  const wanted = like ? itemColor(like).label : '';
+  return group.variants.find((item) => itemColor(item).label === wanted) || group.variants[0];
 };
 
 // Accesorios de la línea, primero los que resuelven algo conocido y los más vendidos.

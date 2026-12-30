@@ -2,8 +2,8 @@
 // cartelera de promos.
 import { useContext, useEffect, useRef, useState } from 'react';
 import { GiftPromo } from '../HolidayHome';
-import { colorInfo, itemColor } from '../siteOrder';
-import { colorOf, formatBs, giftProgress, isBoard, parseSize, promoCalendar, weekState } from '../siteShop';
+import { byColor, itemColor } from '../siteOrder';
+import { formatBs, giftProgress, isBoard, parseSize, promoCalendar, weekState } from '../siteShop';
 import { PromoPercent, productImage, withOff } from './shopShared';
 
 // Foto del producto. Si no tiene (o no carga), un tablero se dibuja con su
@@ -17,7 +17,7 @@ export function Thumb({ item, className = '', src = '', lazy = true }) {
   if (url) return <img className={`shop-thumb ${className}`} src={url} alt="" loading={lazy ? 'lazy' : 'eager'} onError={() => setFailed((prev) => [...prev, url])} />;
   if (isBoard(item)) {
     const size = parseSize(item.name);
-    const { hex } = colorInfo(colorOf(item.name));
+    const { hex } = itemColor(item);
     return (
       <span className={`shop-thumb shop-draw ${className}`} aria-hidden="true">
         <i style={{ aspectRatio: size ? `${size.w} / ${size.h}` : '1', backgroundColor: hex || '#c3c8d0' }} className={hex === '#ffffff' ? 'is-light' : ''} />
@@ -47,7 +47,7 @@ export function Stepper({ qty, name, onSet }) {
 export function ColorPicker({ options, value, onPick }) {
   return (
     <div className="so-colors" role="group" aria-label="Color">
-      {options.map((item) => {
+      {byColor(options).map((item) => {
         const color = itemColor(item);
         return (
           <button key={item.sku} type="button" aria-label={color.label} aria-pressed={item.sku === value.sku} onClick={() => onPick(item.sku)}>
