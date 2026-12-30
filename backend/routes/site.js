@@ -6,7 +6,7 @@ const { decodeImageDataUrl } = require('../lib/imageAssets');
 const { sanitizePanelAccess } = require('../lib/rbac');
 const { loadUserContext } = require('../lib/users');
 const { DEFAULT_HOME, loadHomeContent, ensureSections, sanitizeHomeContent, collectAssetKeys } = require('../lib/site');
-const { comboHasRetired, isRetiredSku, loadProductCatalogRows } = require('../lib/products');
+const { comboHasRetired, isRetiredSku, loadProductCatalogRows, useNewDesigns } = require('../lib/products');
 const { normalizeCatalogImageUrl } = require('../lib/customerMenu');
 const { getActivePromoTools, giftRemaining, loadGiftUsage } = require('../lib/promos');
 const { COMPLETED_STATUSES } = require('../lib/reporting');
@@ -169,7 +169,7 @@ const markBestSellers = async (items) => {
 router.get('/api/site/products', async (req, res) => {
   try {
     const rows = await loadProductCatalogRows({ includeInactive: false });
-    const products = rows
+    const products = useNewDesigns(rows)
       .filter((row) => Number(row.sf || 0) > 0 && !isRetiredSku(row.sku))
       .map((row) => ({
         sku: row.sku,
@@ -179,7 +179,9 @@ router.get('/api/site/products', async (req, res) => {
         price_cf: Number(row.cf || 0) > 0 ? Number(row.cf) : Number(row.sf || 0),
         image_url: normalizeCatalogImageUrl(req, row.image_url || '', row.sku),
         product_type: normalizeType(row.product_type) || (row.sku.startsWith('T') ? 'tablero' : 'accesorio'),
-        product_line: normalizeLine(row.product_line)
+        product_line: normalizeLine(row.product_line),
+        // Código anterior: los enlaces y pedidos guardados con él pasan a este.
+        replaces: row.replaces
       }));
     const combosRes = await pool.query(
       `SELECT c.id, c.name, c.sf_price, c.cf_price, c.image_url, c.product_line,
@@ -231,7 +233,7 @@ router.get('/api/site/catalog.json', async (req, res) => {
     ]);
     const inStock = new Map(stockRes.rows.map((row) => [row.sku, Boolean(row.in_stock)]));
     const feed = buildCatalogFeed({
-      products: rows.filter((row) => !isRetiredSku(row.sku)).map((row) => ({ ...row, image_url: normalizeCatalogImageUrl(req, row.image_url || '', row.sku), in_stock: inStock.get(row.sku) })),
+      products: useNewDesigns(rows).filter((row) => !isRetiredSku(row.sku)).map((row) => ({ ...row, image_url: normalizeCatalogImageUrl(req, row.image_url || '', row.sku), in_stock: inStock.get(row.sku) })),
       combos: combosRes.rows.filter((combo) => !comboHasRetired(combo)),
       delivery,
       campaign: activeSiteCampaign(Date.now(), await loadSiteCampaigns()),
