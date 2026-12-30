@@ -33,7 +33,12 @@ const COLOR_WORD = /\s*\b(azul\s+petr[oó]leo|amarill[oa]|blanc[oa]|negr[oa]|roj
 const describe = (name) => {
   const found = HOLDERS.find(([match]) => match.test(name));
   const text = found ? name.replace(found[0], found[1]) : name;
-  return text.replace(/\b(Grande|Pequeñ[oa]|Rollo|Cromo|Inox|Blanc[oa]|Negr[oa])\b/g, (word) => word.toLowerCase());
+  const feminine = /^(bandeja|canasta|repisa)\b/i.test(text);
+  return text.replace(/\p{L}+/gu, (word) => {
+    if (!/^(grande|median[oa]|pequeñ[oa]|rollo|cromo|inox|blanc[oa]|negr[oa]|roj[oa]|amarill[oa])$/i.test(word)) return word;
+    // «Bandeja Pequeña Blanco» se lee «Bandeja pequeña blanca».
+    return feminine ? word.toLowerCase().replace(/(median|pequeñ|blanc|negr|roj|amarill)o$/, '$1a') : word.toLowerCase();
+  });
 };
 // En Acero los accesorios son negros y no hace falta decirlo; en Armonía hay
 // que saber cuál de los colores es.
@@ -214,24 +219,65 @@ const NEEDS = {
     { key: 'alicates', label: 'Alicates y más', skus: ['G05C', 'G10C'] },
     { key: 'rollo', label: 'Rollo de papel', skus: ['RR15N'] }
   ],
+  // En Armonía se reconoce por el nombre: los códigos cambian con el color y la
+  // presentación. Los usos salen de la foto de la línea (lineas/armonia.jpg).
   armonia: [
-    { key: 'chicas', label: 'Cosas chicas', skus: ['B11BP'] },
-    { key: 'bolsos', label: 'Llaves y bolsos', skus: ['G05B'] },
-    { key: 'papel', label: 'Rollo de papel', skus: ['PR20B'] }
+    { key: 'lapices', label: 'Lápices y marcadores', match: /^cubo(?!.*grande)/i },
+    { key: 'chicas', label: 'Celular y cosas chicas', match: /^bandeja.*pequeñ/i },
+    { key: 'llaves', label: 'Llaves y audífonos', match: /^gancho j\b/i },
+    { key: 'plantas', label: 'Plantas y adornos', match: /^bandeja.*grande/i },
+    { key: 'camara', label: 'Cámara y cargadores', match: /^contenedor/i },
+    { key: 'papel', label: 'Rollo de papel', match: /^porta ?rollo/i },
+    { key: 'bolsos', label: 'Llaves y bolsos', match: /^gancho(?! j\b)/i }
   ]
 };
-export const needsFor = (items, line) => (NEEDS[line] || [])
+// «Gancho J (Media Docena)» y «Gancho J (Docena)» son lo mismo en otra cantidad.
+const withoutPack = (name) => name.replace(/\([^)]*\)|\bx\s?\d+\b|\b(media )?docena\b/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
+// Ningún accesorio de la línea queda fuera de la guía: el que no tiene un uso
+// conocido, o repite el de otro, sale con su nombre.
+const needsByName = (items, line) => {
+  const mine = items.filter((item) => isAccessory(item) && item.product_line === line)
+    .sort((a, b) => (a.best_seller_rank || 50) - (b.best_seller_rank || 50) || a.price - b.price);
+  const seen = new Set();
+  const groups = groupAccessories(mine).filter(({ variants }) => {
+    const base = withoutPack(describe(displayName(variants[0]).replace(COLOR_WORD, '')));
+    return !seen.has(base) && seen.add(base);
+  });
+  const used = new Set();
+  const known = NEEDS[line].flatMap((need) => {
+    const group = groups.find((entry) => !used.has(entry) && need.match.test(entry.variants[0].name));
+    if (!group) return [];
+    used.add(group);
+    return [{ key: need.key, label: need.label, item: group.variants[0], variants: group.variants }];
+  });
+  const rest = groups.filter((entry) => !used.has(entry)).map(({ variants }) => ({ key: variants[0].sku, label: familyTitle(variants), named: true, item: variants[0], variants }));
+  return [...known, ...rest];
+};
+// Lo que sirve para empezar en cada lugar. Se ofrece si hay al menos dos cosas.
+const PLACES = {
+  armonia: [
+    { key: 'escritorio', label: 'Escritorio', needs: ['lapices', 'chicas', 'llaves', 'camara'] },
+    { key: 'cocina', label: 'Cocina', needs: ['papel', 'plantas', 'llaves', 'bolsos'] },
+    { key: 'entrada', label: 'Entrada', needs: ['llaves', 'bolsos', 'chicas'] }
+  ]
+};
+export const placesFor = (needs, line) => (PLACES[line] || [])
+  .map((place) => ({ ...place, needs: place.needs.filter((key) => needs.some((need) => need.key === key)) }))
+  .filter((place) => place.needs.length > 1);
+export const needsFor = (items, line) => (NEEDS[line]?.[0].match ? needsByName(items, line) : (NEEDS[line] || [])
   .map((need) => ({ ...need, item: need.skus.map((sku) => items.find((entry) => entry.sku === sku)).find(Boolean) }))
   .filter((need) => need.item)
-  .map((need) => ({ ...need, variants: variantsOf(items, need.item) }));
-// Medida sugerida: hasta 3 cosas entran en el tablero mediano; con 4 o más, el
-// grande. En Armonía se empieza por el chico. Siempre se puede cambiar.
-export const suggestedSize = (line, count) => (line === 'armonia' ? '47x64' : count >= 4 ? '94x95' : '61x95');
+  .map((need) => ({ ...need, variants: variantsOf(items, need.item) })));
+// Medida sugerida: hasta 3 cosas, el tablero más chico de los dos; con 4 o más,
+// el grande. Siempre se puede cambiar.
+export const suggestedSize = (line, count) => (line === 'armonia' ? (count >= 4 ? '64x64' : '47x64') : count >= 4 ? '94x95' : '61x95');
 export const suggestedBoard = (items, line, count, like = null) => {
   const groups = groupBoards(items, line);
   const group = groups.find((entry) => entry.key === suggestedSize(line, count)) || groups[0];
   if (!group) return null;
-  return sameColor(group, like);
+  const next = sameColor(group, like);
+  // Si esa medida no viene en el color elegido, se queda el tablero que tiene.
+  return like?.product_line === line && itemColor(next).label !== itemColor(like).label ? like : next;
 };
 // El mismo color en otra medida; si esa medida no lo tiene, el primero.
 export const sameColor = (group, like) => {
