@@ -29,13 +29,52 @@ const HOLDERS = [
   [/^repisa\s*\/\s*rollo/i, 'Repisa con porta rollo'],
   [/^llave/i, 'Porta llaves'], [/^desarmador/i, 'Porta desarmadores'], [/^amoladora/i, 'Porta amoladora'], [/^martillo/i, 'Porta martillo']
 ];
-const accessoryTitle = (item) => {
-  const name = displayName(item).replace(/\s+negr[oa]\b/i, '');
+const COLOR_WORD = /\s*\b(azul\s+petr[oó]leo|amarill[oa]|blanc[oa]|negr[oa]|roj[oa])\b/i;
+const describe = (name) => {
   const found = HOLDERS.find(([match]) => match.test(name));
   const text = found ? name.replace(found[0], found[1]) : name;
-  return text.replace(/\b(Grande|Pequeñ[oa]|Cromo|Inox|Blanc[oa])\b/g, (word) => word.toLowerCase());
+  return text.replace(/\b(Grande|Pequeñ[oa]|Rollo|Cromo|Inox|Blanc[oa]|Negr[oa])\b/g, (word) => word.toLowerCase());
 };
+// En Acero los accesorios son negros y no hace falta decirlo; en Armonía hay
+// que saber cuál de los colores es.
+const accessoryTitle = (item) => describe(item.product_line === 'armonia' ? displayName(item) : displayName(item).replace(/\s+negr[oa]\b/i, ''));
 export const itemTitle = (item) => (isBoard(item) ? boardTitle(item) : item?.is_combo ? displayName(item) : accessoryTitle(item));
+
+// ── Accesorios por color ───────────────────────────────────────────────────
+// En el catálogo cada color es un producto, con su código y su stock. En el
+// sitio, los que se llaman igual salvo el color van en una sola tarjeta.
+export const itemColor = (item) => colorInfo(isBoard(item) ? colorOf(item.name) : (String(item?.name || '').match(COLOR_WORD) || [])[1]);
+const familyKey = (item) => `${item.product_line}|${String(item.name || '').replace(COLOR_WORD, '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\bpequen[oa]\b/g, 'pequen').replace(/\s+/g, ' ').trim()}`;
+export const groupAccessories = (items) => {
+  const groups = [];
+  for (const item of items) {
+    const color = COLOR_WORD.test(item.name) ? itemColor(item).label : '';
+    const key = familyKey(item);
+    const group = color && isAccessory(item) ? groups.find((entry) => entry.key === key && entry.colors.length > 0 && !entry.colors.includes(color)) : null;
+    if (group) { group.variants.push(item); group.colors.push(color); } else groups.push({ key, colors: color && isAccessory(item) ? [color] : [], variants: [item] });
+  }
+  return groups;
+};
+export const variantsOf = (items, item) => (item && isAccessory(item)
+  ? groupAccessories(items.filter((entry) => isAccessory(entry) && entry.product_line === item.product_line)).find((group) => group.variants.some((entry) => entry.sku === item.sku))?.variants || [item]
+  : item ? [item] : []);
+export const familyTitle = (variants) => (variants.length > 1 ? describe(displayName(variants[0]).replace(COLOR_WORD, '')) : itemTitle(variants[0]));
+// Color a la vista: el que tocó el cliente, el que ya está en su pedido, el del
+// tablero elegido o el primero.
+export const shownVariant = (variants, { picked = '', qty = {}, board = null } = {}) => variants.find((item) => item.sku === picked)
+  || variants.find((item) => qty[item.sku] > 0)
+  || (board && variants.find((item) => itemColor(item).label === itemColor(board).label))
+  || variants[0];
+// En la guía nadie eligió el color de cada accesorio: siguen al del tablero.
+export const matchBoardColor = (cart, items, board) => {
+  const qty = { ...cart.qty };
+  Object.keys(cart.qty).forEach((sku) => {
+    const variants = variantsOf(items, items.find((item) => item.sku === sku));
+    const twin = variants.length > 1 && variants.find((item) => itemColor(item).label === itemColor(board).label);
+    if (twin && twin.sku !== sku) { qty[twin.sku] = clean((qty[twin.sku] || 0) + qty[sku]); delete qty[sku]; }
+  });
+  return { ...cart, qty };
+};
 
 const SIZE_HINTS = {
   '94x95': 'Uno alcanza para el garaje de una casa.',
@@ -165,7 +204,8 @@ const NEEDS = {
 };
 export const needsFor = (items, line) => (NEEDS[line] || [])
   .map((need) => ({ ...need, item: need.skus.map((sku) => items.find((entry) => entry.sku === sku)).find(Boolean) }))
-  .filter((need) => need.item);
+  .filter((need) => need.item)
+  .map((need) => ({ ...need, variants: variantsOf(items, need.item) }));
 // Medida sugerida: hasta 3 cosas entran en el tablero mediano; con 4 o más, el
 // grande. En Armonía se empieza por el chico. Siempre se puede cambiar.
 export const suggestedSize = (line, count) => (line === 'armonia' ? '47x64' : count >= 4 ? '94x95' : '61x95');
@@ -183,9 +223,9 @@ export const sameColor = (group, like) => {
 
 // Accesorios de la línea, primero los que resuelven algo conocido y los más vendidos.
 export const orderedAccessories = (items, line) => {
-  const needs = needsFor(items, line).map((need) => need.item.sku);
+  const needs = needsFor(items, line).map((need) => need.variants.map((item) => item.sku));
   const rank = (item) => {
-    const at = needs.indexOf(item.sku);
+    const at = needs.findIndex((skus) => skus.includes(item.sku));
     return (item.best_seller_rank > 0 ? item.best_seller_rank : 20) + (at >= 0 ? at / 10 : 50);
   };
   return items.filter((item) => isAccessory(item) && inLine(item, line)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
