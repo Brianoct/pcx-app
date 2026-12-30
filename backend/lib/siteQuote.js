@@ -8,6 +8,7 @@
 const { parseAndNormalizeQuoteRows } = require('./quotes');
 const { createHttpError } = require('./util');
 const { comboOnSale } = require('./campaignPlan');
+const { comboHasRetired, isRetiredSku } = require('./products');
 const { campaignPricing, loadSiteCampaigns } = require('./siteCampaign');
 
 const SITE_CITIES = ['La Paz', 'El Alto', 'Cochabamba', 'Santa Cruz', 'Oruro', 'Potosí', 'Sucre', 'Tarija', 'Trinidad', 'Cobija', 'Otra ciudad'];
@@ -106,7 +107,7 @@ const buildSiteQuoteRows = ({ qtyBySku, ventaType }, products, combos) => {
     const comboMatch = sku.match(/^COMBO_(\d+)$/);
     const source = comboMatch ? comboById.get(Number(comboMatch[1])) : productBySku.get(sku);
     const sf = Number(source?.sf_price || 0);
-    if (!source || !(sf > 0)) { missing.push(sku); continue; }
+    if (!source || !(sf > 0) || isRetiredSku(sku) || (comboMatch && comboHasRetired(source))) { missing.push(sku); continue; }
     const unitPrice = ventaType === 'cf' ? Number(source.cf_price || 0) || sf : sf;
     if (comboMatch) {
       const comboItems = (Array.isArray(source.items) ? source.items : [])
@@ -226,6 +227,7 @@ const createSiteQuote = async (client, body, now = Date.now(), { assignOwner = n
     );
     await client.query('COMMIT');
     const saved = { quote_id: inserted.rows[0].id, created_at: inserted.rows[0].created_at, subtotal, total, discount_percent: discountPercent, delivery_fee: delivery ? delivery.fee : null, duplicate: false };
+    Object.defineProperty(saved, 'customerName', { value: input.customerName, enumerable: false });
     // Para el servidor (cartera); no viaja en la respuesta al navegador.
     if (owner) Object.defineProperty(saved, 'owner', { value: { ...owner, customerName: input.customerName, customerPhone: input.customerPhone, department: DEPARTMENT_BY_CITY[input.city] || null }, enumerable: false });
     return saved;

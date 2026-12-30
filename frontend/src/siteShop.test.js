@@ -170,7 +170,7 @@ describe('compra nueva del sitio', () => {
   it('con la cotización guardada, el mensaje es un aviso con su número y no afirma un envío', () => {
     const lines = cartLines({ qty: { T9495N: 2 } }, items);
     const text = buildMessage({ intro: 'Hola PCX, quiero hacer este pedido:', lines, invoice: 'sf', city: 'La Paz', delivery: 'entrega', reference: 7001, name: ' Ana  Pérez ' });
-    expect(text.startsWith('Hola PCX, guardé la cotización N.º 7001 en la web y quiero que la revisen.\nA nombre de: Ana Pérez\nPedido SIN factura')).toBe(true);
+    expect(text.startsWith('Hola PCX, hice el pedido N.º 7001 en la web.\nA nombre de: Ana Pérez\nPedido SIN factura')).toBe(true);
     expect(text).toContain('• 2 × Tablero 94x95 Negro (T9495N): Bs 900');
     expect(text).not.toMatch(/quiero hacer este pedido|confirmad|pagad|comprad/i);
   });

@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { getCampaign, getEndedOffer, getEndedOffers } from './cyberMonday';
 import { getHolidays, giftPromoTitle } from './holidays';
 import { boardCalendar, promoBoard } from './siteShop';
-import { PromoSheet } from './SiteShop';
+import { PromoSheet } from './shop/ShopParts';
 import { HolidayTop } from './HolidayHome';
 
 const GIFT = { min_total: 500, mode: 'unico', gifts: [{ sku: 'G1', name: 'Juego de ganchos', qty: 1, remaining: null, image_url: '' }] };

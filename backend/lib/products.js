@@ -9,17 +9,24 @@ const PRODUCT_LINES = { acero: 'Acero', armonia: 'Armonía' };
 const PRODUCT_TYPES = { tablero: 'Tablero', accesorio: 'Accesorio', combo: 'Combo' };
 const PRODUCT_MATERIALS = { metal: 'Metal', plastico: 'Plástico', mixto: 'Mixto' };
 
+// Productos que PCX ya no fabrica. No se venden en la web ni en el catálogo
+// compartido y la planta no los repone, pero siguen en Inventario y Cotizar
+// para que el equipo venda lo que quede. Las ventas viejas no cambian. Cuando
+// se acabe el stock, se desactivan en Admin → Productos.
+const RETIRED_SKUS = new Set(['T6195PL', 'T9495PL']);
+const isRetiredSku = (sku) => RETIRED_SKUS.has(String(sku || '').trim().toUpperCase());
+// Un combo que lleva una pieza que ya no se fabrica tampoco se ofrece.
+const comboHasRetired = (combo) => (Array.isArray(combo?.items) ? combo.items : []).some((part) => isRetiredSku(part?.sku));
+
 const DEFAULT_PRODUCT_CATALOG = [
   { sku: 'T6195R', name: 'Tablero 61x95 Rojo', sf: 330, cf: 383 },
   { sku: 'T6195N', name: 'Tablero 61x95 Negro', sf: 330, cf: 383 },
   { sku: 'T6195AM', name: 'Tablero 61x95 Amarillo', sf: 330, cf: 383 },
   { sku: 'T6195AP', name: 'Tablero 61x95 Azul Petroleo', sf: 330, cf: 383 },
-  { sku: 'T6195PL', name: 'Tablero 61x95 Plomo', sf: 330, cf: 383 },
   { sku: 'T9495R', name: 'Tablero 94x95 Rojo', sf: 450, cf: 522 },
   { sku: 'T9495N', name: 'Tablero 94x95 Negro', sf: 450, cf: 522 },
   { sku: 'T9495AM', name: 'Tablero 94x95 Amarillo', sf: 450, cf: 522 },
   { sku: 'T9495AP', name: 'Tablero 94x95 Azul Petroleo', sf: 450, cf: 522 },
-  { sku: 'T9495PL', name: 'Tablero 94x95 Plomo', sf: 450, cf: 522 },
   { sku: 'T1099R', name: 'Tablero 10x99 Rojo', sf: 105, cf: 122 },
   { sku: 'T1099N', name: 'Tablero 10x99 Negro', sf: 105, cf: 122 },
   { sku: 'T1099AP', name: 'Tablero 10x99 Azul Petroleo', sf: 105, cf: 122 },
@@ -300,7 +307,10 @@ module.exports = {
   PRODUCT_CATALOG,
   PRODUCT_CATALOG_BY_SKU,
   PRODUCT_SKU_REGEX,
+  RETIRED_SKUS,
+  comboHasRetired,
   ensureProductCatalogReady,
+  isRetiredSku,
   inferProductMenuCategory,
   loadProductCatalogRows,
   loadProductNameMap,

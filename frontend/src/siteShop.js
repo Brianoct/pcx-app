@@ -15,7 +15,11 @@ export const inLine = (item, line) => !line || !lineDef(item?.product_line) || i
 // Productos sin línea en el catálogo, para avisar a quien lo administra.
 export const withoutLine = (items) => (items || []).filter((item) => !lineDef(item?.product_line));
 
-export const formatBs = (value) => `Bs ${Number(value || 0).toLocaleString('es-BO', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+// Con centavos van los dos dígitos: "Bs 43,20", no "Bs 43,2".
+export const formatBs = (value) => {
+  const n = Math.round(Number(value || 0) * 100) / 100;
+  return `Bs ${n.toLocaleString('es-BO', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+};
 
 // "Tablero 94x95 Negro", "94 × 95 cm", "94 X 95": ancho y alto en cm.
 const SIZE_RE = /(\d{1,3})\s*[x×]\s*(\d{1,3})(?:\s*cm\b)?/i;
@@ -124,7 +128,9 @@ export const comboContents = (combo, items) => (combo?.items || []).map((part) =
 // Sobrevive a recargar la página o ir a otra página y volver. Vence a los 7 días.
 export const CART_KEY = 'pcx_pedido';
 const CART_DAYS = 7;
-export const emptyCart = () => ({ qty: {}, invoice: '', city: '', place: '', delivery: '', name: '', phone: '', request: null, saved: null, ship: null });
+// `line`, `board` y `noBoard`: la línea que se está mirando, el tablero elegido
+// y si el pedido va sin tablero. `stash`: lo elegido en la otra línea.
+export const emptyCart = () => ({ line: '', board: '', noBoard: false, stash: {}, qty: {}, invoice: '', city: '', place: '', delivery: '', name: '', phone: '', request: null, saved: null, ship: null });
 // Ubicación del cliente con el costo de entrega local ya calculado por PCX.
 const parseShip = (ship) => {
   if (!ship || typeof ship !== 'object') return null;
@@ -132,14 +138,25 @@ const parseShip = (ship) => {
   if (![lat, lng, fee, km].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || fee < 0) return null;
   return { lat, lng, fee, km, city: String(ship.city || '').slice(0, 40) };
 };
+const parseQty = (raw) => {
+  const qty = {};
+  Object.entries(raw || {}).forEach(([sku, n]) => { if (Number(n) > 0) qty[String(sku).toUpperCase()] = Math.min(999, Math.floor(Number(n))); });
+  return qty;
+};
+const parseBoard = (raw) => String(raw || '').toUpperCase().slice(0, 50);
+const parseStash = (raw) => Object.fromEntries(LINES.map((def) => [def.key, raw?.[def.key]])
+  .filter(([, part]) => part && typeof part === 'object')
+  .map(([key, part]) => [key, { qty: parseQty(part.qty), board: parseBoard(part.board), noBoard: part.noBoard === true }]));
 export const loadCart = (storage, now = Date.now()) => {
   try {
     const saved = JSON.parse(storage.getItem(CART_KEY) || 'null');
     if (!saved || now - Number(saved.at || 0) > CART_DAYS * 86400000) return emptyCart();
-    const qty = {};
-    Object.entries(saved.qty || {}).forEach(([sku, n]) => { if (Number(n) > 0) qty[String(sku).toUpperCase()] = Math.min(999, Math.floor(Number(n))); });
     return {
-      qty,
+      line: lineDef(saved.line) ? saved.line : '',
+      board: parseBoard(saved.board),
+      noBoard: saved.noBoard === true,
+      stash: parseStash(saved.stash),
+      qty: parseQty(saved.qty),
       invoice: saved.invoice === 'cf' || saved.invoice === 'sf' ? saved.invoice : '',
       city: String(saved.city || '').slice(0, 40),
       place: String(saved.place || '').slice(0, 40),
@@ -222,11 +239,11 @@ export const localShip = (cart = {}) => {
 export const deliveryNote = (cart = {}, shipping = {}) => {
   const { city = '', delivery = '' } = cart;
   const mode = deliveryMode({ city, delivery });
-  if (mode === 'recojo') return 'Recoges tu pedido en la tienda. PCX te confirma cuándo estará listo.';
+  if (mode === 'recojo') return 'Recoges tu pedido en la tienda. Tu asesor te confirma cuándo estará listo.';
   const ship = localShip(cart);
   if (ship) return `Entrega local en ${city}: ${formatBs(ship.fee)} según tu ubicación (${ship.km} km). Ya está sumado al total.`;
-  if (mode === 'entrega' && STORE_CITIES.includes(city)) return `Entrega local en ${city}: Bs ${shipping?.local || '30 a 65'}. No está en el subtotal; PCX te confirma el costo.`;
-  if (mode === 'entrega') return `Envío nacional: Bs ${shipping?.national || '40 a 60'} aprox. No está en el subtotal; PCX te confirma el costo.`;
+  if (mode === 'entrega' && STORE_CITIES.includes(city)) return `Entrega local en ${city}: Bs ${shipping?.local || '30 a 65'}. No está sumado al total; tu asesor te confirma el costo.`;
+  if (mode === 'entrega') return `Envío nacional: Bs ${shipping?.national || '40 a 60'} aprox. No está sumado al total; tu asesor te confirma el costo.`;
   return '';
 };
 
@@ -306,7 +323,7 @@ export const buildMessage = ({ intro, lines, invoice, city = '', place = '', del
   const ships = mode === 'entrega';
   // Con la cotización ya guardada, el mensaje es un aviso con su número.
   const parts = reference
-    ? [`Hola PCX, guardé la cotización N.º ${reference} en la web y quiero que la revisen.`, ...(String(name || '').trim() ? [`A nombre de: ${String(name).replace(/\s+/g, ' ').trim()}`] : [])]
+    ? [`Hola PCX, hice el pedido N.º ${reference} en la web.`, ...(String(name || '').trim() ? [`A nombre de: ${String(name).replace(/\s+/g, ' ').trim()}`] : [])]
     : [String(intro || 'Hola PCX, quiero cotizar este pedido:').trim()];
   parts.push(invoice === 'cf' ? 'Pedido CON factura' : 'Pedido SIN factura');
   if (line) parts.push(`Línea ${line.name}`);

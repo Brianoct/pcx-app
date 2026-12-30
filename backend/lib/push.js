@@ -125,4 +125,26 @@ const notifyInboundWhatsApp = async ({ conversationId, contactName = '', preview
   }
 };
 
-module.exports = { loadKeys, notifyInboundWhatsApp, parseSubscription, removeSubscription, saveSubscription, sendPushToUsers };
+// Pedido nuevo del sitio web: avisa al vendedor que le tocó; si quedó sin
+// vendedor, a los Admin. El cliente ya no tiene que escribir por WhatsApp para
+// que ventas se entere.
+const notifySiteOrder = async ({ quoteId, ownerId = null, customerName = '', total = 0 }, { db = pool, sendTo = sendPushToUsers } = {}) => {
+  try {
+    let recipients = Number(ownerId) > 0 ? [Number(ownerId)] : [];
+    if (recipients.length === 0) {
+      recipients = (await db.query("SELECT id FROM users WHERE is_active = TRUE AND LOWER(role) = 'admin'")).rows.map((row) => Number(row.id));
+    }
+    const amount = Number(total || 0).toLocaleString('es-BO', { maximumFractionDigits: 2 });
+    return await sendTo(recipients, {
+      title: `Pedido web N.º ${quoteId}`,
+      body: `${String(customerName || '').trim() || 'Un cliente'} · Bs ${amount}. Escríbele por WhatsApp.`,
+      url: `/#/history?n=${quoteId}`,
+      tag: `web-${quoteId}`
+    }, { db });
+  } catch (err) {
+    console.warn('Avisos push: no se pudo avisar del pedido web:', err?.message);
+    return 0;
+  }
+};
+
+module.exports = { loadKeys, notifySiteOrder, notifyInboundWhatsApp, parseSubscription, removeSubscription, saveSubscription, sendPushToUsers };

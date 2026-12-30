@@ -210,9 +210,9 @@ const computeSiteStats = async ({ days = 14, scope = 'bolivia' } = {}, db = pool
   const atLeast = (stage) => stageRes.rows.filter((r) => Number(r.stage) >= stage).reduce((sum, r) => sum + r.visitors, 0);
   const funnel = [
     { key: 'visit', label: 'Visitaron el sitio', visitors: atLeast(0) },
-    { key: 'order_start', label: 'Llegaron a "Arma tu pedido"', visitors: atLeast(1) },
-    { key: 'line', label: 'Eligieron dónde lo van a usar', visitors: atLeast(2) },
-    { key: 'add', label: 'Agregaron productos', visitors: atLeast(3) },
+    { key: 'order_start', label: 'Empezaron a elegir', visitors: atLeast(1) },
+    { key: 'line', label: 'Eligieron tablero o línea', visitors: atLeast(2) },
+    { key: 'add', label: 'Agregaron accesorios o abrieron su pedido', visitors: atLeast(3) },
     { key: 'send', label: 'Enviaron el pedido', visitors: atLeast(4) }
   ];
   // Bolivia por departamento y ciudad; el resto del mundo por país.

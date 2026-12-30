@@ -7,6 +7,7 @@ const { pool } = require('../db');
 const { createSiteQuote } = require('../lib/siteQuote');
 const { REASON_TEXT, assignSiteQuoteOwner } = require('../lib/siteQuoteAssign');
 const { upsertCustomerFromQuote } = require('../lib/customers');
+const { notifySiteOrder } = require('../lib/push');
 const { computeLocalDeliveryQuote } = require('./delivery');
 
 // Costo de la entrega local para el sitio: solo dentro de la ciudad elegida.
@@ -78,7 +79,13 @@ router.post('/api/site/quotes', siteQuoteLimiter, async (req, res) => {
         vendor: saved.owner.vendorName, userId: saved.owner.userId
       });
     }
-    return res.status(saved.duplicate ? 200 : 201).json(saved);
+    res.status(saved.duplicate ? 200 : 201).json(saved);
+    // Un reintento del mismo envío no vuelve a sonar. Sale después de
+    // responder: el cliente no espera al servicio de avisos.
+    if (!saved.duplicate) {
+      notifySiteOrder({ quoteId: saved.quote_id, ownerId: saved.owner?.userId, customerName: saved.customerName, total: saved.total });
+    }
+    return undefined;
   } catch (err) {
     if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message, unavailable: err.unavailable || undefined });
     console.error('Error guardando cotización del sitio:', err.message);

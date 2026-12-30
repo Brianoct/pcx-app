@@ -5,9 +5,33 @@ import { ageText } from './historyRow';
 import NavIcon from './NavIcon';
 import { alertCount, badgeText, quotePath } from './navSearch';
 import { useNavSummary } from './navSummaryContext';
+import { enablePush, needsHomeScreen, pushState } from './pushClient';
 
 // Campana: pedidos web que siguen sin cerrar y cotizaciones marcadas para
 // revisar. El número baja solo cuando se resuelven, no al mirarlas.
+
+// El aviso de un pedido web llega aunque la aplicación esté cerrada, pero cada
+// persona lo activa una vez en su teléfono.
+function PushRow() {
+  const [state, setState] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { pushState().then(setState).catch(() => setState('')); }, []);
+  if (needsHomeScreen()) return <p className="bell-push">Para que suene en tu iPhone, primero agrega PCX a la pantalla de inicio.</p>;
+  if (state === 'blocked') return <p className="bell-push">Los avisos están bloqueados. Permítelos en los ajustes del navegador para este sitio.</p>;
+  if (state !== 'off') return null;
+  const turnOn = () => {
+    setBusy(true); setError('');
+    enablePush(localStorage.getItem('token')).then(setState, (err) => setError(err.message)).finally(() => setBusy(false));
+  };
+  return (
+    <div className="bell-push">
+      <button type="button" className="bell-all" disabled={busy} onClick={turnOn}>{busy ? 'Activando…' : 'Activar avisos en este teléfono'}</button>
+      <small>{error || 'Suena cuando te llega un pedido web o un mensaje, con la aplicación cerrada.'}</small>
+    </div>
+  );
+}
+
 export default function AlertsBell({ visible }) {
   const { summary, refresh } = useNavSummary();
   const navigate = useNavigate();
@@ -94,6 +118,7 @@ export default function AlertsBell({ visible }) {
               )}
             </section>
           ))}
+          <PushRow />
         </div>
       )}
     </div>
