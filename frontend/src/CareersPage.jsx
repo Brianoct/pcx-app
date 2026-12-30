@@ -38,7 +38,7 @@ export default function CareersPage() {
   return (
     <PublicPage
       title="Trabaja con nosotros"
-      intro="Fabricamos sistemas de organización en Bolivia y crecemos hacia Perú. Buscamos gente que quiera hacer las cosas bien."
+      intro="Fabricamos sistemas de organización en Bolivia. Buscamos gente que quiera hacer las cosas bien."
       close={{ title: 'Conoce lo que hacemos', text: 'Tableros metálicos para ordenar talleres, casas y oficinas.', action: 'Ver los tableros' }}
     >
       <section className="so-below">
