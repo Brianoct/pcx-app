@@ -5,8 +5,10 @@
 // muestra el contenido inicial embebido, así el visitante nunca ve una
 // página en blanco.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import PublicNav from './PublicNav';
+import SiteFooter from './SiteFooter';
+import { SITE_NAV } from './siteNav';
 import { apiRequest } from './apiClient';
 import { DEFAULT_HOME } from './siteDefaults';
 import { imageSrc, videoEmbedUrl } from './siteMedia';
@@ -15,7 +17,6 @@ import { campaignFromServer, getCampaign, getEndedOffer, getEndedOffers } from '
 import { getHolidays, giftPromoTitle, holidayPromo } from './holidays';
 import { GiftPromo, HolidayGreeting, HolidayTop } from './HolidayHome';
 import { track } from './siteTrack';
-import TeamLink from './TeamLink';
 import SiteShop from './SiteShop';
 import { BeforeBuying, ShopGuide, ShopStores } from './shop/ShopBelow';
 import { boardCalendar, newShopEnabled, promoBoard } from './siteShop';
@@ -220,15 +221,6 @@ const SELL_NAV = [
   { label: 'Envíos y pagos', target: 'info' },
   { label: 'Contacto', to: '/contacto' }
 ];
-const SHOP_NAV = [
-  { label: 'Tableros', target: 'cotizar' },
-  { label: 'Accesorios', target: 'accesorios' },
-  { label: 'Cuál me conviene', target: 'elegir' },
-  { label: 'Envíos y pagos', target: 'info' },
-  { label: 'Opiniones', target: 'testimonios' },
-  { label: 'Contacto', to: '/contacto' }
-];
-
 const Stars = ({ count }) => (
   <span className="lp-stars" aria-label={`${count} estrellas`}>{'★'.repeat(Math.max(0, Math.min(5, Number(count) || 5)))}</span>
 );
@@ -411,7 +403,7 @@ export function LandingContent({ content, preview = false }) {
   // La galería no se dibuja sin fotos: su enlace del menú tampoco.
   const hasGallery = Boolean(gallery && (gallery.items || []).some((it) => it.before || it.after || it.image));
   const hasOpinions = Boolean(testimonials && (testimonials.items || []).length > 0);
-  const navLinks = newShop ? SHOP_NAV.filter((link) => link.target !== 'testimonios' || hasOpinions) : SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
+  const navLinks = newShop ? SITE_NAV.filter((link) => link.target !== 'testimonios' || hasOpinions) : SELL_NAV.filter((link) => link.target !== 'galeria' || hasGallery);
   // En fiestas la línea se elige arriba, en las tarjetas con foto. Quien llega
   // al pedido sin haber elegido ve la pregunta ahí: nadie se la salta.
   const shared = { content, whatsappUrl, preview, campaign, promoNote: promoTitle, gift };
@@ -459,15 +451,7 @@ export function LandingContent({ content, preview = false }) {
           </>
         )}
       </main>
-      <footer className="lp-footer">
-        <span>{content.footer?.text || 'PCX · Hecho en Bolivia'}</span>
-        <nav className="lp-footer-links">
-          <Link to="/contacto">Contacto</Link>
-          <Link to="/carreras">Trabaja con nosotros</Link>
-          <a href="/privacidad/">Privacidad</a>
-          <TeamLink className="lp-footer-login" />
-        </nav>
-      </footer>
+      <SiteFooter text={content.footer?.text} />
     </div>
   );
 }
@@ -495,6 +479,24 @@ export default function LandingPage() {
     document.addEventListener('click', onClick);
     return () => document.removeEventListener('click', onClick);
   }, []);
+
+  // Desde Contacto o Trabaja con nosotros el menú pide una parte del inicio.
+  // Se espera al catálogo, que empuja lo de abajo; si no llega, se va igual.
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const goTo = state?.goTo || '';
+  useEffect(() => {
+    if (!goTo) return undefined;
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries += 1;
+      if (!document.querySelector('.so-sizes') && tries < 40) return;
+      clearInterval(timer);
+      document.getElementById(goTo)?.scrollIntoView({ block: 'start' });
+      navigate('/', { replace: true, state: null });
+    }, 100);
+    return () => clearInterval(timer);
+  }, [goTo, navigate]);
 
   const resolved = useMemo(() => content || DEFAULT_HOME, [content]);
   return <LandingContent content={resolved} />;

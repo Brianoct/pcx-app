@@ -232,3 +232,55 @@
   .lp.is-shop .so-bar .so-buy > div { flex: none; width: 460px; }
   .lp.is-shop .so-bar .so-buy button { height: 54px; }
 }
+
+/* Menú, oferta y pie alineados con el contenido */
+.lp.is-shop .lp-footer { padding-inline: max(18px, calc((100% - 1120px) / 2)); }
+.lp.is-shop .lp-footer-links a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (min-width: 961px) {
+  .lp.is-shop .landing-top.public-nav.is-dark, .lp.is-shop .shop-offer { padding-inline: max(24px, calc((100% - 1120px) / 2)); }
+}
+
+/* Contacto y Trabaja con nosotros: el mismo estilo del inicio */
+.lp.is-shop.is-page { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: 0; }
+.lp.is-shop.is-page main { flex: 1; background: var(--so-ink); }
+.lp.is-shop.is-page .so-btn { box-sizing: border-box; }
+.lp.is-shop.is-page .so-btn.is-line { background: #fff; color: var(--so-ink); box-shadow: inset 0 0 0 1.5px var(--so-ink); }
+.lp.is-shop.is-page .so-btn.is-line:hover { background: var(--so-alt); }
+.lp.is-shop.is-page .public-nav.is-dark { background: var(--so-ink); }
+.lp.is-shop.is-page .public-nav.is-dark .public-nav-wa.is-pill, .lp.is-shop.is-page .public-nav.is-dark .public-nav-wa.is-pill:hover { background: var(--so-red); box-shadow: none; }
+.lp.is-shop.is-page .pg-head { padding-bottom: 20px; padding-top: 6px; }
+.lp.is-shop.is-page .pg-first { padding-top: 0; }
+.lp.is-shop .pg-back::before { content: ''; width: 8px; height: 8px; margin: 0 8px 0 2px; border: solid currentColor; border-width: 0 0 2.4px 2.4px; transform: rotate(45deg); }
+.lp.is-shop .pg-head h1 { margin: 6px 0 8px; font-size: clamp(2rem, 5cqw, 3rem); line-height: 1.05; }
+.lp.is-shop .pg-intro { max-width: 60ch; font-size: 1.05rem; line-height: 1.5; color: var(--so-mut); }
+.lp.is-shop .pg-inline { display: inline-flex; margin-top: 14px; }
+.lp.is-shop .pg-actions, .lp.is-shop .pg-cards { display: grid; gap: 12px; }
+.lp.is-shop .pg-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px; border-radius: 14px; background: #fff; font-size: 0.98rem; line-height: 1.5; }
+.lp.is-shop .pg-card h3 { font-size: 1.2rem; }
+.lp.is-shop .pg-card p b { display: block; }
+.lp.is-shop .pg-card .so-link { margin: auto 0 -8px; font-size: 1rem; }
+.lp.is-shop .pg-card .so-btn { width: 100%; margin-top: 8px; }
+.lp.is-shop .pg-card dl { width: 100%; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.lp.is-shop .pg-card dt { font-weight: 700; }
+.lp.is-shop .pg-card dd { margin: 0; }
+.lp.is-shop .pg-card ul { display: flex; flex-direction: column; gap: 4px; padding-left: 20px; list-style: disc; }
+.lp.is-shop .pg-meta { color: var(--so-mut); font-weight: 600; }
+.lp.is-shop .pg-text { white-space: pre-line; }
+.lp.is-shop .pg-faq details { border-top: 1px solid #c9cdd4; }
+.lp.is-shop .pg-faq summary { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; padding: 8px 0; box-sizing: border-box; line-height: 1.35; font-weight: 700; cursor: pointer; list-style: none; }
+.lp.is-shop .pg-faq summary::-webkit-details-marker { display: none; }
+.lp.is-shop .pg-faq summary::after { content: '+'; font-size: 1.5rem; font-weight: 400; line-height: 1; }
+.lp.is-shop .pg-faq details[open] summary::after { content: '−'; }
+.lp.is-shop .pg-faq p { max-width: 65ch; padding-bottom: 16px; line-height: 1.5; color: var(--so-mut); }
+.lp.is-shop .pg-close p { margin: 0 0 16px; color: #d5d9e0; line-height: 1.5; }
+.lp.is-shop .pg-close .so-btn { max-width: 320px; }
+@media (min-width: 720px) {
+  .lp.is-shop .pg-actions { grid-template-columns: repeat(2, minmax(0, 340px)); }
+  .lp.is-shop .pg-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lp.is-shop .pg-cards.is-wide { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); max-width: 1120px; }
+  .lp.is-shop .pg-card .so-btn { width: auto; }
+}
+@media (min-width: 900px) {
+  .lp.is-shop.is-page section.pg-head { padding: 20px 24px 28px; }
+  .lp.is-shop.is-page section.pg-first { padding: 0 24px 48px; }
+}

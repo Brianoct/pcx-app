@@ -1,15 +1,13 @@
-// Página pública de contacto del sitio principal. Desde aquí se llega a la
-// página de convocatorias ("Trabaja con nosotros"). El número, las tiendas y el
-// horario son los mismos del inicio: se cambian una sola vez, en Sitio web.
+// Página pública de contacto. El número, las tiendas, el horario y las
+// preguntas son los mismos del inicio: se cambian una sola vez, en Sitio web.
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import PublicNav from './PublicNav';
-import TeamLink from './TeamLink';
+import PublicPage from './PublicPage';
 import { apiRequest } from './apiClient';
 import { DEFAULT_HOME } from './siteDefaults';
+import { mapUrl, phoneText } from './siteNav';
 
-const WHATSAPP_MESSAGE = 'Hola PCX, quiero conocer sus productos de organización.';
-const phoneText = (number) => (/^591\d{8}$/.test(number) ? `+591 ${number.slice(3, 6)} ${number.slice(6)}` : `+${number}`);
+const WHATSAPP_MESSAGE = 'Hola PCX, tengo una consulta.';
 
 export default function ContactPage() {
   const [content, setContent] = useState(DEFAULT_HOME);
@@ -23,75 +21,60 @@ export default function ContactPage() {
   const number = String(content.whatsapp?.number || '').replace(/\D/g, '');
   const stores = ((content.sections || []).find((section) => section?.type === 'facts')?.stores?.items || []).filter((store) => store?.city);
   const hours = (Array.isArray(content.hours) ? content.hours : []).filter((row) => row?.days);
+  const questions = (Array.isArray(content.info) ? content.info : []).filter((row) => row?.q && row?.a);
   return (
-    <div className="public-page">
-      <PublicNav />
-
-      <main className="public-main">
-        <p className="landing-eyebrow">Contacto</p>
-        <h1 className="public-title">Hablemos</h1>
-        <p className="landing-sub">
-          Estamos en Cochabamba y Santa Cruz (Bolivia).
-          Escríbenos y te respondemos en el día.
-        </p>
-
-        <div className="public-cards">
-          <a
-            className="public-card"
-            href={`https://wa.me/${number}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <span className="public-card-icon">💬</span>
-            <span className="public-card-title">WhatsApp</span>
-            <span className="public-card-text">{phoneText(number)} — ventas y consultas</span>
-          </a>
-
-          {/* Llamada directa: funciona sin WhatsApp Web (en el celular abre el marcador). */}
-          <a className="public-card" href={`tel:+${number}`}>
-            <span className="public-card-icon">📞</span>
-            <span className="public-card-title">Llamar</span>
-            <span className="public-card-text">{phoneText(number)} — toca para llamar</span>
-          </a>
-
-          <div className="public-card">
-            <span className="public-card-icon">🕗</span>
-            <span className="public-card-title">Horario de atención</span>
-            <span className="public-card-text public-card-lines">
-              {hours.map((h, i) => (
-                <span key={i}><strong>{h.days}:</strong> {h.hours}</span>
-              ))}
-            </span>
+    <PublicPage
+      title="Contacto" intro="Escríbenos y te respondemos en el día." footerText={content.footer?.text}
+      close={{ title: '¿Ya sabes qué quieres?', text: 'Elige color y medida, mira el precio y envía tu pedido.', action: 'Ver tableros y precios' }}
+    >
+      <section className="so-below is-plain pg-first">
+        <div className="so-wide">
+          <div className="pg-actions">
+            <a className="so-btn is-red is-big" href={`https://wa.me/${number}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`} target="_blank" rel="noopener noreferrer">Escribir por WhatsApp</a>
+            <a className="so-btn is-line is-big" href={`tel:+${number}`}>Llamar al {phoneText(number)}</a>
           </div>
-
-          {stores.map((store, i) => (
-            <a key={i} className="public-card" href={store.maps || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${store.address}, ${store.city}, Bolivia`)}`} target="_blank" rel="noopener noreferrer">
-              <span className="public-card-icon">📍</span>
-              <span className="public-card-title">{[store.kind, store.city].filter(Boolean).join(' · ')}</span>
-              <span className="public-card-text">
-                {store.address}
-                <br />
-                <span className="public-card-link">Cómo llegar en Google Maps →</span>
-              </span>
-            </a>
-          ))}
-
-          <Link className="public-card is-careers" to="/carreras">
-            <span className="public-card-icon">🛠️</span>
-            <span className="public-card-title">Trabaja con nosotros</span>
-            <span className="public-card-text">
-              Mira las convocatorias abiertas y súmate al equipo PCX →
-            </span>
-          </Link>
         </div>
-      </main>
+      </section>
 
-      <footer className="landing-footer">
-        <span>PCX · Hecho en Bolivia</span>
-        <span className="landing-footer-dot">·</span>
-        <span>Cochabamba · Santa Cruz</span>
-        <TeamLink className="landing-footer-login" before={<span className="landing-footer-dot">·</span>} />
-      </footer>
-    </div>
+      <section className="so-below">
+        <div className="so-wide">
+          <h2>Visítanos</h2>
+          <div className="pg-cards">
+            {stores.map((store, i) => (
+              <div className="pg-card" key={i}>
+                <h3>{store.city}</h3>
+                <p>{store.kind && <b>{store.kind}</b>}{store.address}</p>
+                <a className="so-link" href={mapUrl(store)} target="_blank" rel="noopener noreferrer">Cómo llegar</a>
+              </div>
+            ))}
+            {hours.length > 0 && (
+              <div className="pg-card">
+                <h3>Horario</h3>
+                <dl>{hours.map((row, i) => <div key={i}><dt>{row.days}</dt><dd>{row.hours}</dd></div>)}</dl>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {questions.length > 0 && (
+        <section className="so-below is-plain">
+          <div className="so-wide">
+            <h2>Preguntas frecuentes</h2>
+            <div className="pg-faq">
+              {questions.map((row, i) => <details key={i}><summary>{row.q}</summary><p>{row.a}</p></details>)}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="so-below">
+        <div className="so-wide">
+          <h2>¿Buscas trabajo?</h2>
+          <p className="pg-intro">Mira las convocatorias abiertas o déjanos tus datos.</p>
+          <Link className="so-btn is-line pg-inline" to="/carreras">Trabaja con nosotros</Link>
+        </div>
+      </section>
+    </PublicPage>
   );
 }
