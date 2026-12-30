@@ -109,6 +109,18 @@ export const currentBoard = (cart, items, line) => {
     || featuredBoard(items, line)
     || boards[0] || null;
 };
+// Un pedido guardado puede traer productos que ya no están en la web: los que
+// tienen diseño nuevo pasan a él y los demás se quitan. Si no, se enviarían sin
+// que el cliente los vea.
+export const tidyCart = (cart, items) => {
+  const now = (sku) => (items.find((item) => item.sku === sku) || items.find((item) => item.replaces === sku))?.sku || '';
+  const tidy = (part) => {
+    const qty = {};
+    Object.entries(part.qty || {}).forEach(([sku, n]) => { const to = now(sku); if (to) qty[to] = clean((qty[to] || 0) + n); });
+    return { ...part, qty, board: part.board ? now(part.board) : '' };
+  };
+  return { ...tidy(cart), stash: Object.fromEntries(Object.entries(cart.stash || {}).map(([key, part]) => [key, tidy(part)])) };
+};
 // Lo que se pide de verdad: lo agregado más el tablero elegido, que cuenta
 // aunque nadie lo haya «agregado».
 export const orderQty = (cart, board) => (board && !cart.noBoard && !(cart.qty[board.sku] > 0) ? { [board.sku]: 1, ...cart.qty } : { ...cart.qty });

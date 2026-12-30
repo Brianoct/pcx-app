@@ -10,7 +10,7 @@ import { trackEvent } from './publicEvents';
 import { imageSrc } from './siteMedia';
 import {
   addAnotherBoard, addBoardBack, currentBoard, currentLine, familyTitle, groupAccessories, itemColor, itemTitle, matchBoardColor, orderQty, orderSummary,
-  orderedAccessories, pickBoard, sameColor, setItemQty, shownVariant, shortSize, sizeHint, sizeKey, stashedUnits, switchLine
+  orderedAccessories, pickBoard, sameColor, setItemQty, shownVariant, tidyCart, shortSize, sizeHint, sizeKey, stashedUnits, switchLine
 } from './siteOrder';
 import {
   LINES, buildMessage, cartLines, cartTotals, clientNote, emptyCart, formatBs, giftProgress, groupBoards, helpMessage, inLine,
@@ -90,7 +90,9 @@ export default function SiteShop({ content, section, preview = false, campaign =
         setItems(all);
         // Enlace directo a un producto (anuncios): ?p=T9495N deja elegido ese
         // tablero; un accesorio o combo abre su ficha.
-        const wanted = all.find((item) => item.sku === String(new URLSearchParams(window.location.search).get('p') || '').toUpperCase());
+        const asked = String(new URLSearchParams(window.location.search).get('p') || '').toUpperCase();
+        const wanted = asked ? all.find((item) => item.sku === asked) || all.find((item) => item.replaces === asked) : null;
+        if (all.length > 0) setCart((prev) => tidyCart(prev, all));
         if (!wanted) return;
         setCart((prev) => {
           const from = currentLine(prev, all);

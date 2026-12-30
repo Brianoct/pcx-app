@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addAnotherBoard, addBoardBack, colorInfo, currentBoard, currentLine, familyTitle, groupAccessories, itemTitle, matchBoardColor, needsFor, orderMissing, orderQty, orderSummary, orderedAccessories,
-  pickBoard, setItemQty, shownVariant, stashedUnits, suggestedBoard, switchLine
+  pickBoard, setItemQty, shownVariant, stashedUnits, suggestedBoard, switchLine, tidyCart
 } from './siteOrder';
 import { cartLines, cartTotals, emptyCart, formatBs, loadCart, quotePayload, requestFor, saveCart, savedQuoteFor } from './siteShop';
 
@@ -80,6 +80,14 @@ describe('pedido del inicio nuevo', () => {
     saveCart(storage, cart);
     const back = switchLine(loadCart(storage), 'armonia', 'acero');
     expect(orderQty(back, at(back))).toEqual({ T6195R: 1, M08N: 1 });
+  });
+
+  it('un pedido guardado pasa al diseño nuevo y suelta lo que ya no se vende', () => {
+    const now = [...items, { ...board('T1099N-27', 'Tablero 10x99 Negro 27', 105, 122), replaces: 'T1099N' }];
+    const cart = { ...emptyCart(), board: 'T1099N', qty: { T1099N: 2, 'T1099N-27': 1, T9495PL: 1, M08N: 1 }, stash: { armonia: { qty: { T4764B: 1, OTRO: 3 }, board: 'OTRO', noBoard: false } } };
+    const next = tidyCart(cart, now);
+    expect([next.board, next.qty]).toEqual(['T1099N-27', { 'T1099N-27': 3, M08N: 1 }]);
+    expect(next.stash.armonia).toEqual({ qty: { T4764B: 1 }, board: '', noBoard: false });
   });
 
   it('se guarda el tablero elegido aunque nadie lo haya agregado, y un reintento usa la misma clave', () => {
