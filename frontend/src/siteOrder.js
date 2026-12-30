@@ -1,0 +1,207 @@
+// Pedido del inicio nuevo: el tablero elegido arriba ya es el pedido, y los
+// accesorios se le suman. Sin React, para poder probarlo solo.
+import {
+  LINES, OTHER_CITY, colorOf, deliveryMode, deliveryReady, displayName, featuredBoard, groupBoards, inLine, isAccessory, isBoard,
+  lineDef, parseSize, validName, validPhone
+} from './siteShop';
+
+// ── Colores y medidas ──────────────────────────────────────────────────────
+const COLORS = [
+  { match: /azul\s*petr/i, label: 'Azul petróleo', hex: '#0b5a7e' },
+  { match: /amarill/i, label: 'Amarillo', hex: '#f7c600' },
+  { match: /blanc/i, label: 'Blanco', hex: '#ffffff' },
+  { match: /negr/i, label: 'Negro', hex: '#1d1e20' },
+  { match: /roj/i, label: 'Rojo', hex: '#d8101c' }
+];
+// Un color que no conocemos se muestra con su nombre y sin inventar el tono.
+export const colorInfo = (raw) => {
+  const found = COLORS.find((color) => color.match.test(String(raw || '')));
+  return found ? { label: found.label, hex: found.hex } : { label: String(raw || '').trim() || 'Único', hex: '' };
+};
+export const sizeKey = (item) => { const size = parseSize(item?.name); return size ? `${size.w}x${size.h}` : String(item?.sku || ''); };
+export const shortSize = (item) => { const size = parseSize(item?.name); return size ? `${size.w} × ${size.h}` : displayName(item); };
+// "Tablero 94 × 95 negro": el nombre corto del tablero en el pedido.
+export const boardTitle = (item) => (item ? `Tablero ${shortSize(item)} ${colorInfo(colorOf(item.name)).label.toLowerCase()}`.trim() : '');
+// El catálogo dice «Llave Grande Negro» y un cliente entiende que vendemos la
+// llave. Aquí se nombra por lo que es; el pedido guardado y el mensaje llevan
+// el nombre y el código del catálogo.
+const HOLDERS = [
+  [/^repisa\s*\/\s*rollo/i, 'Repisa con porta rollo'],
+  [/^llave/i, 'Porta llaves'], [/^desarmador/i, 'Porta desarmadores'], [/^amoladora/i, 'Porta amoladora'], [/^martillo/i, 'Porta martillo']
+];
+const accessoryTitle = (item) => {
+  const name = displayName(item).replace(/\s+negr[oa]\b/i, '');
+  const found = HOLDERS.find(([match]) => match.test(name));
+  const text = found ? name.replace(found[0], found[1]) : name;
+  return text.replace(/\b(Grande|Pequeñ[oa]|Cromo|Inox|Blanc[oa])\b/g, (word) => word.toLowerCase());
+};
+export const itemTitle = (item) => (isBoard(item) ? boardTitle(item) : item?.is_combo ? displayName(item) : accessoryTitle(item));
+
+const SIZE_HINTS = {
+  '94x95': 'Uno alcanza para el garaje de una casa.',
+  '61x95': 'Pon dos juntos para el garaje de una casa.',
+  '10x99': 'Para escobas, trapeadores, trapos o mochilas.',
+  '47x64': 'Para escritorio, cocina o entrada.',
+  '64x64': 'Para escritorio, cocina o entrada.'
+};
+export const sizeHint = (item) => SIZE_HINTS[sizeKey(item)] || '';
+
+// ── Pedido ─────────────────────────────────────────────────────────────────
+// Línea a la vista: la elegida; si no, la de lo que ya hay en el pedido; si
+// no, la primera con productos.
+export const currentLine = (cart, items) => {
+  const has = (key) => items.some((item) => item.product_line === key);
+  if (lineDef(cart.line) && has(cart.line)) return cart.line;
+  const inCart = items.find((item) => cart.qty[item.sku] > 0 && lineDef(item.product_line));
+  return inCart?.product_line || LINES.find((def) => has(def.key))?.key || '';
+};
+// El tablero elegido: el que tocó el cliente, el que ya estaba en su pedido o
+// el que se muestra de entrada.
+export const currentBoard = (cart, items, line) => {
+  const boards = items.filter((item) => isBoard(item) && inLine(item, line));
+  return boards.find((item) => item.sku === cart.board)
+    || boards.find((item) => cart.qty[item.sku] > 0)
+    || featuredBoard(items, line)
+    || boards[0] || null;
+};
+// Lo que se pide de verdad: lo agregado más el tablero elegido, que cuenta
+// aunque nadie lo haya «agregado».
+export const orderQty = (cart, board) => (board && !cart.noBoard && !(cart.qty[board.sku] > 0) ? { [board.sku]: 1, ...cart.qty } : { ...cart.qty });
+
+const clean = (value) => Math.max(0, Math.min(999, Math.floor(Number(value) || 0)));
+const comboHasBoard = (combo, items) => (combo?.items || []).some((part) => {
+  const item = items.find((entry) => entry.sku === String(part.sku || '').toUpperCase());
+  return item && isBoard(item);
+});
+
+// Cambiar de color o medida cambia el tablero del pedido y conserva cuántos eran.
+export const pickBoard = (cart, current, sku) => {
+  if (!current || current.sku === sku) return { ...cart, board: sku };
+  const qty = { ...cart.qty };
+  const units = qty[current.sku] || 0;
+  if (units > 0) { delete qty[current.sku]; qty[sku] = clean((qty[sku] || 0) + units); }
+  return { ...cart, qty, board: sku };
+};
+export const addBoardBack = (cart, board) => ({ ...cart, noBoard: false, board: board?.sku || cart.board });
+
+// Cantidad de cualquier producto del pedido, tablero incluido.
+export const setItemQty = (cart, items, board, sku, value) => {
+  const item = items.find((entry) => entry.sku === sku);
+  if (!item) return cart;
+  const n = clean(value);
+  const qty = { ...cart.qty };
+  if (n > 0) qty[sku] = n; else delete qty[sku];
+  const next = { ...cart, qty };
+  if (isBoard(item)) {
+    if (n > 0) return { ...next, noBoard: false, board: cart.board || board?.sku || sku };
+    if (board?.sku !== sku) return next;
+    // Se quitó el tablero elegido: si hay otro en el pedido, pasa a ser ese.
+    const other = items.find((entry) => isBoard(entry) && qty[entry.sku] > 0);
+    return other ? { ...next, board: other.sku } : { ...next, noBoard: true };
+  }
+  // Un combo que ya trae su tablero reemplaza al que solo estaba de muestra.
+  if (n > 0 && item.is_combo && !cart.board && board && !(qty[board.sku] > 0) && comboHasBoard(item, items)) next.noBoard = true;
+  // Sin nada más en el pedido, vuelve el tablero que se está mirando.
+  if (Object.keys(qty).length === 0) next.noBoard = false;
+  return next;
+};
+// Otro tablero además del elegido (el elegido queda fijado en el pedido).
+export const addAnotherBoard = (cart, board, sku) => {
+  const qty = orderQty(cart, board);
+  qty[sku] = clean((qty[sku] || 0) + 1);
+  return { ...cart, qty, noBoard: false, board: cart.noBoard ? sku : (cart.board || board?.sku || sku) };
+};
+
+// Cada línea guarda lo suyo: ir a mirar la otra no borra nada. Un pedido
+// nunca mezcla Acero con Armonía.
+export const switchLine = (cart, from, to) => {
+  if (from === to) return { ...cart, line: to };
+  const stash = { ...(cart.stash || {}) };
+  if (from) stash[from] = { qty: cart.qty, board: cart.board, noBoard: cart.noBoard };
+  const back = stash[to] || { qty: {}, board: '', noBoard: false };
+  delete stash[to];
+  return { ...cart, stash, line: to, qty: back.qty, board: back.board, noBoard: back.noBoard };
+};
+// Productos que esperan en la otra línea (para avisarlo en el pedido).
+export const stashedUnits = (cart, line) => Object.entries(cart.stash || {})
+  .filter(([key]) => key !== line)
+  .reduce((sum, [, part]) => sum + Object.values(part.qty || {}).reduce((a, b) => a + b, 0), 0);
+
+// "Tablero 94 × 95 negro + 2 accesorios"
+export const orderSummary = (lines) => {
+  if (lines.length === 0) return 'Elige un tablero o un accesorio';
+  const boards = lines.filter((line) => isBoard(line.item));
+  const rest = lines.filter((line) => !isBoard(line.item));
+  const count = (list) => list.reduce((sum, line) => sum + line.qty, 0);
+  const extras = count(rest);
+  const boardUnits = count(boards);
+  const first = boardUnits === 0 ? ''
+    : boards.length === 1 ? `${boardUnits > 1 ? `${boardUnits} × ` : ''}${boardTitle(boards[0].item)}`
+      : `${boardUnits} tableros`;
+  const names = rest.every((line) => line.item.is_combo) ? ['combo', 'combos'] : rest.some((line) => line.item.is_combo) ? ['producto', 'productos'] : ['accesorio', 'accesorios'];
+  if (!first) return `${extras} ${names[extras === 1 ? 0 : 1]}, sin tablero`.replace(/(combos?), sin tablero/, '$1');
+  return extras === 0 ? `${first}, sin accesorios` : `${first} + ${extras} ${names[extras === 1 ? 0 : 1]}`;
+};
+
+// ── «No sé qué necesito» ───────────────────────────────────────────────────
+// Lo que la gente tiene y el accesorio que lo sostiene. Solo se ofrece lo que
+// está en el catálogo.
+const NEEDS = {
+  acero: [
+    { key: 'llaves', label: 'Llaves', skus: ['L40N', 'L22N'] },
+    { key: 'desarmadores', label: 'Desarmadores', skus: ['D40N', 'D22N'] },
+    { key: 'amoladora', label: 'Amoladora', skus: ['A15N'] },
+    { key: 'martillo', label: 'Martillo', skus: ['M08N'] },
+    { key: 'aceites', label: 'Aceites y frascos', skus: ['R40N', 'R25N'] },
+    { key: 'sueltas', label: 'Cosas sueltas', skus: ['C15N'] },
+    { key: 'alicates', label: 'Alicates y más', skus: ['G05C', 'G10C'] },
+    { key: 'rollo', label: 'Rollo de papel', skus: ['RR15N'] }
+  ],
+  armonia: [
+    { key: 'chicas', label: 'Cosas chicas', skus: ['B11BP'] },
+    { key: 'bolsos', label: 'Llaves y bolsos', skus: ['G05B'] },
+    { key: 'papel', label: 'Rollo de papel', skus: ['PR20B'] }
+  ]
+};
+export const needsFor = (items, line) => (NEEDS[line] || [])
+  .map((need) => ({ ...need, item: need.skus.map((sku) => items.find((entry) => entry.sku === sku)).find(Boolean) }))
+  .filter((need) => need.item);
+// Medida sugerida: hasta 3 cosas entran en el tablero mediano; con 4 o más, el
+// grande. En Armonía se empieza por el chico. Siempre se puede cambiar.
+export const suggestedSize = (line, count) => (line === 'armonia' ? '47x64' : count >= 4 ? '94x95' : '61x95');
+export const suggestedBoard = (items, line, count, like = null) => {
+  const groups = groupBoards(items, line);
+  const group = groups.find((entry) => entry.key === suggestedSize(line, count)) || groups[0];
+  if (!group) return null;
+  return sameColor(group, like);
+};
+// El mismo color en otra medida; si esa medida no lo tiene, el primero.
+export const sameColor = (group, like) => {
+  const wanted = like ? colorInfo(colorOf(like.name)).label : '';
+  return group.variants.find((item) => colorInfo(item.color).label === wanted) || group.variants[0];
+};
+
+// Accesorios de la línea, primero los que resuelven algo conocido y los más vendidos.
+export const orderedAccessories = (items, line) => {
+  const needs = needsFor(items, line).map((need) => need.item.sku);
+  const rank = (item) => {
+    const at = needs.indexOf(item.sku);
+    return (item.best_seller_rank > 0 ? item.best_seller_rank : 20) + (at >= 0 ? at / 10 : 50);
+  };
+  return items.filter((item) => isAccessory(item) && inLine(item, line)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+};
+
+// ── Envío del pedido ───────────────────────────────────────────────────────
+// Lo primero que falta, dicho en una frase, y dónde está.
+export const orderMissing = (cart) => {
+  if (!cart.invoice) return { field: 'invoice', text: 'Elige con o sin factura.' };
+  if (!deliveryReady(cart)) {
+    if (deliveryMode(cart) === 'entrega') {
+      return cart.city === OTHER_CITY ? { field: 'place', text: 'Escribe a qué ciudad lo enviamos.' } : { field: 'city', text: 'Elige a qué ciudad lo enviamos.' };
+    }
+    return { field: 'how', text: 'Elige cómo lo recibes.' };
+  }
+  if (!validName(cart.name)) return { field: 'name', text: 'Escribe tu nombre.' };
+  if (!validPhone(cart.phone)) return { field: 'phone', text: 'Escribe tu celular completo.' };
+  return null;
+};

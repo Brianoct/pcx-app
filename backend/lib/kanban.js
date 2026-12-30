@@ -1,6 +1,6 @@
 const { pool } = require('../db');
 const { ACTIVE_INVENTORY_SCOPES } = require('./inventory');
-const { ensureProductCatalogReady } = require('./products');
+const { ensureProductCatalogReady, isRetiredSku } = require('./products');
 const { normalizeText } = require('./rbac');
 
 // Board (display) order. 'planificacion' is where new cards pile up (quantity
@@ -243,6 +243,8 @@ const syncProductionKanbanFromInventory = async () => {
   const activeKeys = [];
   for (const product of productsRes.rows || []) {
     const sku = String(product.sku || '').toUpperCase();
+    // Lo que ya no se fabrica no se repone (las órdenes ya empezadas siguen).
+    if (isRetiredSku(sku)) continue;
     const productName = String(product.name || sku).trim() || sku;
     const configuredStartRaw = routeBySku.get(sku);
     // Resale items are not produced; they will live on the purchasing board.

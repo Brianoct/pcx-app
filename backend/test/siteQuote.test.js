@@ -14,11 +14,13 @@ const fakeDb = ({ failInsertOnce = false } = {}) => {
   const products = [
     { sku: 'T9495N', name: 'Tablero 94x95 Negro', sf_price: '450.00', cf_price: '522.00', is_active: true },
     { sku: 'G05C', name: 'Gancho 5cm Inox x12', sf_price: '82.00', cf_price: null, is_active: true },
+    { sku: 'T9495PL', name: 'Tablero 94x95 Plomo', sf_price: '450.00', cf_price: '522.00', is_active: true },
     { sku: 'VIEJO', name: 'Descontinuado', sf_price: '10.00', cf_price: '12.00', is_active: false }
   ];
   const combos = [
     { id: 1, name: 'Taller de ejemplo', sf_price: '600.00', cf_price: '696.00', items: [{ sku: 'T9495N', quantity: 1 }, { sku: 'G05C', quantity: 2 }] },
-    { id: 2, name: 'Combo vacío', sf_price: '100.00', cf_price: '116.00', items: [] }
+    { id: 2, name: 'Combo vacío', sf_price: '100.00', cf_price: '116.00', items: [] },
+    { id: 3, name: 'Combo con Plomo', sf_price: '500.00', cf_price: '580.00', items: [{ sku: 'T9495PL', quantity: 1 }] }
   ];
   return {
     state,
@@ -90,8 +92,8 @@ test('si falla al guardar se deshace todo y el reintento guarda una sola vez', a
   assert.deepEqual([db.state.quotes.length, saved.duplicate], [1, false]);
 });
 
-test('producto inactivo, inexistente o combo sin componentes: se rechaza entero y dice cuáles', async () => {
-  for (const sku of ['VIEJO', 'NOEXISTE', 'COMBO_2', 'COMBO_99']) {
+test('producto inactivo, inexistente o combo sin componentes o Plomo (ya no se fabrica): se rechaza entero y dice cuáles', async () => {
+  for (const sku of ['VIEJO', 'NOEXISTE', 'COMBO_2', 'COMBO_99', 'T9495PL', 'COMBO_3']) {
     const db = fakeDb();
     await assert.rejects(createSiteQuote(db, order({ items: [{ sku: 'T9495N', qty: 1 }, { sku, qty: 1 }] })), (err) => err.statusCode === 409 && err.unavailable.join() === sku);
     assert.equal(db.state.quotes.length, 0);

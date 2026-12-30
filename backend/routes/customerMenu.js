@@ -8,7 +8,7 @@ const { pool } = require('../db');
 const { authenticateToken } = require('../lib/authMiddleware');
 const { CUSTOMER_MENU_CATEGORIES, CUSTOMER_MENU_IMAGE_ALLOWED_EXTENSIONS, CUSTOMER_MENU_IMAGE_DIR, CUSTOMER_MENU_IMAGE_MIME_TO_EXT, CUSTOMER_MENU_TOKEN_PURPOSE, LEGACY_MENU_IMAGE_DIR, ensureCustomerMenuImageDir, getCatalogImageAbsolutePath, normalizeCatalogImageUrl, resolveCatalogLocalImagePath, rewriteLegacyMenuImagePath, toCustomerMenuImageAbsoluteUrl } = require('../lib/customerMenu');
 const { resolveInventoryScopeByCity } = require('../lib/inventory');
-const { inferProductMenuCategory, loadProductCatalogRows, normalizeProductSku } = require('../lib/products');
+const { inferProductMenuCategory, isRetiredSku, loadProductCatalogRows, normalizeProductSku } = require('../lib/products');
 const { parseAndNormalizeQuoteRows } = require('../lib/quotes');
 const { campaignStamp } = require('../lib/quoteCampaign');
 const { campaignPricing, loadSiteCampaigns, publicCampaign } = require('../lib/siteCampaign');
@@ -254,6 +254,7 @@ router.get('/api/public/menu/:shareToken', async (req, res) => {
     const defaultStore = cityScope?.canonical || 'Cochabamba';
     const productRows = await loadProductCatalogRows({ includeInactive: false });
     const products = productRows
+      .filter((row) => !isRetiredSku(row.sku))
       .map((row) => ({
         sku: String(row.sku || '').toUpperCase(),
         name: String(row.name || '').trim(),
@@ -429,7 +430,7 @@ router.post('/api/public/menu/:shareToken/order', publicOrderLimiter, async (req
          AND is_active = TRUE`,
       [skus]
     );
-    if (productsRes.rowCount !== skus.length) {
+    if (productsRes.rowCount !== skus.length || skus.some(isRetiredSku)) {
       return res.status(400).json({ error: 'Uno o más productos ya no están disponibles' });
     }
     const productsBySku = new Map(

@@ -7,12 +7,12 @@ export const PARTS = [
   { key: 'whatsapp', label: 'WhatsApp y pie de página', at: 'top' },
   { key: 'holidays', label: 'Navidad y Año Nuevo', at: 'top', until: HOLIDAYS_END },
   { key: 'quote', label: 'Pedido en línea', at: 'cotizar' },
+  { key: 'gallery', label: 'Talleres reales', at: 'galeria', canHide: true },
+  { key: 'testimonials', label: 'Opiniones de clientes', at: 'testimonios', canHide: true },
   { key: 'guide', label: 'Cómo elegir', at: 'elegir' },
   { key: 'video', label: 'Video', at: 'video', canHide: true },
-  { key: 'gallery', label: 'Talleres reales', at: 'galeria', canHide: true },
   { key: 'info', label: 'Envíos, pagos y entregas', at: 'info' },
-  { key: 'stores', label: 'Tiendas y horario', at: 'tiendas' },
-  { key: 'testimonials', label: 'Opiniones de clientes', at: 'testimonios', canHide: true }
+  { key: 'stores', label: 'Tiendas y horario', at: 'tiendas' }
 ];
 export const visibleParts = (now = Date.now()) => PARTS.filter((part) => !part.until || now < part.until);
 

@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addAnotherBoard, addBoardBack, colorInfo, currentBoard, currentLine, itemTitle, needsFor, orderMissing, orderQty, orderSummary, orderedAccessories,
+  pickBoard, setItemQty, stashedUnits, suggestedBoard, switchLine
+} from './siteOrder';
+import { cartLines, cartTotals, emptyCart, formatBs, loadCart, quotePayload, requestFor, saveCart, savedQuoteFor } from './siteShop';
+
+const board = (sku, name, price, cf, line = 'acero') => ({ sku, name, price, price_cf: cf, product_type: 'tablero', product_line: line });
+const extra = (sku, name, price, cf, line = 'acero') => ({ sku, name, price, price_cf: cf, product_type: 'accesorio', product_line: line });
+const items = [
+  board('T9495N', 'Tablero 94x95 Negro', 450, 522), board('T9495R', 'Tablero 94x95 Rojo', 450, 522),
+  board('T6195N', 'Tablero 61x95 Negro', 330, 383), board('T6195R', 'Tablero 61x95 Rojo', 330, 383),
+  board('T4764B', 'Tablero 47x64 Blanco', 220, 255, 'armonia'), board('T6464B', 'Tablero 64x64 Blanco', 285, 330, 'armonia'),
+  extra('L40N', 'Llave Grande Negro', 54, 63), extra('M08N', 'Martillo Negro', 54, 63), extra('RR15N', 'Repisa/Rollo Negro', 54, 63),
+  extra('B11BP', 'Bandeja Pequeña Blanca', 34, 39, 'armonia'),
+  { sku: 'COMBO_1', name: 'Taller (Combo)', price: 600, price_cf: 696, is_combo: true, product_type: 'combo', product_line: 'acero', items: [{ sku: 'T9495N', quantity: 1 }] }
+];
+const at = (cart) => currentBoard(cart, items, currentLine(cart, items));
+const linesOf = (cart) => cartLines({ ...cart, qty: orderQty(cart, at(cart)) }, items);
+
+describe('pedido del inicio nuevo', () => {
+  it('el tablero que se ve ya es el pedido, sin agregarlo', () => {
+    const cart = emptyCart();
+    expect(at(cart).sku).toBe('T9495N');
+    expect(orderQty(cart, at(cart))).toEqual({ T9495N: 1 });
+    expect(orderSummary(linesOf(cart))).toBe('Tablero 94 × 95 negro, sin accesorios');
+  });
+
+  it('cambiar color o medida cambia el tablero y conserva la cantidad y los accesorios', () => {
+    let cart = setItemQty(emptyCart(), items, at(emptyCart()), 'L40N', 2);
+    cart = setItemQty(cart, items, at(cart), 'T9495N', 3);
+    cart = pickBoard(cart, at(cart), 'T6195R');
+    expect(orderQty(cart, at(cart))).toEqual({ L40N: 2, T6195R: 3 });
+    expect(cartTotals(linesOf(cart))).toEqual({ units: 5, sf: 1098, cf: 1275 });
+    expect(orderSummary(linesOf(cart))).toBe('3 × Tablero 61 × 95 rojo + 2 accesorios');
+  });
+
+  it('se puede pedir solo accesorios y volver a sumar el tablero', () => {
+    let cart = setItemQty(emptyCart(), items, at(emptyCart()), 'M08N', 1);
+    cart = setItemQty(cart, items, at(cart), 'T9495N', 0);
+    expect(orderQty(cart, at(cart))).toEqual({ M08N: 1 });
+    expect(orderSummary(linesOf(cart))).toBe('1 accesorio, sin tablero');
+    expect(orderQty(addBoardBack(cart, at(cart)), at(cart))).toEqual({ T9495N: 1, M08N: 1 });
+    // Sin nada en el pedido vuelve el tablero que se está mirando.
+    expect(orderQty(setItemQty(cart, items, at(cart), 'M08N', 0), at(cart))).toEqual({ T9495N: 1 });
+  });
+
+  it('otro tablero se suma al elegido; al quitar uno queda el otro', () => {
+    let cart = addAnotherBoard(emptyCart(), at(emptyCart()), 'T6195R');
+    expect(orderQty(cart, at(cart))).toEqual({ T9495N: 1, T6195R: 1 });
+    expect(orderSummary(linesOf(cart))).toBe('2 tableros, sin accesorios');
+    cart = setItemQty(cart, items, at(cart), 'T9495N', 0);
+    expect(orderQty(cart, at(cart))).toEqual({ T6195R: 1 });
+    expect(at(cart).sku).toBe('T6195R');
+  });
+
+  it('un combo con tablero reemplaza al de muestra, no al que el cliente eligió', () => {
+    const shown = setItemQty(emptyCart(), items, at(emptyCart()), 'COMBO_1', 1);
+    expect(orderQty(shown, at(shown))).toEqual({ COMBO_1: 1 });
+    expect(orderSummary(linesOf(shown))).toBe('1 combo');
+    const chosen = pickBoard(emptyCart(), at(emptyCart()), 'T6195N');
+    const both = setItemQty(chosen, items, at(chosen), 'COMBO_1', 1);
+    expect(orderQty(both, at(both))).toEqual({ T6195N: 1, COMBO_1: 1 });
+  });
+
+  it('cada línea guarda lo suyo y un pedido nunca las mezcla', () => {
+    let cart = setItemQty(emptyCart(), items, at(emptyCart()), 'L40N', 2);
+    cart = switchLine(cart, currentLine(cart, items), 'armonia');
+    expect(orderQty(cart, at(cart))).toEqual({ T4764B: 1 });
+    expect(stashedUnits(cart, 'armonia')).toBe(2);
+    cart = switchLine(cart, 'armonia', 'acero');
+    expect(orderQty(cart, at(cart))).toEqual({ T9495N: 1, L40N: 2 });
+    expect(stashedUnits(cart, 'acero')).toBe(0);
+  });
+
+  it('lo elegido vuelve al recargar, también lo de la otra línea', () => {
+    const store = {}; const storage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } };
+    let cart = pickBoard(emptyCart(), at(emptyCart()), 'T6195R');
+    cart = switchLine(setItemQty(cart, items, at(cart), 'M08N', 1), 'acero', 'armonia');
+    saveCart(storage, cart);
+    const back = switchLine(loadCart(storage), 'armonia', 'acero');
+    expect(orderQty(back, at(back))).toEqual({ T6195R: 1, M08N: 1 });
+  });
+
+  it('se guarda el tablero elegido aunque nadie lo haya agregado, y un reintento usa la misma clave', () => {
+    const cart = { ...emptyCart(), invoice: 'sf', delivery: 'recojo', city: 'Cochabamba', name: 'Ana Prueba', phone: '70000001' };
+    const order = { ...cart, qty: orderQty(cart, at(cart)) };
+    const request = requestFor(order, () => 'clave-1');
+    expect(quotePayload(order, request).items).toEqual([{ sku: 'T9495N', qty: 1 }]);
+    expect(requestFor({ ...order, request }, () => 'clave-2')).toEqual(request);
+    expect(savedQuoteFor({ ...order, saved: { id: 7, sig: request.sig } }).id).toBe(7);
+    const changed = pickBoard(cart, at(cart), 'T9495R');
+    expect(savedQuoteFor({ ...changed, qty: orderQty(changed, at(changed)), saved: { id: 7, sig: request.sig } })).toBeNull();
+  });
+
+  it('dice lo primero que falta', () => {
+    const cart = emptyCart();
+    expect(orderMissing(cart).field).toBe('invoice');
+    expect(orderMissing({ ...cart, invoice: 'sf' }).text).toBe('Elige cómo lo recibes.');
+    expect(orderMissing({ ...cart, invoice: 'sf', delivery: 'entrega' }).field).toBe('city');
+    expect(orderMissing({ ...cart, invoice: 'sf', delivery: 'entrega', city: 'Otra ciudad' }).field).toBe('place');
+    const ready = { ...cart, invoice: 'sf', delivery: 'recojo', city: 'Santa Cruz' };
+    expect(orderMissing(ready).field).toBe('name');
+    expect(orderMissing({ ...ready, name: 'Ana', phone: '700' }).field).toBe('phone');
+    expect(orderMissing({ ...ready, name: 'Ana', phone: '70000001' })).toBeNull();
+  });
+});
+
+describe('guía: no sé qué necesito', () => {
+  it('ofrece solo lo que hay en el catálogo', () => {
+    expect(needsFor(items, 'acero').map((need) => need.key)).toEqual(['llaves', 'martillo', 'rollo']);
+    expect(needsFor(items, 'armonia').map((need) => need.item.sku)).toEqual(['B11BP']);
+  });
+  it('sugiere el mediano hasta 3 cosas y el grande desde 4, con el mismo color', () => {
+    const red = items.find((item) => item.sku === 'T9495R');
+    expect(suggestedBoard(items, 'acero', 3, red).sku).toBe('T6195R');
+    expect(suggestedBoard(items, 'acero', 4, red).sku).toBe('T9495R');
+    expect(suggestedBoard(items, 'armonia', 5, red).sku).toBe('T4764B');
+  });
+});
+
+describe('cómo se muestra', () => {
+  it('nombra el accesorio por lo que es', () => {
+    const title = (sku) => itemTitle(items.find((item) => item.sku === sku));
+    expect(title('L40N')).toBe('Porta llaves grande');
+    expect(title('M08N')).toBe('Porta martillo');
+    expect(title('RR15N')).toBe('Repisa con porta rollo');
+    expect(title('B11BP')).toBe('Bandeja pequeña blanca');
+    expect(title('T9495N')).toBe('Tablero 94 × 95 negro');
+  });
+  it('un color desconocido lleva su nombre y ningún tono inventado', () => {
+    expect(colorInfo('Azul Petroleo').label).toBe('Azul petróleo');
+    expect(colorInfo('Turquesa')).toEqual({ label: 'Turquesa', hex: '' });
+  });
+  it('los accesorios conocidos van primero', () => {
+    expect(orderedAccessories([...items].reverse(), 'acero').map((item) => item.sku)).toEqual(['L40N', 'M08N', 'RR15N']);
+  });
+  it('los centavos llevan dos dígitos', () => {
+    expect(formatBs(43.2)).toMatch(/^Bs 43[.,]20$/);
+    expect(formatBs(360)).toBe('Bs 360');
+  });
+});

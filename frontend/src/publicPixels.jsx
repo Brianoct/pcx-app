@@ -11,11 +11,11 @@
 // que saber de los píxeles.
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
+import { trackEvent } from './publicEvents';
 
 const TIKTOK_PIXEL_ID = 'DB36UMJC77UA626EJ80G';
 const META_PIXEL_ID = '1987406648882571';
 
-const META_EVENT = { PageView: 'PageView', Contact: 'Contact', ViewContent: 'ViewContent', SubmitForm: 'Lead' };
 
 const loadPixel = () => {
   if (typeof window === 'undefined' || window.ttq) return window.ttq;
@@ -56,11 +56,6 @@ const loadMeta = () => {
   const s = b.getElementsByTagName('script')[0]; s.parentNode.insertBefore(t, s);
   f.fbq('init', META_PIXEL_ID);
   return f.fbq;
-};
-
-const trackEvent = (event, props) => {
-  try { window.ttq?.track(event, props || {}); } catch { /* el píxel nunca rompe la página */ }
-  try { window.fbq?.('track', META_EVENT[event] || event, props || {}); } catch { /* idem */ }
 };
 
 // Qué evento corresponde a un clic en un enlace/botón público.

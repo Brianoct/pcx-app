@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { notifyInboundWhatsApp, parseSubscription, sendPushToUsers } = require('../lib/push');
+const { notifyInboundWhatsApp, notifySiteOrder, parseSubscription, sendPushToUsers } = require('../lib/push');
 
 const sub = (endpoint) => ({ endpoint, keys: { p256dh: 'BKey', auth: 'secreto' } });
 
@@ -68,4 +68,15 @@ test('avisos de WhatsApp: a quien atiende el chat; sin dueño, a los Admin', asy
   await notifyInboundWhatsApp({ conversationId: 8, contactName: '', preview: '' }, { db: fakeDb([], { admins: [1, 2] }), sendTo });
   assert.deepEqual(calls[0], [[5], { title: 'Marco', body: 'Hola', url: '/#/whatsapp', tag: 'wa-7' }]);
   assert.deepEqual(calls[1], [[1, 2], { title: 'Mensaje nuevo de WhatsApp', body: 'Mensaje nuevo', url: '/#/whatsapp', tag: 'wa-8' }]);
+});
+
+test('aviso de pedido web: a quien le toca; sin dueño, a los Admin; un fallo nunca rompe el pedido', async () => {
+  const calls = [];
+  const sendTo = async (ids, notice) => { calls.push([ids, notice]); return ids.length; };
+  await notifySiteOrder({ quoteId: 4501, ownerId: 5, customerName: 'Ana Prueba', total: 360 }, { db: fakeDb([]), sendTo });
+  await notifySiteOrder({ quoteId: 4502, ownerId: null, customerName: '', total: 54 }, { db: fakeDb([], { admins: [1, 2] }), sendTo });
+  assert.deepEqual(calls[0], [[5], { title: 'Pedido web N.º 4501', body: 'Ana Prueba · Bs 360. Escríbele por WhatsApp.', url: '/#/history?n=4501', tag: 'web-4501' }]);
+  assert.deepEqual([calls[1][0], calls[1][1].body], [[1, 2], 'Un cliente · Bs 54. Escríbele por WhatsApp.']);
+  const original = console.warn; console.warn = () => {};
+  try { assert.equal(await notifySiteOrder({ quoteId: 1, ownerId: 5 }, { db: fakeDb([]), sendTo: async () => { throw new Error('sin red'); } }), 0); } finally { console.warn = original; }
 });
