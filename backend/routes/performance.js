@@ -6,6 +6,7 @@ const { computeTeamCommissions } = require('../lib/commissionTeam');
 const { resolveInventoryScopeByCity } = require('../lib/inventory');
 const { ROLE_KEYS, normalizeRole, sanitizePanelAccess } = require('../lib/rbac');
 const { COMPLETED_STATUSES, buildDateFilter, buildReportingCreatedAtExpr } = require('../lib/reporting');
+const { loadMyCommission } = require('../lib/myCommission');
 const { alsoSells, secondCommission, secondPercent, sellerSql } = require('../lib/secondRole');
 const { loadUserContext } = require('../lib/users');
 
@@ -268,6 +269,19 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
   } catch (err) {
     console.error('Commission endpoint error:', err.stack);
     res.status(500).json({ error: 'Error interno al calcular comisión: ' + err.message });
+  }
+});
+
+// «Mi comisión»: la cuenta y los pedidos, siempre de quien pregunta.
+router.get('/api/commission/mine', authenticateToken, async (req, res) => {
+  try {
+    const user = await loadUserContext(req.user.id);
+    if (!user) return res.status(401).json({ error: 'Usuario no encontrado' });
+    return res.json(await loadMyCommission(user, req.query.month, req.query.year));
+  } catch (err) {
+    if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    console.error('Mi comisión:', err.stack);
+    return res.status(500).json({ error: 'No se pudo cargar tu comisión' });
   }
 });
 
