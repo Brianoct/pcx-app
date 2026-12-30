@@ -3950,15 +3950,6 @@ img, video, canvas { max-width: 100%; }
   margin-top: -3vh;
 }
 
-.landing-eyebrow {
-  margin: 0 0 18px;
-  font-size: clamp(0.72rem, 1.6vw, 0.85rem);
-  font-weight: 800;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: #a8a29e;
-}
-
 .landing-title {
   margin: 0;
   font-size: clamp(2.4rem, 7.5vw, 5.2rem);
@@ -3977,58 +3968,8 @@ img, video, canvas { max-width: 100%; }
 .landing-word.is-in { opacity: 1; transform: translateY(0); }
 .landing-word.is-out { opacity: 0; transform: translateY(14px); }
 
-.landing-sub {
-  margin: 26px auto 0;
-  max-width: 560px;
-  font-size: clamp(0.98rem, 2.2vw, 1.15rem);
-  line-height: 1.55;
-  color: #57534e;
-}
-
-.landing-actions { margin-top: 36px; }
-
-.landing-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 34px;
-  border-radius: 999px;
-  background: #1c1917;
-  color: #ffffff;
-  font-size: 1rem;
-  font-weight: 800;
-  text-decoration: none;
-  box-shadow: 0 10px 30px rgba(28, 25, 23, 0.22);
-  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
-}
-
-.landing-cta::before { content: '💬'; }
-
-.landing-cta:hover {
-  transform: translateY(-2px);
-  background: #e11d48;
-  box-shadow: 0 14px 34px rgba(225, 29, 72, 0.32);
-}
-
-.landing-footer {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 22px 20px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #a8a29e;
-}
-
-.landing-footer-dot { opacity: 0.5; }
-
 @media (max-height: 560px) {
   .landing-hero { margin-top: 0; }
-  .landing-sub { margin-top: 14px; }
-  .landing-actions { margin-top: 20px; }
 }
 
 /* ── Producción: Planificación / Recepción / contadores por color ─────────── */
@@ -4154,38 +4095,6 @@ img, video, canvas { max-width: 100%; }
 .public-nav-wa { color: #15803d; }
 .public-nav-wa:hover { color: #166534; background: rgba(22, 163, 74, 0.1); }
 
-/* En las páginas públicas con scroll, el encabezado se queda pegado arriba:
-   Contacto y WhatsApp siempre a un toque (también en celular). */
-.public-page .landing-top.public-nav {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  padding-top: 14px;
-  padding-bottom: 14px;
-  background: rgba(250, 248, 245, 0.92);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-bottom: 1px solid rgba(41, 37, 36, 0.06);
-}
-
-/* Inicio: segundo botón hacia los catálogos + fila de portadas. */
-.landing-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-
-.landing-cta-secondary {
-  background: #ffffff;
-  color: #1c1917;
-  border: 1.5px solid rgba(28, 25, 23, 0.18);
-  box-shadow: 0 6px 18px rgba(28, 25, 23, 0.1);
-}
-
-.landing-cta-secondary::before { content: '📘'; }
-
-.landing-cta-secondary:hover {
-  background: #faf8f5;
-  color: #1c1917;
-  box-shadow: 0 10px 24px rgba(28, 25, 23, 0.16);
-}
-
 /* Celular: el encabezado cabe en una sola línea y el inicio (una sola vista,
    sin scroll) cede la fila de portadas — el botón «Ver catálogos» ya lleva ahí. */
 @media (max-width: 480px) {
@@ -4195,146 +4104,7 @@ img, video, canvas { max-width: 100%; }
   .landing-login { font-size: 0.76rem; padding: 6px 8px; }
 }
 
-.landing-catalog-row {
-  display: flex;
-  gap: 14px;
-  justify-content: center;
-  flex-wrap: wrap;
-  margin-top: 30px;
-}
-
-.landing-catalog-mini {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px 8px 8px;
-  border-radius: 14px;
-  background: #ffffff;
-  border: 1px solid #e7e2da;
-  box-shadow: 0 2px 10px rgba(28, 25, 23, 0.07);
-  text-decoration: none;
-  color: #292524;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.landing-catalog-mini:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(28, 25, 23, 0.12); }
-
-.landing-catalog-mini img {
-  width: 54px;
-  height: 54px;
-  object-fit: cover;
-  border-radius: 9px;
-}
-
-.landing-catalog-mini span { display: flex; flex-direction: column; text-align: left; line-height: 1.2; }
-.landing-catalog-mini strong { font-size: 0.9rem; font-weight: 800; }
-.landing-catalog-mini small { font-size: 0.72rem; color: #78716c; font-weight: 600; }
-
-/* Pantallas bajas o angostas: el inicio es de una sola vista (sin scroll), las
-   portadas ceden — el botón «Ver catálogos» ya lleva ahí. */
-@media (max-height: 640px), (max-width: 480px) {
-  .landing-catalog-row { display: none; }
-}
-
-.public-page {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background-color: #faf8f5;
-  background-image: radial-gradient(rgba(41, 37, 36, 0.10) 1.6px, transparent 1.6px);
-  background-size: 34px 34px;
-  color: #292524;
-}
-.public-page .landing-top { position: relative; }
-.public-page .landing-footer { position: relative; margin-top: auto; }
-
-.public-main {
-  width: 100%;
-  max-width: 860px;
-  margin: 0 auto;
-  padding: 34px 22px 60px;
-}
-.public-title {
-  font-size: clamp(2rem, 5vw, 3rem);
-  font-weight: 900;
-  margin: 6px 0 10px;
-  letter-spacing: -0.02em;
-}
-
 .public-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 28px; }
-.public-card-lines { display: flex; flex-direction: column; gap: 4px; }
-.public-card-link { display: inline-block; margin-top: 6px; color: #b91c1c; font-weight: 700; }
-.public-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  background: #ffffff;
-  border: 1px solid #e7e0d8;
-  border-radius: 16px;
-  padding: 20px;
-  text-decoration: none;
-  color: inherit;
-  box-shadow: 0 2px 8px rgba(41, 37, 36, 0.06);
-  transition: transform 0.12s ease, border-color 0.12s ease;
-}
-a.public-card:hover { transform: translateY(-2px); border-color: #dc2626; }
-.public-card-icon { font-size: 1.6rem; }
-.public-card-title { font-weight: 900; font-size: 1.05rem; }
-.public-card-text { font-size: 0.88rem; color: #78716c; }
-.public-card.is-careers { border-color: #dc2626; background: #fff8f6; }
-
-.public-error, .public-empty {
-  background: #ffffff;
-  border: 1px solid #e7e0d8;
-  border-radius: 14px;
-  padding: 18px 20px;
-  margin-top: 24px;
-}
-.public-error { border-color: #fecaca; color: #b91c1c; }
-.public-empty a { color: #dc2626; font-weight: 700; }
-.public-loading { margin-top: 24px; color: #78716c; }
-.public-backlink { margin-top: 30px; }
-.public-backlink a { color: #78716c; text-decoration: none; font-weight: 700; }
-.public-backlink a:hover { color: #dc2626; }
-
-/* Tarjetas de convocatoria */
-.career-list { display: flex; flex-direction: column; gap: 16px; margin-top: 26px; }
-.career-card {
-  background: #ffffff;
-  border: 1px solid #e7e0d8;
-  border-radius: 16px;
-  padding: 22px 24px;
-  box-shadow: 0 2px 8px rgba(41, 37, 36, 0.06);
-}
-.career-card-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
-.career-card-title { margin: 0; font-size: 1.25rem; font-weight: 900; }
-.career-card-tags { display: flex; gap: 6px; flex-wrap: wrap; }
-.career-tag {
-  font-size: 0.7rem;
-  font-weight: 800;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #f5f2ee;
-  color: #57534e;
-}
-.career-tag.is-loc { background: #eff6ff; color: #1d4ed8; }
-.career-tag.is-type { background: #f0fdf4; color: #15803d; }
-.career-card-desc { margin: 12px 0 0; font-size: 0.92rem; line-height: 1.55; color: #44403c; white-space: pre-line; }
-.career-card-reqs { margin-top: 12px; font-size: 0.88rem; color: #44403c; }
-.career-card-reqs ul { margin: 6px 0 0; padding-left: 20px; }
-.career-card-reqs li { margin-bottom: 3px; }
-.career-apply {
-  display: inline-block;
-  margin-top: 16px;
-  background: #16a34a;
-  color: #ffffff;
-  font-weight: 800;
-  padding: 10px 20px;
-  border-radius: 999px;
-  text-decoration: none;
-}
-.career-apply::before { content: '💬 '; }
-.career-apply:hover { background: #15803d; }
 
 /* Admin: lista de convocatorias */
 .careers-admin-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
@@ -5627,8 +5397,6 @@ a.public-card:hover { transform: translateY(-2px); border-color: #dc2626; }
 .lp-footer-links a { color: rgba(255, 255, 255, 0.6); text-decoration: none; }
 .lp-footer-links a:hover { color: #fff; }
 .lp-footer-login { opacity: 0.55; }
-.landing-footer-login { color: inherit; text-decoration: none; opacity: 0.7; }
-.landing-footer-login:hover { opacity: 1; }
 
 /* Responsivo por contenedor (no por ventana): así la vista previa «Celular»
    del editor se ve igual que un celular de verdad. En el sitio real el
@@ -5639,7 +5407,8 @@ a.public-card:hover { transform: translateY(-2px); border-color: #dc2626; }
   .lp-facts-grid { grid-template-columns: 1fr; }
   .lp-hero-line { min-height: 240px; }
 }
-@container lp (max-width: 640px) {
+/* El menú completo no entra en una línea hasta aquí: se pliega. */
+@container lp (max-width: 960px) {
   .lp .landing-top.public-nav.is-dark { padding: 10px 16px; flex-wrap: wrap; }
   .lp .public-nav.is-dark .landing-logo { height: 30px; }
   .lp .public-nav-toggle {
@@ -5653,6 +5422,8 @@ a.public-card:hover { transform: translateY(-2px); border-color: #dc2626; }
   .lp .public-nav.is-dark.is-open .landing-nav .landing-login { display: block; text-align: left; padding: 10px 12px; }
   .lp .public-nav.is-dark.is-open .landing-nav .public-nav-wa.is-pill { text-align: center; margin: 6px 0 4px; }
   .lp .public-nav.is-dark .public-nav-wa.is-pill { padding: 7px 12px; margin-left: 0; font-size: 0.78rem; }
+}
+@container lp (max-width: 640px) {
   .lp-hero-lines { grid-template-columns: 1fr; }
   .lp-hero-line { min-height: 200px; }
   .lp-combo { grid-template-columns: 92px 1fr; }

@@ -61,6 +61,7 @@ const loadMeta = () => {
 // Qué evento corresponde a un clic en un enlace/botón público.
 const eventForElement = (el) => {
   const explicit = el.getAttribute('data-tt-event');
+  if (explicit === 'none') return null;
   if (explicit) return { event: explicit, props: { content_name: el.textContent.trim().slice(0, 80) } };
   const href = String(el.getAttribute('href') || '');
   if (/wa\.me|whatsapp/i.test(href) || href.startsWith('tel:')) return { event: 'Contact', props: { content_name: el.textContent.trim().slice(0, 80) } };

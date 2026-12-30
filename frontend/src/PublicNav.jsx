@@ -2,11 +2,12 @@
 // siempre hay camino a Contacto. Sin acceso del equipo: los clientes lo
 // confundían con una cuenta de compra (ver TeamLink).
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import logo from './assets/logo.png';
 
-export default function PublicNav({ whatsappUrl = null, links = null, ctaLabel = 'WhatsApp', dark = false, onCtaClick = undefined }) {
+export default function PublicNav({ whatsappUrl = null, links = null, ctaLabel = 'WhatsApp', dark = false, onCtaClick = undefined, home = '' }) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   // En celular (inicio) los enlaces se pliegan detrás de «Menú»; el botón de
   // WhatsApp queda siempre a la vista.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -17,6 +18,8 @@ export default function PublicNav({ whatsappUrl = null, links = null, ctaLabel =
     setMenuOpen(false);
     const el = target === 'top' ? document.body : document.getElementById(target);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Esa parte está en el inicio: se va allá y el inicio baja solo hasta ella.
+    else if (pathname !== '/') navigate('/', { state: { goTo: target } });
   };
   return (
     <header className={`landing-top public-nav ${dark ? 'is-dark' : ''} ${menuOpen ? 'is-open' : ''}`}>
@@ -37,6 +40,7 @@ export default function PublicNav({ whatsappUrl = null, links = null, ctaLabel =
             {ctaLabel}
           </a>
         )}
+        {home && <Link className="landing-login public-nav-wa is-pill" to="/">{home}</Link>}
       </nav>
     </header>
   );
