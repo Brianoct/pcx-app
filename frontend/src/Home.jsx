@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiRequest } from './apiClient';
 import { areaForRole, formatCampaignDate } from './campaignShared';
+import { alsoSells } from './roleAccess';
 import { waLink } from './crmRules';
 import { boliviaNow, longDate } from './dayPlanRules';
 import { ageText } from './historyRow';
@@ -72,8 +73,9 @@ export default function Home({ token, user, role, access, features }) {
   const visible = useMemo(() => new Set(items.map((item) => item.to)), [items]);
   const quick = (QUICK[area] || []).map((path) => items.find((item) => item.to === path)).filter(Boolean);
 
-  const isSales = area === 'ventas' && allowsAny(access, ['cotizar', 'historial_global', 'historial_individual']);
-  const seesSales = area === 'ventas' && allowsAny(access, ['rendimiento_global', 'rendimiento_individual', ...(features?.panel_ventas ? ['cotizar'] : [])]);
+  const sells = area === 'ventas' || alsoSells(user);
+  const isSales = sells && allowsAny(access, ['cotizar', 'historial_global', 'historial_individual']);
+  const seesSales = sells && allowsAny(access, ['rendimiento_global', 'rendimiento_individual', ...(features?.panel_ventas ? ['cotizar'] : [])]);
   const { data: sales } = useArea(isSales ? '/api/ventas/dashboard' : '', token);
   const marketing = useArea(area === 'marketing' && features?.panel_marketing ? '/api/marketing/dashboard' : '', token);
   const { data: overview } = useArea(area === 'produccion' ? '/api/dashboard/overview' : '', token);
@@ -82,7 +84,7 @@ export default function Home({ token, user, role, access, features }) {
   // Una tarjeta solo aparece si la persona puede abrir esa página.
   const cards = todayCards({ summary, sales, production }).filter((card) => visible.has(card.to.split('?')[0]));
   const followups = summary?.followups?.items || (marketing.data?.seguimientos?.proximos || []).filter((c) => c.follow_up_at <= boliviaNow().date).slice(0, 5);
-  const showFollowups = Boolean(summary?.followups) && visible.has('/crm') && (area === 'ventas' || followups.length > 0);
+  const showFollowups = Boolean(summary?.followups) && visible.has('/crm') && (sells || followups.length > 0);
   const today = boliviaNow().date;
   const openQuote = (row) => { const path = quotePath(row, visible); if (path) navigate(path); };
 

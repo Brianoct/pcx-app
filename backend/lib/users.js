@@ -45,6 +45,7 @@ const buildUserPayload = (userRow) => {
     email: userRow.email,
     display_name: getUserDisplayName(userRow),
     role: userRow.role,
+    second_role: userRow.second_role || null,
     city: userRow.city,
     phone: userRow.phone,
     avatar_url: userRow.avatar_url || null,
@@ -61,7 +62,8 @@ const buildUserPayload = (userRow) => {
 
 const USER_CONTEXT_COLUMNS = `id, email, display_name, role, city, phone,
   avatar_url, payment_qr_url, payment_info, national_id, birth_date,
-  emergency_contact_name, emergency_contact_phone, created_at, panel_access`;
+  emergency_contact_name, emergency_contact_phone, created_at, panel_access,
+  second_role, second_role_percent, to_char(second_role_since, 'YYYY-MM-DD') AS second_role_since`;
 
 const loadUserContext = async (userId) => {
   const result = await pool.query(

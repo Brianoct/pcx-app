@@ -6,6 +6,7 @@ const { computeTeamCommissions } = require('../lib/commissionTeam');
 const { resolveInventoryScopeByCity } = require('../lib/inventory');
 const { ROLE_KEYS, normalizeRole, sanitizePanelAccess } = require('../lib/rbac');
 const { COMPLETED_STATUSES, buildDateFilter, buildReportingCreatedAtExpr } = require('../lib/reporting');
+const { alsoSells, secondCommission, secondPercent, sellerSql } = require('../lib/secondRole');
 const { loadUserContext } = require('../lib/users');
 
 const { KIND_SALE, KIND_SHIPMENT, PAID_STATUSES, getClosure, listClosures } = require('../lib/commissionLedger');
@@ -43,7 +44,7 @@ router.get('/api/performance', authenticateToken, async (req, res) => {
         FROM users u
         LEFT JOIN quotes q ON u.id = q.user_id${dateFilter.sql}
         WHERE u.is_active = TRUE
-          AND (u.role ILIKE '%ventas%' OR u.role ILIKE '%sales%' OR u.role ILIKE '%vendedor%')
+          AND ${sellerSql('u')}
         GROUP BY u.id, u.email, u.role
         ORDER BY ventas_totales DESC
       `;
@@ -108,6 +109,14 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
         });
       }
     }
+    // Segundo puesto en Ventas: su % se suma a la comisión de su puesto.
+    const second = await secondCommission(pool, userContext, month, year);
+    const reply = (payload) => res.json(!second ? payload : {
+      ...payload,
+      commission: payload.commission + second.commission,
+      second,
+      breakdown: { ...payload.breakdown, source: `${payload.breakdown.source} + ${second.percent}% de sus ventas` }
+    });
     const commissionSettings = await loadCommissionSettings();
     const rateVentasLider = Number(commissionSettings.ventas_lider_percent || 0) / 100;
     const rateVentasTop = Number(commissionSettings.ventas_top_percent || 0) / 100;
@@ -128,7 +137,7 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
     );
     const allSales = Number(allSalesRes.rows[0]?.total_sales || 0);
 
-    const percentOfAllSales = (rate, percentLabel) => res.json({
+    const percentOfAllSales = (rate, percentLabel) => reply({
       commission: allSales * rate,
       all_sales: allSales,
       isTopSeller: false,
@@ -145,7 +154,7 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
     }
 
     if (isMarketingLider) {
-      return res.json({
+      return reply({
         commission: allSales * rateMarketingLider,
         isTopSeller: false,
         topSellerEmail: null,
@@ -195,7 +204,7 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
       const isTopSeller = topSellerId === Number(req.user.id) && Number(topSeller.total_sales || 0) > 0;
       const rate = isTopSeller ? rateVentasTop : rateVentasRegular;
 
-      return res.json({
+      return reply({
         commission: ownSales * rate,
         isTopSeller,
         topSellerEmail: topSeller?.email || null,
@@ -220,7 +229,7 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
         [KIND_SHIPMENT, localStore, ...almacenDateFilter.params]
       );
       const localSales = Number(localSalesRes.rows[0]?.total_sales || 0);
-      return res.json({
+      return reply({
         commission: localSales * rateAlmacen,
         isTopSeller: false,
         topSellerEmail: null,
@@ -237,7 +246,7 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
     }
 
     if (isMarketing) {
-      return res.json({
+      return reply({
         commission: 0,
         isTopSeller: false,
         topSellerEmail: null,
@@ -250,7 +259,7 @@ router.get('/api/commission/current', authenticateToken, async (req, res) => {
     }
 
     // Non-sales roles without explicit commission rule.
-    return res.json({
+    return reply({
       commission: 0,
       isTopSeller: false,
       topSellerEmail: null,
@@ -505,7 +514,7 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
 
     const createdExpr = buildReportingCreatedAtExpr('q');
     const result = await pool.query(
-      `SELECT u.id AS user_id, u.email, u.display_name, u.role,
+      `SELECT u.id AS user_id, u.email, u.display_name, u.role, u.second_role, u.second_role_percent,
               to_char(date_trunc('month', ${createdExpr}), 'YYYY-MM') AS month_start,
               COUNT(DISTINCT q.quote_id) FILTER (WHERE q.total > 0) AS closed_count,
               COALESCE(SUM(q.total), 0) AS total_sales
@@ -514,9 +523,11 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
          AND q.kind = ANY($1::text[])
          AND date_trunc('month', ${createdExpr}) >= $2::date
          AND date_trunc('month', ${createdExpr}) < $3::date
+         -- Con segundo puesto cuentan sus ventas desde que empezó a vender.
+         AND (u.second_role_since IS NULL OR (${createdExpr})::date >= u.second_role_since)
        WHERE u.is_active = TRUE
-         AND (u.role ILIKE '%ventas%' OR u.role ILIKE '%sales%' OR u.role ILIKE '%vendedor%')
-       GROUP BY u.id, u.email, u.display_name, u.role, month_start`,
+         AND ${sellerSql('u')}
+       GROUP BY u.id, u.email, u.display_name, u.role, u.second_role, u.second_role_percent, month_start`,
       [COMMISSION_SALE_KINDS, toDateStr(windowStart), toDateStr(windowEnd)]
     );
 
@@ -554,7 +565,9 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
           user_id: id,
           email: String(row.email || '').trim(),
           name: String(row.display_name || '').trim() || String(row.email || '').trim(),
-          role: String(row.role || '').trim()
+          role: String(row.role || '').trim(),
+          second_role: row.second_role,
+          second_role_percent: row.second_role_percent
         });
       }
       if (row.month_start) {
@@ -591,6 +604,9 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
         } else if (isLider(u.role)) {
           commission = allSales * liderPercent / 100;
           rule = `Líder de ventas (${liderPercent}% del total de ventas)`;
+        } else if (alsoSells(u)) {
+          commission = sales * secondPercent(u) / 100;
+          rule = `Segundo puesto (${secondPercent(u)}%)`;
         }
         perUser.set(u.user_id, {
           sales: round2(sales),
@@ -598,7 +614,8 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
           commission: round2(commission),
           rule,
           is_top: topSellerId === u.user_id,
-          is_lider: isLider(u.role)
+          is_lider: isLider(u.role),
+          is_second: alsoSells(u)
         });
         teamSales += sales;
         teamClosed += closed;
@@ -663,7 +680,7 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
         sales: current.team.sales,
         closed: current.team.closed,
         commission: current.team.commission,
-        active_sellers: users.filter((u) => isSeller(u.role) || isLider(u.role)).length,
+        active_sellers: users.filter((u) => isSeller(u.role) || isLider(u.role) || alsoSells(u)).length,
         top_seller: topUser
           ? { name: topUser.name, sales: current.perUser.get(topUser.user_id)?.sales || 0 }
           : null
@@ -675,7 +692,7 @@ router.get('/api/ventas/comisiones', authenticateToken, async (req, res) => {
           return {
             user_id: u.user_id,
             name: u.name,
-            role_label: data.is_lider ? 'Líder de ventas' : (data.is_top ? 'Mejor en ventas' : 'Asesor de ventas'),
+            role_label: data.is_lider ? 'Líder de ventas' : data.is_second ? 'Segundo puesto en Ventas' : (data.is_top ? 'Mejor en ventas' : 'Asesor de ventas'),
             closed: data.closed,
             sales: data.sales,
             commission: data.commission,

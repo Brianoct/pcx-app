@@ -16,7 +16,7 @@ import './home/home.css';
 const DESKTOP_QUERY = '(min-width: 1024px)';
 const money = new Intl.NumberFormat('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function AppShell({ access, displayName, roleName, features, currentCommission, isTopSeller, onLogout, children }) {
+function AppShell({ access, displayName, roleName, secondJob = false, features, currentCommission, isTopSeller, onLogout, children }) {
   // Mobile: off-canvas drawer. Desktop: persistent, hideable for full-width work.
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sidebarHidden, setSidebarHidden] = useState(
@@ -27,7 +27,7 @@ function AppShell({ access, displayName, roleName, features, currentCommission, 
   const items = useMemo(() => getSearchItems(sections), [sections]);
   // Marketing no cobra comisión: el monto en cero solo confunde. Admin lo
   // conserva porque sigue su propia comisión desde ahí.
-  const commission = String(roleName || '').trim().toLowerCase().startsWith('marketing')
+  const commission = String(roleName || '').trim().toLowerCase().startsWith('marketing') && !secondJob
     ? '' : `${money.format(currentCommission || 0)} Bs`;
 
   useEffect(() => {

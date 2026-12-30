@@ -3,6 +3,7 @@ const { loadCommissionSettings } = require('./commission');
 const { resolveInventoryScopeByCity } = require('./inventory');
 const { ROLE_KEYS, normalizeRole } = require('./rbac');
 const { buildDateFilter } = require('./reporting');
+const { secondCommission } = require('./secondRole');
 const { KIND_SALE, KIND_SHIPMENT, getClosure } = require('./commissionLedger');
 
 // Month-end payroll view: every active user's commission for the period,
@@ -40,7 +41,7 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
   const rateAdmin = Number(settings.admin_percent || 0) / 100;
 
   const usersRes = await pool.query(
-    `SELECT id, email, display_name, role, city
+    `SELECT id, email, display_name, role, city, second_role, second_role_percent, to_char(second_role_since, 'YYYY-MM-DD') AS second_role_since
      FROM users
      WHERE is_active = TRUE
      ORDER BY id`
@@ -98,6 +99,13 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
     almacenCities.set(city, Number(localRes.rows[0]?.total_sales || 0));
   }
 
+  // Segundo puesto en Ventas: un % de sus propias ventas, encima de su puesto.
+  const seconds = new Map();
+  for (const u of users) {
+    const extra = await secondCommission(pool, u, month, year);
+    if (extra) seconds.set(Number(u.id), extra);
+  }
+
   const results = users.map((u) => {
     const role = normalizeRole(u.role || '');
     const ownSales = salesByUser.get(Number(u.id)) || 0;
@@ -148,6 +156,12 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
       source = `${Number(settings.produccion_percent || 0)}% del total de ventas`;
     }
 
+    const second = seconds.get(Number(u.id)) || null;
+    if (second) {
+      commission += second.commission;
+      source = `${source} + ${second.percent}% de sus ventas`;
+    }
+
     return {
       user_id: Number(u.id),
       email: String(u.email || '').trim(),
@@ -159,7 +173,8 @@ const computeTeamCommissions = async (month, year, { live = false } = {}) => {
       base: Math.round(base * 100) / 100,
       percent,
       base_label: baseLabel,
-      source
+      source,
+      ...(second ? { second_role: u.second_role, second } : {})
     };
   });
 

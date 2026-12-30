@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../apiClient';
-import { ROLE_OPTIONS, buildAccessForUser } from '../roleAccess';
+import { ROLE_OPTIONS, buildAccessForUser, canHaveSecondRole, isSeller } from '../roleAccess';
+import { boliviaToday } from '../campaignShared';
 import { waLink } from '../crmRules';
 import { ageText } from '../historyRow';
 import { birthText } from '../profileRules';
@@ -9,13 +10,12 @@ import { passwordMessage } from '../login/loginRules';
 import AdminSheet, { Field, Search } from './AdminSheet';
 import AccessGrid from './AccessGrid';
 import useAdminSave from './useAdminSave';
-import { hasOwnAccess, matchesText, roleLabel } from './adminRules';
+import { accessWithSales, hasOwnAccess, jobLabel, matchesText, roleLabel, secondRoleBody, secondRoleForm } from './adminRules';
 
 const EMPTY = { email: '', password: '', display_name: '', role: 'Ventas', city: 'Santa Cruz', phone: '' };
 // Contraseña fácil de dictar por WhatsApp, por ejemplo Pcx48213.
 const easyPassword = () => `Pcx${Math.floor(10000 + Math.random() * 90000)}`;
 const nameOf = (user) => user.display_name || String(user.email || '').split('@')[0] || 'Sin nombre';
-const sells = (user) => ['ventas', 'ventas lider'].includes(String(user.role || '').trim().toLowerCase());
 
 // La contraseña recién puesta y cómo pasarla. No se vuelve a mostrar.
 function SharePassword({ name, phone, password, toast }) {
@@ -36,7 +36,7 @@ function SharePassword({ name, phone, password, toast }) {
 function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
   const { save, saving, toast } = useAdminSave(token);
   const isNew = !user.id;
-  const [form, setForm] = useState({ ...EMPTY, ...user, display_name: user.display_name || '', city: user.city || (isNew ? EMPTY.city : ''), phone: user.phone || '' });
+  const [form, setForm] = useState({ ...EMPTY, ...user, display_name: user.display_name || '', city: user.city || (isNew ? EMPTY.city : ''), phone: user.phone || '', ...secondRoleForm(user, boliviaToday()) });
   const [access, setAccess] = useState(null); // null: sin tocar
   const [password, setPassword] = useState('');
   const [setTo, setSetTo] = useState('');
@@ -45,14 +45,21 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
   const [dirty, setDirty] = useState(false);
 
   const roleChanged = !isNew && form.role !== user.role;
-  const fromRole = roleAccess(form.role);
-  const current = access || (isNew || roleChanged ? fromRole : buildAccessForUser(user.role, user.panel_access));
+  const canSell = canHaveSecondRole(form.role);
+  const second = canSell && form.second;
+  const secondChanged = !isNew && !roleChanged && second !== Boolean(user.second_role);
+  const main = roleAccess(form.role);
+  const sales = roleAccess('Ventas');
+  const fromRole = second ? accessWithSales(main, sales) : main;
+  const own = isNew || roleChanged ? main : buildAccessForUser(user.role, user.panel_access);
+  const current = access || (isNew || roleChanged || secondChanged ? accessWithSales(own, sales, second, main) : own);
+  const jobName = jobLabel({ role: form.role, second_role: second ? 'Ventas' : '' });
   const custom = hasOwnAccess(current, fromRole);
   const change = (patch) => { setForm((prev) => ({ ...prev, ...patch })); setDirty(true); };
 
   const submit = async () => {
     if (form.phone && !/^\d{8}$/.test(form.phone)) { toast.error('El teléfono debe tener 8 dígitos.'); return; }
-    const body = { role: form.role, city: form.city, phone: form.phone, display_name: form.display_name.trim() || null };
+    const body = { role: form.role, city: form.city, phone: form.phone, display_name: form.display_name.trim() || null, ...secondRoleBody({ ...form, second }) };
     if (access) body.panel_access = access; // si no se tocó, el servidor usa la plantilla del puesto
     if (isNew) Object.assign(body, { email: form.email.trim(), password: form.password });
     const res = await save({
@@ -109,7 +116,7 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
       )}
       {setTo && <SharePassword name={nameOf(user)} phone={form.phone} password={setTo} toast={toast} />}
       <div className="ad-fields">
-        <Field label="Nombre" wide><input type="text" value={form.display_name} placeholder="Ej: Wendy" onChange={(event) => change({ display_name: event.target.value })} /></Field>
+        <Field label="Nombre" wide><input type="text" value={form.display_name} placeholder="Ej: Ana" onChange={(event) => change({ display_name: event.target.value })} /></Field>
         {isNew && <Field label="Correo" wide><input type="email" required value={form.email} onChange={(event) => change({ email: event.target.value })} /></Field>}
         {isNew && (
           <Field label="Contraseña" wide>
@@ -127,11 +134,24 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
         <Field label="Ciudad"><input type="text" value={form.city} onChange={(event) => change({ city: event.target.value })} /></Field>
         <Field label="Celular (8 dígitos)"><input type="tel" inputMode="numeric" value={form.phone} onChange={(event) => change({ phone: event.target.value.replace(/\D/g, '').slice(0, 8) })} /></Field>
       </div>
-      {roleChanged && !access && <p className="ad-note">Al guardar, sus permisos pasan a ser los de {roleLabel(form.role)}.</p>}
+      {canSell && (
+        <fieldset className="ad-second">
+          <label><input type="checkbox" checked={form.second} onChange={(event) => { change({ second: event.target.checked }); setAccess(null); }} />También vende <small>Segundo puesto</small></label>
+          {form.second && <>
+            <div className="ad-fields">
+              <Field label="% de sus ventas"><input type="number" inputMode="decimal" min="0" max="100" step="0.01" required value={form.second_role_percent} onChange={(event) => change({ second_role_percent: event.target.value })} /></Field>
+              <Field label="Cuentan desde"><input type="date" required value={form.second_role_since} onChange={(event) => change({ second_role_since: event.target.value })} /></Field>
+            </div>
+            <p className="ad-soft">Conserva la comisión de {roleLabel(form.role)} y suma este % de lo que venda. Lleva sus cotizaciones y recibe clientes por turno; los turnos se apagan en la lista. No compite por «mejor en ventas».</p>
+          </>}
+          {!form.second && user.second_role && <p className="ad-note is-warn">Se quita también su % de este mes. Si ya vendió, cierra el mes antes de guardar.</p>}
+        </fieldset>
+      )}
+      {roleChanged && !access && <p className="ad-note">Al guardar, sus permisos pasan a ser los de {jobName}.</p>}
 
       <details className="ad-fold">
-        <summary>Permisos <em>{custom ? 'Con excepciones propias' : `Los de ${roleLabel(form.role)}`}</em></summary>
-        {custom && <button type="button" className="stk-link" onClick={() => { setAccess(fromRole); setDirty(true); }}>Volver a los de {roleLabel(form.role)}</button>}
+        <summary>Permisos <em>{custom ? 'Con excepciones propias' : `Los de ${jobName}`}</em></summary>
+        {custom && <button type="button" className="stk-link" onClick={() => { setAccess(fromRole); setDirty(true); }}>Volver a los de {jobName}</button>}
         <AccessGrid access={current} onToggle={(key) => { setAccess({ ...current, [key]: !current[key] }); setDirty(true); }} />
       </details>
 
@@ -199,7 +219,7 @@ export default function UserManagement({ token }) {
 
   const roleAccess = useCallback((role) => buildAccessForUser(role, roles.find((row) => row.role === role)?.panel_access), [roles]);
   const rows = useMemo(() => (users || [])
-    .filter((user) => Boolean(user.is_active) === active && matchesText({ ...user, role: roleLabel(user.role) }, query, ['display_name', 'email', 'role', 'city', 'phone']))
+    .filter((user) => Boolean(user.is_active) === active && matchesText({ ...user, role: jobLabel(user) }, query, ['display_name', 'email', 'role', 'city', 'phone']))
     .sort((a, b) => Boolean(b.password_help_at) - Boolean(a.password_help_at) || nameOf(a).localeCompare(nameOf(b), 'es')), [users, active, query]);
   const inactive = (users || []).filter((user) => !user.is_active).length;
 
@@ -226,13 +246,13 @@ export default function UserManagement({ token }) {
           <li key={user.id}>
             <button type="button" className="ad-row ad-row-user" onClick={() => setOpen(user)}>
               <span className="ad-name"><strong>{nameOf(user)}</strong><small>{user.email}</small></span>
-              <span>{roleLabel(user.role)}{user.is_active && hasOwnAccess(buildAccessForUser(user.role, user.panel_access), roleAccess(user.role)) && <small>Permisos propios</small>}</span>
+              <span>{jobLabel(user)}{user.is_active && hasOwnAccess(buildAccessForUser(user.role, user.panel_access), user.second_role ? accessWithSales(roleAccess(user.role), roleAccess('Ventas')) : roleAccess(user.role)) && <small>Permisos propios</small>}</span>
               <span className="ad-soft">{user.city || 'Sin ciudad'}</span>
               <span className="ad-soft">{user.phone || 'Sin celular'}</span>
             </button>
             {user.password_help_at && <span className="ad-tags"><em className="is-warn">Pide contraseña</em></span>}
-            {active && !sells(user) && <span className="ad-turn-none" />}
-            {active && sells(user) && (
+            {active && !isSeller(user) && <span className="ad-turn-none" />}
+            {active && isSeller(user) && (
               <button
                 type="button" className={`ad-turn ${user.in_round_robin !== false ? 'is-on' : ''}`} aria-pressed={user.in_round_robin !== false} disabled={saving} onClick={() => toggleTurn(user)}
                 title="Reparto automático de clientes nuevos del sitio y de WhatsApp"

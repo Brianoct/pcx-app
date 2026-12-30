@@ -3,7 +3,7 @@ import { API_BASE } from './apiClient';
 import { useAuth } from './authContext';
 import AdminSheet, { Field } from './admin/AdminSheet';
 import useAdminSave from './admin/useAdminSave';
-import { roleLabel } from './admin/adminRules';
+import { jobLabel } from './admin/adminRules';
 import NavIcon from './NavIcon';
 import { shrinkPhoto } from './photo';
 import { MONTHS, birthParts, birthText, birthValue, daysIn, initials, listText, missingData } from './profileRules';
@@ -153,7 +153,7 @@ export default function ProfilePanel({ token, user, onUserUpdated }) {
         </button>
         <div>
           <h2>{user?.display_name || user?.email}</h2>
-          <p>{[roleLabel(user?.role), user?.city, since && `desde ${since}`].filter(Boolean).join(' · ')}</p>
+          <p>{[jobLabel(user), user?.city, since && `desde ${since}`].filter(Boolean).join(' · ')}</p>
           {face && <button type="button" className="stk-link" onClick={() => remove('avatar')}>Quitar foto</button>}
         </div>
         <input ref={faceInput} type="file" accept="image/*" hidden aria-label="Foto de perfil" onChange={(event) => upload('avatar', event)} />

@@ -69,11 +69,25 @@ export const matchesText = (row, query, fields) => {
 
 export const ROLE_LABELS = { 'Almacen Lider': 'Almacén Líder', Almacen: 'Almacén', 'Ventas Lider': 'Ventas Líder', 'Marketing Lider': 'Marketing Líder', Produccion: 'Producción' };
 export const roleLabel = (role) => ROLE_LABELS[role] || role;
+// «Almacén y Ventas» para quien tiene segundo puesto.
+export const jobLabel = (user) => [user?.role, user?.second_role].filter(Boolean).map(roleLabel).join(' y ');
 
 // ¿La persona ve algo distinto a lo que ve su puesto?
 export const hasOwnAccess = (access, roleAccess) => (
   Object.keys(roleAccess || {}).some((key) => Boolean(access?.[key]) !== Boolean(roleAccess[key]))
 );
+
+// Permisos con segundo puesto en Ventas: los suyos más los de Ventas. Al
+// quitarlo se van los de Ventas que no son de su puesto. Igual que el servidor.
+export const accessWithSales = (access, sales, on = true, main = {}) => Object.fromEntries(Object.entries(access || {}).map(([key, value]) => (
+  [key, on ? Boolean(value || sales?.[key]) : Boolean(value && !(sales?.[key] && !main?.[key]))]
+)));
+export const secondRoleForm = (user, today) => ({
+  second: Boolean(user?.second_role), second_role_percent: String(Number(user?.second_role_percent ?? 5)), second_role_since: user?.second_role_since || today
+});
+export const secondRoleBody = (form) => (form.second
+  ? { second_role: 'Ventas', second_role_percent: Number(form.second_role_percent), second_role_since: form.second_role_since }
+  : { second_role: null });
 
 export const LOGIN_VIEWS = [
   { key: 'todos', label: 'Todos' },
@@ -102,8 +116,10 @@ export const commissionRows = (data, before, users = []) => {
   }).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'es'));
 };
 // «12% de sus ventas (8.400 Bs)». Los meses cerrados antes solo guardaban un texto.
+// Con segundo puesto son dos partes: la de su puesto y la de sus ventas.
+const partText = (part, money) => `${Number(part.percent).toLocaleString('es-BO')}% de ${part.base_label} (${money(part.base)})`;
 export const commissionSource = (row, money) => (
-  row.base_label ? `${Number(row.percent).toLocaleString('es-BO')}% de ${row.base_label} (${money(row.base)})` : row.source || ''
+  row.base_label ? [row, row.second].filter(Boolean).map((part) => partText(part, money)).join(' + ') : row.source || ''
 );
 
 // A quién pagar después: la próxima persona de la lista con comisión y QR.

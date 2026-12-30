@@ -120,6 +120,7 @@ function App() {
         access={effectiveAccess}
         displayName={displayName}
         roleName={role}
+        secondJob={Boolean(user?.second_role)}
         features={features}
         currentCommission={commission}
         isTopSeller={isTopSeller}

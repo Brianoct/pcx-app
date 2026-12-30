@@ -6,6 +6,7 @@ const { authenticateToken, requireRole } = require('../lib/authMiddleware');
 const { canAccessPanel } = require('../lib/rbac');
 const { cleanEmail, loginAttemptKey, maskEmail, signSession, waitMinutes } = require('../lib/session');
 const { loadUserContext, normalizeDisplayName, resolveUserDisplayName } = require('../lib/users');
+const { sellerSql } = require('../lib/secondRole');
 const { deviceLabelFromUserAgent } = require('../lib/deviceInfo');
 
 const router = express.Router();
@@ -121,8 +122,7 @@ router.get('/api/sellers/assignable', authenticateToken, async (req, res) => {
     const result = await pool.query(
       `SELECT id, email, display_name, role
        FROM users
-       WHERE is_active = TRUE
-         AND (role ILIKE '%ventas%' OR role ILIKE '%sales%' OR role ILIKE '%vendedor%')
+       WHERE is_active = TRUE AND ${sellerSql()}
        ORDER BY email ASC`
     );
     res.json(
@@ -150,8 +150,7 @@ router.get('/api/users/sales', authenticateToken, async (req, res) => {
     const result = await pool.query(
       `SELECT id, email, display_name, role
        FROM users
-       WHERE is_active = TRUE
-         AND (role ILIKE '%ventas%' OR role ILIKE '%sales%' OR role ILIKE '%vendedor%')
+       WHERE is_active = TRUE AND ${sellerSql()}
        ORDER BY email ASC`
     );
     res.json(result.rows.map((row) => ({

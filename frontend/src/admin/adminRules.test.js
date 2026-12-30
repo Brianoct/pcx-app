@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_GROUPS, ADMIN_TABS, adminView, commissionRows, commissionSource, equipmentCost, equipmentPayload, hasOwnAccess, loginView, matchesText, materialPayload, nextToPay, productForm, productPayload } from './adminRules';
+import { ADMIN_GROUPS, ADMIN_TABS, adminView, commissionRows, commissionSource, equipmentCost, equipmentPayload, accessWithSales, hasOwnAccess, jobLabel, secondRoleBody, secondRoleForm, loginView, matchesText, materialPayload, nextToPay, productForm, productPayload } from './adminRules';
 
 describe('secciones de Admin', () => {
   it('cada pestaña abre en su grupo, una sola vez', () => {
@@ -33,6 +33,17 @@ describe('secciones de Admin', () => {
     expect(commissionSource(rows[1], (n) => `${n} Bs`)).toBe('10% de sus ventas (3000 Bs)');
     expect(commissionSource(rows[0], String)).toBe('Asesor de ventas (8%)');
     expect(commissionRows(null, null, null)).toEqual([]);
+  });
+  it('segundo puesto: dos partes en la comisión, permisos que suman y formulario', () => {
+    const row = { base: 2000, percent: 5, base_label: 'envíos de Santa Cruz', second: { base: 1000, percent: 5, base_label: 'sus ventas' } };
+    expect(commissionSource(row, (n) => `${n} Bs`)).toBe('5% de envíos de Santa Cruz (2000 Bs) + 5% de sus ventas (1000 Bs)');
+    expect(jobLabel({ role: 'Almacen', second_role: 'Ventas' })).toBe('Almacén y Ventas');
+    const main = { a: true, b: false, c: false };
+    const both = accessWithSales(main, { a: true, b: true });
+    expect(both).toEqual({ a: true, b: true, c: false });
+    expect(accessWithSales(both, { a: true, b: true }, false, main)).toEqual(main);
+    expect(secondRoleBody(secondRoleForm({}, '2027-01-10'))).toEqual({ second_role: null });
+    expect(secondRoleBody({ ...secondRoleForm({}, '2027-01-10'), second: true })).toEqual({ second_role: 'Ventas', second_role_percent: 5, second_role_since: '2027-01-10' });
   });
   it('busca sin tildes y por varias palabras', () => {
     const row = { name: 'Tablero Líder', sku: 'T1' };
