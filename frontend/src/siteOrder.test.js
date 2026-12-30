@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addAnotherBoard, addBoardBack, colorInfo, currentBoard, currentLine, itemTitle, needsFor, orderMissing, orderQty, orderSummary, orderedAccessories,
-  pickBoard, setItemQty, stashedUnits, suggestedBoard, switchLine
+  addAnotherBoard, addBoardBack, colorInfo, currentBoard, currentLine, familyTitle, groupAccessories, itemTitle, matchBoardColor, needsFor, orderMissing, orderQty, orderSummary, orderedAccessories,
+  pickBoard, setItemQty, shownVariant, stashedUnits, suggestedBoard, switchLine
 } from './siteOrder';
 import { cartLines, cartTotals, emptyCart, formatBs, loadCart, quotePayload, requestFor, saveCart, savedQuoteFor } from './siteShop';
 
@@ -138,5 +138,34 @@ describe('cómo se muestra', () => {
   it('los centavos llevan dos dígitos', () => {
     expect(formatBs(43.2)).toMatch(/^Bs 43[.,]20$/);
     expect(formatBs(360)).toBe('Bs 360');
+  });
+});
+
+describe('accesorios en varios colores', () => {
+  const home = [
+    extra('B11BP', 'Bandeja Pequeña Blanca', 34, 39, 'armonia'), extra('B11NP', 'Bandeja Pequeño Negro', 34, 39, 'armonia'),
+    extra('G05B', 'Gancho 5cm Blanco x6', 28, 33, 'armonia'), extra('G05N', 'Gancho 5cm x6 Negro', 28, 33, 'armonia'), extra('G05N12', 'Gancho 5cm Negro x12', 50, 58, 'armonia'),
+    extra('PR20B', 'Porta Rollo Blanco', 48, 56, 'armonia')
+  ];
+  const all = [...items.filter((item) => item.sku !== 'B11BP'), board('T4764N', 'Tablero 47x64 Negro', 220, 255, 'armonia'), ...home];
+  it('una tarjeta por producto; otra presentación o un solo color van aparte', () => {
+    const groups = groupAccessories(orderedAccessories(all, 'armonia'));
+    expect(groups.map((group) => group.variants.map((item) => item.sku).sort().join('+')).sort()).toEqual(['B11BP+B11NP', 'G05B+G05N', 'G05N12', 'PR20B']);
+    expect(groups.map((group) => familyTitle(group.variants)).sort()).toEqual(['Bandeja pequeña', 'Gancho 5cm negro x12', 'Gancho 5cm x6', 'Porta rollo blanco']);
+  });
+  it('en Acero nada se junta y el pedido nombra el color en Armonía', () => {
+    expect(groupAccessories(orderedAccessories(all, 'acero')).every((group) => group.variants.length === 1)).toBe(true);
+    expect(home.slice(0, 2).map(itemTitle)).toEqual(['Bandeja pequeña blanca', 'Bandeja pequeño negro']);
+  });
+  it('se ve el color tocado; si no, el del pedido; si no, el del tablero', () => {
+    const pair = home.slice(0, 2); const black = all.find((item) => item.sku === 'T4764N');
+    expect(shownVariant(pair, { board: black }).sku).toBe('B11NP');
+    expect(shownVariant(pair, { qty: { B11BP: 1 }, board: black }).sku).toBe('B11BP');
+    expect(shownVariant(pair, { picked: 'B11NP', qty: { B11BP: 1 } }).sku).toBe('B11NP');
+    expect(shownVariant(pair).sku).toBe('B11BP');
+  });
+  it('en la guía, cambiar el color del tablero cambia el de sus accesorios', () => {
+    const cart = { ...emptyCart(), line: 'armonia', board: 'T4764N', qty: { B11BP: 2, PR20B: 1 } };
+    expect(matchBoardColor(cart, all, all.find((item) => item.sku === 'T4764N')).qty).toEqual({ B11NP: 2, PR20B: 1 });
   });
 });

@@ -1,11 +1,12 @@
 // Ficha de un accesorio o combo: foto grande, dos precios y agregar.
-import { itemTitle } from '../siteOrder';
+import { itemTitle, variantsOf } from '../siteOrder';
 import { comboContents } from '../siteShop';
-import { Price, Sheet, Stepper, Thumb } from './ShopParts';
+import { ColorPicker, Price, Sheet, Stepper, Thumb } from './ShopParts';
 
-export default function ProductSheet({ item, items, qty, onSet, onClose, helpUrl, preview }) {
+export default function ProductSheet({ item, items, qty, onSet, onPick, onClose, helpUrl, preview }) {
   const contents = item.is_combo ? comboContents(item, items) : [];
   const name = itemTitle(item);
+  const variants = variantsOf(items, item);
   return (
     <Sheet
       label={name} onClose={onClose} className="so-product"
@@ -13,7 +14,8 @@ export default function ProductSheet({ item, items, qty, onSet, onClose, helpUrl
         ? <div className="so-product-in"><span>En tu pedido</span><Stepper qty={qty} name={name} onSet={(n) => onSet(item.sku, n)} /></div>
         : <button type="button" className="so-btn is-red is-big" onClick={() => { onSet(item.sku, 1); onClose(); }}>Agregar a mi pedido</button>}
     >
-      <Thumb item={item} className="is-photo" lazy={false} />
+      <Thumb key={item.sku} item={item} className="is-photo" lazy={false} />
+      {variants.length > 1 && <ColorPicker options={variants} value={item} onPick={onPick} />}
       <dl className="so-prices">
         <div><dt>Sin factura</dt><dd><Price item={item} /></dd></div>
         <div><dt>Con factura</dt><dd><Price item={item} cf /></dd></div>

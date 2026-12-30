@@ -79,6 +79,12 @@
 .lp.is-shop .so-card-photo .shop-thumb { width: 100%; height: 124px; border-radius: 6px; }
 .lp.is-shop .so-card-name { flex: 1; font-size: 0.875rem; font-weight: 600; line-height: 1.25; }
 .lp.is-shop .so-card-name em { display: block; margin-top: 3px; font-style: normal; font-size: 0.75rem; font-weight: 700; color: #7a5600; }
+/* Colores dentro de la tarjeta: más chicos, con el mismo espacio para tocar. */
+.lp.is-shop .so-card-name small { display: block; margin-top: 3px; font-size: 0.78rem; font-weight: 600; color: var(--so-mut); }
+.lp.is-shop .so-card .so-colors { margin: -6px 0 -4px -8px; }
+.lp.is-shop .so-card .so-colors button { width: 40px; }
+.lp.is-shop .so-card .so-colors button span { width: 24px; height: 24px; }
+.lp.is-shop .so-card .so-colors > b { margin-left: 4px; font-size: 0.82rem; }
 .lp.is-shop .so-add { min-height: 44px; padding: 0 4px; white-space: nowrap; border-radius: 9px; background: #eceef1; font-size: 0.875rem; font-weight: 700; }
 .lp.is-shop .so-add:hover { background: #dfe3e8; }
 .lp.is-shop .so-stepper { display: inline-flex; align-items: center; justify-content: space-between; border: 1px solid var(--so-line); border-radius: 10px; background: #fff; }

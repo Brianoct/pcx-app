@@ -1,20 +1,21 @@
 // «No sé qué necesito»: el cliente toca lo que tiene y el tablero se arma solo.
 // Trabaja sobre el mismo pedido: lo que elige aquí queda elegido al cerrar.
 import { useState } from 'react';
-import { needsFor, sameColor, shortSize, sizeHint, sizeKey, suggestedBoard, boardTitle, itemTitle } from '../siteOrder';
+import { needsFor, sameColor, shortSize, sizeHint, sizeKey, suggestedBoard, boardTitle, itemTitle, shownVariant } from '../siteOrder';
 import { formatBs } from '../siteShop';
 import { BuyBar, ColorPicker, Sheet, Thumb } from './ShopParts';
 import { withOff } from './shopShared';
 
-export default function GuideSheet({ items, lineTabs, line, board, groups, cart, off, summary, totals, disabled, onSet, onPickBoard, onBuy, onClose }) {
+export default function GuideSheet({ items, lineTabs, line, board, groups, cart, off, summary, totals, disabled, onSet, onPickBoard, onPickColor, onBuy, onClose }) {
   // La medida se sugiere mientras el cliente no haya elegido una.
   const [auto, setAuto] = useState(!cart.board);
   const [suggested, setSuggested] = useState(false);
   const needs = needsFor(items, line);
-  const picked = needs.filter((need) => cart.qty[need.item.sku] > 0).length;
+  const picked = needs.filter((need) => need.variants.some((item) => cart.qty[item.sku] > 0)).length;
   const toggle = (need) => {
-    const on = cart.qty[need.item.sku] > 0;
-    onSet(need.item.sku, on ? 0 : 1);
+    const chosen = need.variants.filter((item) => cart.qty[item.sku] > 0);
+    const on = chosen.length > 0;
+    if (on) chosen.forEach((item) => onSet(item.sku, 0)); else onSet(shownVariant(need.variants, { board }).sku, 1);
     if (!auto || cart.noBoard) return;
     const next = suggestedBoard(items, line, picked + (on ? -1 : 1), board);
     if (next && board && next.sku !== board.sku) onPickBoard(next.sku);
@@ -28,12 +29,13 @@ export default function GuideSheet({ items, lineTabs, line, board, groups, cart,
       {lineTabs}
       <div className="so-needs">
         {needs.map((need) => {
-          const on = cart.qty[need.item.sku] > 0;
+          const item = shownVariant(need.variants, { qty: cart.qty, board });
+          const on = cart.qty[item.sku] > 0;
           return (
             <button key={need.key} type="button" aria-pressed={on} onClick={() => toggle(need)}>
-              <Thumb item={need.item} />
+              <Thumb key={item.sku} item={item} />
               <b>{need.label}</b>
-              <small>{itemTitle(need.item)} · {formatBs(withOff(need.item.price, off))}</small>
+              <small>{itemTitle(item)} · {formatBs(withOff(item.price, off))}</small>
               {on && <span className="so-tick" aria-hidden="true">✓</span>}
             </button>
           );
@@ -47,7 +49,7 @@ export default function GuideSheet({ items, lineTabs, line, board, groups, cart,
             <div>
               <b>{boardTitle(board)}</b>
               <p>{why}</p>
-              {group && <ColorPicker options={group.variants} value={board} onPick={(sku) => { onPickBoard(sku); }} />}
+              {group && <ColorPicker options={group.variants} value={board} onPick={onPickColor} />}
             </div>
           </div>
           <div className="so-sizes" role="group" aria-label="Medida">

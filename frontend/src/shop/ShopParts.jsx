@@ -2,7 +2,7 @@
 // cartelera de promos.
 import { useContext, useEffect, useRef, useState } from 'react';
 import { GiftPromo } from '../HolidayHome';
-import { colorInfo } from '../siteOrder';
+import { colorInfo, itemColor } from '../siteOrder';
 import { colorOf, formatBs, giftProgress, isBoard, parseSize, promoCalendar, weekState } from '../siteShop';
 import { PromoPercent, productImage, withOff } from './shopShared';
 
@@ -48,14 +48,14 @@ export function ColorPicker({ options, value, onPick }) {
   return (
     <div className="so-colors" role="group" aria-label="Color">
       {options.map((item) => {
-        const color = colorInfo(colorOf(item.name));
+        const color = itemColor(item);
         return (
           <button key={item.sku} type="button" aria-label={color.label} aria-pressed={item.sku === value.sku} onClick={() => onPick(item.sku)}>
             <span style={color.hex ? { background: color.hex } : undefined} />
           </button>
         );
       })}
-      <b>{colorInfo(colorOf(value.name)).label}</b>
+      <b>{itemColor(value).label}</b>
     </div>
   );
 }

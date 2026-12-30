@@ -9,12 +9,12 @@ import { linePhoto } from './holidays';
 import { trackEvent } from './publicEvents';
 import { imageSrc } from './siteMedia';
 import {
-  addAnotherBoard, addBoardBack, currentBoard, currentLine, itemTitle, orderQty, orderSummary, orderedAccessories,
-  pickBoard, sameColor, setItemQty, shortSize, sizeHint, sizeKey, stashedUnits, switchLine
+  addAnotherBoard, addBoardBack, currentBoard, currentLine, familyTitle, groupAccessories, itemColor, itemTitle, matchBoardColor, orderQty, orderSummary,
+  orderedAccessories, pickBoard, sameColor, setItemQty, shownVariant, shortSize, sizeHint, sizeKey, stashedUnits, switchLine
 } from './siteOrder';
 import {
   LINES, buildMessage, cartLines, cartTotals, clientNote, emptyCart, formatBs, giftProgress, groupBoards, helpMessage, inLine,
-  isBoard, lineSizeKeys, loadCart, localShip, matchesSearch, productsJsonLd, quotePayload, requestFor, saveCart, savedQuoteFor
+  isAccessory, isBoard, lineSizeKeys, loadCart, localShip, matchesSearch, productsJsonLd, quotePayload, requestFor, saveCart, savedQuoteFor
 } from './siteShop';
 import { track } from './siteTrack';
 import GuideSheet from './shop/GuideSheet';
@@ -36,13 +36,20 @@ function LineTabs({ lines, value, onPick }) {
   );
 }
 
-// Accesorio, combo o tablero encontrado: foto, precio y un solo botón.
-function ItemCard({ item, qty, off, onSet, onOpen, onPick }) {
+// Accesorio, combo o tablero encontrado: foto, precio y un solo botón. Un
+// accesorio en varios colores es una sola tarjeta con sus colores.
+function ItemCard({ variants, item, order, off, onSet, onOpen, onPick, onColor }) {
   const name = itemTitle(item);
+  const qty = order[item.sku] || 0;
+  const others = variants.filter((entry) => entry.sku !== item.sku && order[entry.sku] > 0);
   return (
     <li className="so-card">
-      <button type="button" className="so-card-photo" onClick={onOpen} aria-label={`Ver ${name}`}><Thumb item={item} /></button>
-      <span className="so-card-name">{name}{item.best_seller_rank > 0 && <em>Más vendido</em>}</span>
+      <button type="button" className="so-card-photo" onClick={onOpen} aria-label={`Ver ${name}`}><Thumb key={item.sku} item={item} /></button>
+      <span className="so-card-name">
+        {familyTitle(variants)}{variants.some((entry) => entry.best_seller_rank > 0) && <em>Más vendido</em>}
+        {others.length > 0 && <small>En tu pedido: {others.map((entry) => `${order[entry.sku]} ${itemColor(entry).label.toLowerCase()}`).join(', ')}</small>}
+      </span>
+      {variants.length > 1 && <ColorPicker options={variants} value={item} onPick={onColor} />}
       {onPick ? <button type="button" className="so-add" onClick={onPick}>Elegir · {formatBs(withOff(item.price, off))}</button>
         : qty > 0 ? <Stepper qty={qty} name={name} onSet={(n) => onSet(item.sku, n)} />
           : <button type="button" className="so-add" onClick={() => onSet(item.sku, 1)} aria-label={`Agregar ${name}`}>Agregar · {formatBs(withOff(item.price, off))}</button>}
@@ -58,6 +65,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
   const [view, setView] = useState(''); // '' | 'order' | 'guide' | 'promo'
   const [editing, setEditing] = useState(false);
   const [sheetSku, setSheetSku] = useState('');
+  const [colors, setColors] = useState({}); // color elegido en cada tarjeta
   const [showAll, setShowAll] = useState(false);
   const [search, setSearch] = useState('');
   const [giftSku, setGiftSku] = useState('');
@@ -114,9 +122,15 @@ export default function SiteShop({ content, section, preview = false, campaign =
   const board = currentBoard(cart, all, line);
   const availableLines = useMemo(() => LINES.filter((def) => all.some((item) => item.product_line === def.key)), [all]);
   const groups = useMemo(() => groupBoards(all, line), [all, line]);
-  const accessories = useMemo(() => orderedAccessories(all, line), [all, line]);
+  const accessories = useMemo(() => groupAccessories(orderedAccessories(all, line)), [all, line]);
   const combos = useMemo(() => all.filter((item) => item.is_combo && inLine(item, line)), [all, line]);
-  const found = useMemo(() => (search.trim() ? all.filter((item) => inLine(item, line) && matchesSearch(item, search)) : null), [all, line, search]);
+  // Buscar un color muestra ese color; los otros siguen en la misma tarjeta.
+  const found = useMemo(() => {
+    if (!search.trim()) return null;
+    const matches = (item) => matchesSearch(item, search);
+    return groupAccessories([...accessories.flatMap((group) => group.variants), ...all.filter((item) => !isAccessory(item) && inLine(item, line))])
+      .map((group) => ({ ...group, match: group.variants.find(matches) })).filter((group) => group.match);
+  }, [all, accessories, line, search]);
   // Lo que se pide: lo agregado más el tablero elegido.
   const order = useMemo(() => ({ ...cart, qty: orderQty(cart, board) }), [cart, board]);
   const lines = useMemo(() => cartLines(order, all).sort((a, b) => Number(isBoard(b.item)) - Number(isBoard(a.item))), [order, all]);
@@ -179,6 +193,13 @@ export default function SiteShop({ content, section, preview = false, campaign =
   const sheetItem = sheetSku ? all.find((item) => item.sku === sheetSku) : null;
   const helpUrl = `https://wa.me/${number}?text=${encodeURIComponent(helpMessage({ product: sheetItem, lines, promoTitle: promo?.title || '' }))}`;
 
+  // El color tocado en la ficha queda también en su tarjeta.
+  const pickSheetColor = (sku) => {
+    const group = accessories.find((entry) => entry.variants.some((item) => item.sku === sku));
+    if (group) setColors((prev) => ({ ...prev, [group.key]: sku }));
+    openSheet(sku);
+  };
+
   // Envía el pedido: queda guardado en PCX con vendedor y aviso. La clave se
   // conserva con el pedido: si falla o se repite el toque, el reintento usa la
   // misma y el servidor no crea otro.
@@ -214,13 +235,18 @@ export default function SiteShop({ content, section, preview = false, campaign =
   // línea; los demás se dibujan con su medida y color.
   const reference = board && !board.image_url && line === 'armonia' && /negro/i.test(board.name) ? imageSrc(linePhoto(content, line)) : '';
   const shownAccessories = showAll ? accessories : accessories.slice(0, FIRST_ACCESSORIES);
-  const card = (item) => (
-    <ItemCard
-      key={item.sku} item={item} off={off} qty={order.qty[item.sku] || 0} onSet={setQty}
-      onOpen={() => (isBoard(item) ? (chooseBoard(item.sku), goTo('cotizar')) : openSheet(item.sku))}
-      onPick={isBoard(item) ? () => { chooseBoard(item.sku); goTo('cotizar'); } : null}
-    />
-  );
+  const card = ({ key, variants, match = null }) => {
+    const only = match && !variants.every((entry) => matchesSearch(entry, search)) ? match.sku : '';
+    const item = shownVariant(variants, { picked: colors[key] || only, qty: order.qty, board });
+    return (
+      <ItemCard
+        key={variants[0].sku} variants={variants} item={item} order={order.qty} off={off} onSet={setQty}
+        onColor={(sku) => setColors((prev) => ({ ...prev, [key]: sku }))}
+        onOpen={() => (isBoard(item) ? (chooseBoard(item.sku), goTo('cotizar')) : openSheet(item.sku))}
+        onPick={isBoard(item) ? () => { chooseBoard(item.sku); goTo('cotizar'); } : null}
+      />
+    );
+  };
 
   return (
     <PromoPercent.Provider value={off}>
@@ -290,7 +316,7 @@ export default function SiteShop({ content, section, preview = false, campaign =
           <div className="so-wide">
             <h2>Combos ya armados</h2>
             <p>Tablero y accesorios en un solo precio.</p>
-            <ul className="so-cards">{combos.map(card)}</ul>
+            <ul className="so-cards">{combos.map((item) => card({ key: item.sku, variants: [item] }))}</ul>
           </div>
         </section>
       )}
@@ -298,12 +324,13 @@ export default function SiteShop({ content, section, preview = false, campaign =
       {items && <div className="so-bar"><BuyBar {...buyBar} /></div>}
 
       {sheetItem && !view && (
-        <ProductSheet item={sheetItem} items={all} qty={order.qty[sheetItem.sku] || 0} onSet={setQty} onClose={() => openSheet('')} helpUrl={helpUrl} preview={preview} />
+        <ProductSheet item={sheetItem} items={all} qty={order.qty[sheetItem.sku] || 0} onSet={setQty} onPick={pickSheetColor} onClose={() => openSheet('')} helpUrl={helpUrl} preview={preview} />
       )}
       {view === 'guide' && (
         <GuideSheet
           key={line} items={all} lineTabs={tabs} line={line} board={board} groups={groups} cart={cart} off={off} summary={summary} totals={totals}
           disabled={lines.length === 0} onSet={setQty} onPickBoard={chooseBoard} onBuy={buy} onClose={() => setView('')}
+          onPickColor={(sku) => { chooseBoard(sku); setCart((prev) => matchBoardColor(prev, all, all.find((item) => item.sku === sku))); }}
         />
       )}
       {view === 'order' && (saved && !editing ? (
