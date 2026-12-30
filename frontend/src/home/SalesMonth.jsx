@@ -115,7 +115,7 @@ export default function SalesMonth({ token, user, panel }) {
               </div>
             ))}
           </dl>
-          {!team && !data.me?.is_top && <p className="hm-note">Quien más vende en el mes gana {data.settings?.top_percent}% en vez de {data.settings?.regular_percent}%.</p>}
+          {!team && !data.me?.is_top && !data.me?.is_second && <p className="hm-note">Quien más vende en el mes gana {data.settings?.top_percent}% en vez de {data.settings?.regular_percent}%.</p>}
         </div>
         {isNow && panel?.funnel && <Funnel funnel={panel.funnel} onOpen={() => navigate('/crm?ver=embudo')} />}
       </div>

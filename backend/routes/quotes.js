@@ -12,6 +12,7 @@ const { resolveGeoDestination } = require('../lib/geo');
 const { loadUserContext, resolveUserDisplayName } = require('../lib/users');
 const { createHttpError, getUserDisplayName } = require('../lib/util');
 const { SITE_VENDOR, canSeeUnassignedSiteQuotes } = require('../lib/siteQuote');
+const { alsoSells, isSeller } = require('../lib/secondRole');
 const { flagWrongNumber, returnTurnForQuote, unflagWrongNumber } = require('../lib/sitePhoneCheck');
 const { setReviewFlag } = require('../lib/quoteReview');
 const { addPackSizes, assertChecklistDone, buildPackingItems, canSkipChecklist, isPacked, parsePackageCount } = require('../lib/packing');
@@ -48,7 +49,7 @@ const assertQuoteMutationPermission = async (client, quoteId, reqUserId, userCon
 
   const quote = quoteRes.rows[0];
   if (isPedidosIndividualScoped && pedidosScope && !pedidosScope.isGlobal) {
-    if (quote.store_location !== pedidosScope.city) {
+    if (quote.store_location !== pedidosScope.city && quote.user_id !== reqUserId) {
       throw createHttpError(403, 'No autorizado para modificar pedidos de otra ciudad');
     }
   } else if (!canManageAnyQuote && quote.user_id !== reqUserId) {
@@ -64,7 +65,7 @@ const resolveAssignableVendorName = async (sellerUserId, fallbackName = '') => {
     throw createHttpError(400, 'Vendedor asignado inválido');
   }
   const sellerRes = await pool.query(
-    `SELECT id, email, display_name, role
+    `SELECT id, email, display_name, role, second_role
      FROM users
      WHERE id = $1
        AND is_active = TRUE`,
@@ -74,12 +75,7 @@ const resolveAssignableVendorName = async (sellerUserId, fallbackName = '') => {
     throw createHttpError(404, 'Vendedor asignado no encontrado o desactivado');
   }
   const seller = sellerRes.rows[0];
-  const sellerRole = normalizeRole(seller.role || '');
-  const isAssignableSeller = sellerRole === ROLE_KEYS.ventas
-    || sellerRole === ROLE_KEYS.ventasLider
-    || sellerRole === 'sales'
-    || sellerRole === 'vendedor';
-  if (!isAssignableSeller) {
+  if (!isSeller(seller)) {
     throw createHttpError(400, 'El usuario asignado no pertenece al equipo de ventas');
   }
   const displayName = resolveUserDisplayName(seller, fallbackName || 'Vendedor');
@@ -240,12 +236,7 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    const creatorRole = normalizeRole(userContext.role || '');
-    const isSalesOwnerRole = creatorRole === ROLE_KEYS.ventas
-      || creatorRole === ROLE_KEYS.ventasLider
-      || creatorRole === 'sales'
-      || creatorRole === 'vendedor';
-    const requiresAssignedSeller = !isSalesOwnerRole;
+    const requiresAssignedSeller = !isSeller(userContext);
     let quoteOwnerId = req.user.id;
     let vendorDisplayName = String(vendor || '').trim() || getUserDisplayName(userContext, 'Usuario');
 
@@ -255,16 +246,14 @@ router.post('/api/quotes', authenticateToken, async (req, res) => {
         throw createHttpError(400, 'Selecciona un vendedor válido para asignar la cotización');
       }
       const sellerRes = await client.query(
-        'SELECT id, email, display_name, role FROM users WHERE id = $1 AND is_active = TRUE',
+        'SELECT id, email, display_name, role, second_role FROM users WHERE id = $1 AND is_active = TRUE',
         [selectedSellerId]
       );
       if (sellerRes.rowCount === 0) {
         throw createHttpError(400, 'El vendedor seleccionado no existe o está desactivado');
       }
       const seller = sellerRes.rows[0];
-      const sellerRole = normalizeRole(seller.role || '');
-      const isAssignableSeller = sellerRole === ROLE_KEYS.ventas || sellerRole === ROLE_KEYS.ventasLider || sellerRole === 'sales' || sellerRole === 'vendedor';
-      if (!isAssignableSeller) {
+      if (!isSeller(seller)) {
         throw createHttpError(400, 'Solo puedes asignar la cotización a un usuario de ventas');
       }
       quoteOwnerId = seller.id;
@@ -494,6 +483,8 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
   const userContext = await loadUserContext(req.user.id);
   if (!userContext) return res.status(401).json({ error: 'Usuario no encontrado' });
   const access = sanitizePanelAccess(userContext.panel_access, userContext.role);
+  // Con segundo puesto, Pedidos sigue siendo su almacén; Historial, lo suyo.
+  const storeView = req.query.vista === 'pedidos' && alsoSells(userContext);
   const hasAnyPedidosAccess = Boolean(access.pedidos_individual || access.pedidos_global);
   const pedidosScope = hasAnyPedidosAccess ? getPedidosAccessScope(userContext, access) : null;
   if (hasAnyPedidosAccess && pedidosScope?.error) return res.status(403).json({ error: pedidosScope.error });
@@ -544,7 +535,7 @@ router.get('/api/quotes', authenticateToken, async (req, res) => {
                LEFT JOIN users u ON u.id = q.user_id${auditJoin}
                ORDER BY q.created_at DESC`;
       params = [];
-    } else if (access.pedidos_individual && !access.historial_individual && !pedidosScope.isGlobal) {
+    } else if (access.pedidos_individual && (!access.historial_individual || storeView) && !pedidosScope.isGlobal) {
       // Pedidos individual: scope by assigned city/store.
       query = `SELECT q.id, q.user_id, q.customer_name, q.customer_phone, q.department, q.provincia, q.shipping_notes, q.uso, q.uso_detalle, q.origen, q.origen_detalle, q.phone_status, q.campaign_id,
                       q.review_flag_at, q.review_flag_note, q.review_flag_by, (SELECT COALESCE(NULLIF(rf.display_name, ''), rf.email) FROM users rf WHERE rf.id = q.review_flag_by) AS review_flag_by_name,
@@ -690,10 +681,10 @@ const loadChecklistQuote = async (req) => {
   const quote = result.rows[0];
   const isPedidosIndividualScoped = Boolean(access?.pedidos_individual)
     && !canAccessAllQuotes
-    && !Boolean(access?.historial_individual)
+    && (!Boolean(access?.historial_individual) || alsoSells(userContext))
     && !pedidosScope.isGlobal;
   if (isPedidosIndividualScoped) {
-    if (quote.store_location !== pedidosScope.city) throw createHttpError(403, 'No autorizado para ver pedidos de otra ciudad');
+    if (quote.store_location !== pedidosScope.city && quote.user_id !== req.user.id) throw createHttpError(403, 'No autorizado para ver pedidos de otra ciudad');
   } else if (!canAccessAllQuotes && quote.user_id !== req.user.id) {
     throw createHttpError(403, 'No autorizado para ver este pedido');
   }
@@ -862,7 +853,7 @@ router.patch('/api/quotes/:id/status', authenticateToken, async (req, res) => {
 
     const isPedidosIndividualScoped = access.pedidos_individual && !canManageAnyQuote && !pedidosScope.isGlobal;
     if (isPedidosIndividualScoped) {
-      if (currentRes.rows[0].store_location !== pedidosScope.city) {
+      if (currentRes.rows[0].store_location !== pedidosScope.city && currentRes.rows[0].user_id !== req.user.id) {
         await client.query('ROLLBACK');
         return res.status(403).json({ error: 'No autorizado para actualizar pedidos de otra ciudad' });
       }

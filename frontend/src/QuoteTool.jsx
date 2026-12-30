@@ -6,7 +6,7 @@
 // y el total con el botón de guardar quedan pegados abajo.
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { buildAccessForUser, canAccessPanel } from './roleAccess';
+import { buildAccessForUser, canAccessPanel, isSeller } from './roleAccess';
 import logo from './assets/logo.png';
 import { generateModernQuotePdf } from './quotePdf';
 import { apiRequest } from './apiClient';
@@ -233,12 +233,7 @@ export default function QuoteTool({ token, user, access }) {
   const destStateRef = useRef({ destino: null, destFallback: false, destQuery: '' });
   destStateRef.current = { destino, destFallback, destQuery };
 
-  const normalizedRole = String(user?.role || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-  const isSalesRole = normalizedRole === 'ventas'
-    || normalizedRole === 'ventas lider'
-    || normalizedRole === 'sales'
-    || normalizedRole === 'vendedor';
-  const requiresSellerAssignment = !isSalesRole;
+  const requiresSellerAssignment = !isSeller(user);
 
   const focusPicker = () => {
     if (isMobile) return;

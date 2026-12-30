@@ -3,6 +3,7 @@
 // en Pedidos, Historial, Inventario y WhatsApp. No abre nada nuevo.
 const { normalizeRole, sanitizePanelAccess } = require('./rbac');
 const { ACTIVE_INVENTORY_SCOPES, getInventoryAccessScope, getPedidosAccessScope } = require('./inventory');
+const { alsoSells } = require('./secondRole');
 const { SITE_VENDOR, canSeeUnassignedSiteQuotes } = require('./siteQuote');
 
 const LATE_HOURS = 24;
@@ -20,17 +21,28 @@ const ownScope = (user, access) => ({
   params: [Number(user.id), SITE_VENDOR, canSeeUnassignedSiteQuotes(access)]
 });
 
+const storeScope = (user, access) => {
+  const scope = getPedidosAccessScope(user, access);
+  if (scope.error) return null;
+  return {
+    kind: 'store',
+    where: "q.store_location = $1 AND (q.user_id IS NOT NULL OR q.vendor IS DISTINCT FROM $2 OR q.status IS DISTINCT FROM 'Cotizado')",
+    params: [scope.city, SITE_VENDOR]
+  };
+};
+
 // Las mismas filas que devuelve GET /api/quotes para esta persona.
 // null = no ve cotizaciones. `kind` dice cuál de las tres listas es.
 const quoteScope = (user, access) => {
   if (access.historial_global || access.pedidos_global) return { kind: 'all', where: 'TRUE', params: [] };
-  if (access.pedidos_individual && !access.historial_individual) {
-    const scope = getPedidosAccessScope(user, access);
-    if (scope.error) return null;
+  if (access.pedidos_individual && !access.historial_individual) return storeScope(user, access);
+  // Segundo puesto en Ventas: lo suyo más los pedidos de su almacén.
+  if (access.pedidos_individual && alsoSells(user) && !getPedidosAccessScope(user, access).error) {
+    const own = ownScope(user, access);
     return {
-      kind: 'store',
-      where: "q.store_location = $1 AND (q.user_id IS NOT NULL OR q.vendor IS DISTINCT FROM $2 OR q.status IS DISTINCT FROM 'Cotizado')",
-      params: [scope.city, SITE_VENDOR]
+      kind: 'mixed',
+      where: `(${own.where} OR (q.store_location = $4 AND q.status IN ${ORDER_STATUSES}))`,
+      params: [...own.params, getPedidosAccessScope(user, access).city]
     };
   }
   return access.historial_individual ? ownScope(user, access) : null;
@@ -41,6 +53,7 @@ const quoteScope = (user, access) => {
 const ordersScope = (user, access) => {
   if (!access.pedidos_global && !access.pedidos_individual) return null;
   if (!access.pedidos_global && access.historial_global) return ownScope(user, access);
+  if (!access.pedidos_global && alsoSells(user)) return storeScope(user, access);
   return quoteScope(user, access);
 };
 

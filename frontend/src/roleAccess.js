@@ -381,3 +381,9 @@ export const ROLE_LABELS = [
   { role: 'Marketing Lider', key: 'marketing lider' },
   { role: 'Admin', key: 'admin' }
 ];
+
+// Segundo puesto: quien es de otra área y además vende (backend/lib/secondRole.js).
+const SELLERS = ['ventas', 'ventas lider', 'sales', 'vendedor'];
+export const canHaveSecondRole = (role) => Boolean(normalizeRole(role)) && ![...SELLERS, 'admin'].includes(normalizeRole(role));
+export const alsoSells = (user) => normalizeRole(user?.second_role || '') === 'ventas' && canHaveSecondRole(user?.role);
+export const isSeller = (user) => SELLERS.includes(normalizeRole(user?.role || '')) || alsoSells(user);

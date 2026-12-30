@@ -5,6 +5,7 @@ const multer = require('multer');
 const { pool } = require('../db');
 const { isSandboxRequest } = require('./requestContext');
 const { ROLE_KEYS, normalizeRole } = require('./rbac');
+const { alsoSells } = require('./secondRole');
 const { isSessionCurrent } = require('./session');
 const { createHttpError, parseJsonInput, parseOptionalBoolean } = require('./util');
 
@@ -149,7 +150,7 @@ const authenticateWhatsAppWsClient = async (token) => {
     throw createHttpError(403, 'Token inválido');
   }
   const userRes = await pool.query(
-    `SELECT id, email, role, panel_access, is_active, password_changed_at
+    `SELECT id, email, role, second_role, panel_access, is_active, password_changed_at
      FROM users
      WHERE id = $1
      LIMIT 1`,
@@ -612,6 +613,7 @@ const loadEligibleWhatsAppSalesUsers = async (client = null) => {
        AND (
          LOWER(role) = 'ventas'
          OR LOWER(role) = 'ventas lider'
+         OR (LOWER(second_role) = 'ventas' AND LOWER(role) <> 'admin')
        )
      ORDER BY id ASC`
   );
@@ -757,7 +759,7 @@ const resolveWhatsAppInboxAccess = async (user) => {
     }
     return null;
   }
-  if (role === ROLE_KEYS.ventas && flags[WHATSAPP_INBOX_FLAG_VENTAS]) {
+  if ((role === ROLE_KEYS.ventas || alsoSells(user)) && flags[WHATSAPP_INBOX_FLAG_VENTAS]) {
     return { scope: 'assigned', can_assign: false, role };
   }
   return null;

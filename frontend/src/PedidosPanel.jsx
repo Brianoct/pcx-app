@@ -184,7 +184,7 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
     if (!silent) setLoading(true);
     try {
       const useTeamView = canViewPedidosGlobal;
-      const data = await apiRequest(`/api/quotes${useTeamView ? '?team=true' : ''}`, { token });
+      const data = await apiRequest(`/api/quotes?${useTeamView ? 'team=true' : 'vista=pedidos'}`, { token });
       if (seq !== fetchSeqRef.current) return;
       const filtered = data.filter((q) => stageOf(q.status));
 

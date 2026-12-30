@@ -7,7 +7,7 @@ import { validMonth } from '../finance/financeRules';
 import { monthName, shiftMonth } from '../stats/statsRules';
 import AdminSheet from './AdminSheet';
 import useAdminSave from './useAdminSave';
-import { commissionRows, commissionSource, nextToPay, roleLabel } from './adminRules';
+import { commissionRows, commissionSource, jobLabel, nextToPay } from './adminRules';
 import '../finance/finance.css';
 
 const assetUrl = (path) => {
@@ -24,7 +24,7 @@ function Row({ row, before, onOpen }) {
     <li>
       <button type="button" className="ad-row ad-row-pay" onClick={onOpen}>
         <span className="ad-face">{row.avatar ? <img src={assetUrl(row.avatar)} alt="" /> : row.name.slice(0, 1).toUpperCase()}</span>
-        <span className="ad-name"><strong>{row.name}</strong><small>{roleLabel(row.role)}{row.is_top_seller ? ' · mejor en ventas' : ''}</small></span>
+        <span className="ad-name"><strong>{row.name}</strong><small>{jobLabel(row)}{row.is_top_seller ? ' · mejor en ventas' : ''}</small></span>
         <span className="ad-soft ad-pay-from">{commissionSource(row, round)}</span>
         <span className="ad-soft ad-pay-before">{before}: {round(row.before)}</span>
         <span className="ad-amount">{money(row.amount)}{row.amount > 0 && !row.qr && <small className="is-warn">Sin QR</small>}</span>
@@ -107,7 +107,7 @@ export default function Commissions({ token }) {
 
       {open && (
         <AdminSheet
-          title={open.name} subtitle={roleLabel(open.role)} onClose={() => setOpenId(null)} onSubmit={() => setOpenId(next?.id || null)}
+          title={open.name} subtitle={jobLabel(open)} onClose={() => setOpenId(null)} onSubmit={() => setOpenId(next?.id || null)}
           footer={next ? <button type="submit" className="btn btn-primary crm-main-btn">Siguiente: {next.name}</button> : null}
         >
           <div className="ad-pay">
