@@ -18,22 +18,25 @@ const isRetiredSku = (sku) => RETIRED_SKUS.has(String(sku || '').trim().toUpperC
 // Un combo que lleva una pieza que ya no se fabrica tampoco se ofrece.
 const comboHasRetired = (combo) => (Array.isArray(combo?.items) ? combo.items : []).some((part) => isRetiredSku(part?.sku));
 
-// Productos con un diseño nuevo que los reemplaza en la web. El nuevo es otro
-// producto, con su código, foto y stock: el que lleva el mismo código más un
-// sufijo (T1099N-27) o, en tableros, la misma medida y color. Mientras el nuevo
-// no esté activo y con precio, se sigue ofreciendo el de siempre.
+// Diseños anteriores: el cliente nunca los ve, ni en la web ni en el catálogo
+// compartido. Siguen en Inventario y Cotizar para que el equipo venda lo que
+// queda. El nuevo es otro producto, con su código, foto y stock: se reconoce
+// por el código (T1099N-27) o por la misma medida y color, y lleva `replaces`
+// para que los enlaces y pedidos guardados con el código anterior pasen a él.
 const OLD_DESIGNS = ['T1099N'];
 const boardKey = (row) => {
-  const match = String(row?.name || '').match(/tablero.*?(\d{1,3})\s*[x×]\s*(\d{1,3})/i);
+  const match = String(row?.name || '').match(/(\d{1,3})\s*[x×]\s*(\d{1,3})/i);
   const color = String(row?.name || '').match(/negr|blanc|roj|amarill|azul/i);
   return match && color ? `${match[1]}x${match[2]} ${color[0].toLowerCase()}` : '';
 };
+const skuKey = (row) => String(row?.sku || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const useNewDesigns = (rows) => OLD_DESIGNS.reduce((list, oldSku) => {
-  const old = list.find((row) => row.sku === oldSku);
+  const old = list.find((row) => skuKey(row) === oldSku);
   if (!old) return list;
-  const others = list.filter((row) => row.sku !== oldSku && Number(row.sf || 0) > 0 && !isRetiredSku(row.sku));
-  const next = others.find((row) => String(row.sku).startsWith(`${oldSku}-`)) || others.find((row) => boardKey(old) && boardKey(row) === boardKey(old));
-  return next ? list.filter((row) => row.sku !== oldSku).map((row) => (row.sku === next.sku ? { ...row, replaces: oldSku } : row)) : list;
+  const rest = list.filter((row) => row !== old);
+  const onSale = rest.filter((row) => Number(row.sf || 0) > 0 && !isRetiredSku(row.sku));
+  const next = onSale.find((row) => skuKey(row).startsWith(oldSku)) || onSale.find((row) => boardKey(old) && boardKey(row) === boardKey(old));
+  return next ? rest.map((row) => (row === next ? { ...row, replaces: oldSku } : row)) : rest;
 }, rows);
 
 const DEFAULT_PRODUCT_CATALOG = [
