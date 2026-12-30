@@ -14,10 +14,13 @@ export const stageOf = (status) => STAGES.find((stage) => stage.statuses.include
 export const waitingSince = (quote) => quote?.paid_at || quote?.created_at || null;
 const time = (quote) => new Date(waitingSince(quote) ?? NaN).getTime() || 0;
 
-// Lo pendiente, del cobro más antiguo al más nuevo; lo enviado, al revés.
-export const sortStage = (quotes, stage) => (
-  [...quotes].sort((a, b) => (stage === 'sent' ? time(b) - time(a) : time(a) - time(b)) || a.id - b.id)
-);
+// Lo pendiente, del cobro más antiguo al más nuevo; lo enviado, al revés. Cada
+// persona puede invertirlo en cada etapa (`orders`: { prep: 'new' }).
+export const stageOrder = (stage, orders = {}) => (['old', 'new'].includes(orders?.[stage]) ? orders[stage] : stage === 'sent' ? 'new' : 'old');
+export const sortStage = (quotes, stage, orders) => {
+  const way = stageOrder(stage, orders) === 'new' ? -1 : 1;
+  return [...quotes].sort((a, b) => way * (time(a) - time(b) || a.id - b.id));
+};
 
 const LATE_HOURS = 24;
 export const pedidoUrgency = (quote, now = Date.now()) => {

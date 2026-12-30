@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSkipChecklist, deliveryInfo, labelNotes, packText, pedidoUrgency, sortStage, stageOf, withPackKeys } from './pedidoRules';
+import { canSkipChecklist, deliveryInfo, labelNotes, packText, pedidoUrgency, sortStage, stageOf, stageOrder, withPackKeys } from './pedidoRules';
 
 const now = new Date('2026-12-29T12:00:00Z').getTime();
 const ago = (h) => new Date(now - h * 3600000).toISOString();
@@ -11,6 +11,10 @@ describe('Pedidos', () => {
     const list = [{ id: 1, created_at: ago(300), paid_at: ago(1) }, { id: 2, created_at: ago(50), paid_at: ago(40) }, { id: 3, created_at: ago(20) }];
     expect(sortStage(list, 'prep').map((q) => q.id)).toEqual([2, 3, 1]);
     expect(sortStage(list, 'sent').map((q) => q.id)).toEqual([1, 3, 2]);
+    // Invertido por la persona, solo en esa etapa.
+    expect(sortStage(list, 'prep', { prep: 'new' }).map((q) => q.id)).toEqual([1, 3, 2]);
+    expect(sortStage(list, 'sent', { sent: 'old' }).map((q) => q.id)).toEqual([2, 3, 1]);
+    expect([stageOrder('ship', { prep: 'new' }), stageOrder('prep', { prep: 'x' }), stageOrder('sent', null)]).toEqual(['old', 'old', 'new']);
   });
   it('atrasado a las 24 h del cobro mientras siga pendiente; la marca manda', () => {
     expect(pedidoUrgency({ status: 'Pagado', paid_at: ago(23), created_at: ago(200) }, now)).toBe('');
