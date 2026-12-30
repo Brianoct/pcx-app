@@ -5,7 +5,7 @@ import { FilterChips, FilterMenu, FilterSelect, ScopedSearch } from './QuoteFilt
 import RowMenu from './RowMenu';
 import { WhatsAppIcon } from './WhatsAppIcon';
 import { CARDS_MAX_WIDTH, ageText, whatsappLink } from './historyRow';
-import { STAGES, canSkipChecklist, deliveryInfo, labelNotes, packText, pedidoUrgency, sortStage, stageOf, waitingSince, withPackKeys } from './pedidoRules';
+import { STAGES, canSkipChecklist, deliveryInfo, labelNotes, packText, pedidoUrgency, sortStage, stageOf, stageOrder, waitingSince, withPackKeys } from './pedidoRules';
 import { labelData, labelPdf, labelSvg, layoutLabel, printLabels } from './pedidoLabel';
 import logo from './assets/logo.png';
 import { buildAccessForUser, canAccessPanel, normalizeRole } from './roleAccess';
@@ -38,6 +38,10 @@ if (typeof window !== 'undefined') {
 }
 
 const ALERT_SOUND_PREF_KEY = 'pcx.pedidosAlertSound';
+const ORDER_PREF_KEY = 'pcx.pedidosOrden';
+const loadOrders = () => {
+  try { return JSON.parse(localStorage.getItem(ORDER_PREF_KEY)) || {}; } catch { return {}; }
+};
 const PEDIDOS_POLL_MS = 30000;
 const MAX_PACKAGES = 20;
 
@@ -47,6 +51,7 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [searchScope, setSearchScope] = useState('all');
   const [stage, setStage] = useState('prep');
+  const [orders, setOrders] = useState(loadOrders);
   const [vendorFilter, setVendorFilter] = useState('');
   const [warehouseFilter, setWarehouseFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -245,11 +250,11 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
     return searching ? rankQuoteSearch(rows.filter((q) => matchesQuoteSearch(q, searchTerm, searchScope)), searchTerm, searchScope) : rows;
   }, [pedidos, vendorFilter, warehouseFilter, searching, searchTerm, searchScope]);
   const visiblePedidos = useMemo(
-    () => (searching ? matching : sortStage(matching.filter((q) => stageOf(q.status) === stage), stage)),
-    [matching, searching, stage]
+    () => (searching ? matching : sortStage(matching.filter((q) => stageOf(q.status) === stage), stage, orders)),
+    [matching, searching, stage, orders]
   );
   // Solo cambiar lo que se busca vuelve a la página 1, no la recarga de datos.
-  useEffect(() => { setCurrentPage(1); }, [searchTerm, searchScope, stage, vendorFilter, warehouseFilter]);
+  useEffect(() => { setCurrentPage(1); }, [searchTerm, searchScope, stage, orders, vendorFilter, warehouseFilter]);
 
   // El QR de la etiqueta y el buscador abren Pedidos con ese N.º ya buscado
   // (?n=); el Inicio lo abre en una etapa (?etapa=).
@@ -273,6 +278,12 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
   const openStage = (key) => {
     setSearchTerm('');
     setStage(key);
+  };
+  const newestFirst = stageOrder(stage, orders) === 'new';
+  const flipOrder = () => {
+    const next = { ...orders, [stage]: newestFirst ? 'old' : 'new' };
+    setOrders(next);
+    try { localStorage.setItem(ORDER_PREF_KEY, JSON.stringify(next)); } catch { /* private mode */ }
   };
   const clearMenuFilters = () => {
     setVendorFilter('');
@@ -642,6 +653,11 @@ function PedidosPanel({ token, role, access, userId = null, onStatusUpdated }) {
           </button>
         ))}
       </div>
+      {!searching && totalPedidos > 1 && (
+        <button type="button" className="pedidos-order" onClick={flipOrder} title="Cambiar el orden de la lista">
+          <span aria-hidden="true">⇅</span> {newestFirst ? 'Primero el más nuevo' : 'Primero el más antiguo'}
+        </button>
+      )}
 
       {totalPedidos === 0 ? (
         <p className="pedidos-empty">{searching || menuChips.length > 0 ? 'Ningún pedido coincide con lo que buscas.' : STAGES.find((item) => item.key === stage).empty}</p>
