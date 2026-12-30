@@ -176,3 +176,7 @@ button.ad-row:hover { background: #f5f7f9; }
   .ad-savebar > :first-child { flex-basis: 100%; }
   .ad-savebar > .btn { flex: 1 1 auto; }
 }
+
+.ad-facts { margin: 6px 0 12px; padding: 0; font-size: 0.9rem; list-style: none; }
+.ad-facts li { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px; padding: 7px 0; border-top: 1px solid #eceff3; }
+.ad-facts li > span { color: var(--shell-muted); }

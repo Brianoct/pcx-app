@@ -142,38 +142,21 @@ function Doors({ campaign, content, preview }) {
 }
 
 // ── Lo que el cliente necesita saber para decidir ─────────────────────────
-// Datos del negocio (no del editor del sitio): si cambian, se cambian aquí.
-const GUIDE_LINES = [
-  { key: 'acero', name: 'PCX Acero', text: 'Para herramientas: talleres mecánicos, garajes, carpinterías y fábricas.' },
-  { key: 'armonia', name: 'PCX Armonía', text: 'Para la casa y la oficina: escritorio y home office, cocina, entrada con llaves y bolsos, manualidades y costura, cuarto de los niños, baño y lavandería.' }
-];
-const GUIDE_SIZES = [
-  { place: 'Garaje de casa', pick: '1 tablero grande (94x95 cm) o 2 medianos (61x95 cm)' },
-  { place: 'Taller pequeño', pick: '2 tableros grandes (94x95 cm)' },
-  { place: 'Escobas, trapeadores, trapos o mochilas', pick: 'El tablero angosto (10x99 cm)' }
-];
-const GUIDE_FACTS = [
-  { title: 'Se montan uno al lado del otro', text: 'Puedes cubrir toda una pared y ampliar más adelante.' },
-  { title: 'Cada tablero soporta de 30 a 40 kg', text: 'Acero al carbono con pintura electrostática.' },
-  { title: 'No incluye tornillos ni tarugos', text: 'Dependen del tipo de pared. Los consigues en cualquier ferretería.' }
-];
-const INFO_ITEMS = [
-  { q: '¿Hacen envíos?', a: 'A toda Bolivia. La mayoría llega al día siguiente. El envío lo paga el cliente y suele costar entre 40 y 60 Bs.' },
-  { q: '¿Puedo recoger o pedir entrega en mi ciudad?', a: 'En Cochabamba y Santa Cruz puedes recoger tu pedido o pedir entrega dentro de la ciudad, que cuesta entre 30 y 65 Bs.' },
-  { q: '¿Cómo pago?', a: 'Con QR o en efectivo. El pago se hace antes del envío.' },
-  { q: '¿Dan factura?', a: 'Sí. Al armar tu pedido eliges primero si la necesitas y ves el precio que corresponde, con o sin factura.' },
-  { q: '¿Y si algo llega dañado?', a: 'Te enviamos la pieza nueva.' }
-];
+// Los textos salen del contenido que se edita en Sitio web.
+const LINE_NAMES = { acero: 'PCX Acero', armonia: 'PCX Armonía' };
+const filled = (list, key) => (Array.isArray(list) ? list : []).filter((row) => row && String(row[key] || '').trim());
 
 const scrollToId = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
 // Guía para elegir. Con la compra nueva sigue a la línea elegida arriba: su
 // descripción va primero y la tabla de tamaños muestra solo las filas cuyas
 // medidas existen en esa línea (según el catálogo, sin adivinar).
-function Guide({ line = '', sizeKeys = null, helpUrl = '' }) {
+function Guide({ guide, line = '', sizeKeys = null, helpUrl = '' }) {
   const def = lineDef(line);
-  const lines = def ? [...GUIDE_LINES].sort((a, b) => Number(b.key === line) - Number(a.key === line)) : GUIDE_LINES;
-  const sizes = def ? GUIDE_SIZES.filter((row) => guideRowFits(row.pick, sizeKeys)) : GUIDE_SIZES;
+  const lines = Object.entries(LINE_NAMES).map(([key, name]) => ({ key, name, text: guide?.[key] }))
+    .sort((a, b) => Number(b.key === line) - Number(a.key === line));
+  const sizes = filled(guide?.sizes, 'place').filter((row) => !def || guideRowFits(row.pick, sizeKeys));
+  const facts = filled(guide?.facts, 'title');
   return (
     <section className={`lp-sell ${def ? `is-line-${line}` : ''}`} id="elegir">
       <div className="lp-section-head">
@@ -207,8 +190,8 @@ function Guide({ line = '', sizeKeys = null, helpUrl = '' }) {
       )}
       </div>
       <div className="lp-sell-grid lp-guide-facts">
-        {GUIDE_FACTS.map((fact) => (
-          <article key={fact.title} className="lp-sell-card">
+        {facts.map((fact, i) => (
+          <article key={i} className="lp-sell-card">
             <h3>{fact.title}</h3>
             <p>{fact.text}</p>
           </article>
@@ -255,7 +238,7 @@ function ShopClosing({ units, onOpenQuote, helpUrl, preview }) {
   );
 }
 
-function Info({ stores }) {
+function Info({ items, stores }) {
   const places = (stores?.items || []).filter((store) => store && store.city);
   return (
     <section className="lp-sell" id="info">
@@ -263,8 +246,8 @@ function Info({ stores }) {
         <h2>Envíos, pagos y entregas</h2>
       </div>
       <dl className="lp-info-list">
-        {INFO_ITEMS.map((item) => (
-          <div key={item.q}><dt>{item.q}</dt><dd>{item.a}</dd></div>
+        {filled(items, 'q').map((item, i) => (
+          <div key={i}><dt>{item.q}</dt><dd>{item.a}</dd></div>
         ))}
       </dl>
       {places.length > 0 && (
@@ -320,7 +303,7 @@ function Video({ section }) {
         <h2>{section.title}</h2>
         {section.intro && <p>{section.intro}</p>}
         {Array.isArray(section.bullets) && section.bullets.length > 0 && (
-          <ul className="lp-check-list">{section.bullets.map((b, i) => <li key={i}>{b}</li>)}</ul>
+          <ul className="lp-check-list">{section.bullets.filter((b) => String(b || '').trim()).map((b, i) => <li key={i}>{b}</li>)}</ul>
         )}
       </div>
       <div className="lp-video-frame">
@@ -430,9 +413,7 @@ export function LandingContent({ content, preview = false }) {
     return () => { alive = false; };
   }, []);
   const campaign = local.live || !planned ? local : planned;
-  // Navidad y Año Nuevo: en la vista previa del editor se muestra siempre,
-  // para que Marketing vea sus promos antes de la fecha.
-  const holiday = useMemo(() => getHolidays(undefined, { force: preview }), [preview]);
+  const holiday = useMemo(() => getHolidays(), []);
   // Promo de regalo vigente (Promos → Regalo por compra), con lo que queda.
   const [activeGift, setGift] = useState(null);
   useEffect(() => {
@@ -450,9 +431,9 @@ export function LandingContent({ content, preview = false }) {
   const gift = offer?.replacesGift ? null : activeGift;
   const promoTitle = offer ? offer.title : ((holiday ? holidayPromo(content, holiday.index).title : '') || giftPromoTitle(gift));
   // Compra nueva (tableros y precios en la primera pantalla). Es la de todos;
-  // ?compra=actual muestra la anterior.
-  const [newShop] = useState(() => !preview && typeof window !== 'undefined'
-    && newShopEnabled(`${window.location.search}&${String(window.location.hash).split('?')[1] || ''}`, window.sessionStorage));
+  // ?compra=actual muestra la anterior. La vista previa enseña la de todos.
+  const [newShop] = useState(() => preview || typeof window === 'undefined'
+    || newShopEnabled(`${window.location.search}&${String(window.location.hash).split('?')[1] || ''}`, window.sessionStorage));
   const [cartUnits, setCartUnits] = useState(0);
   const [openQuoteTick, setOpenQuoteTick] = useState(0);
   // Línea elegida en la compra nueva y sus medidas: la guía de abajo la sigue.
@@ -475,18 +456,20 @@ export function LandingContent({ content, preview = false }) {
   const whatsappUrl = holiday
     ? waLink(content.whatsapp, holidayMessage)
     : campaign.live ? waLink(content.whatsapp, assistedMessage(campaign)) : waUrl(content.whatsapp);
-  // El inicio vende: dos puertas, catálogo, cómo elegir, talleres reales,
-  // envíos y pagos, y testimonios. Del contenido que edita Marketing se usan
-  // solo esas secciones; el resto (portada, rangos de precio, cierre) ya no
-  // se muestra.
+  // El inicio vende: catálogo, cómo elegir, talleres reales, envíos y pagos, y
+  // testimonios, siempre en ese orden. El contenido guardado trae además la
+  // portada, los rangos de precio y el cierre de antes: ya no se muestran, y
+  // el editor (siteEditorRules.js) no los ofrece.
   const enabled = (content.sections || []).filter((s) => s && s.enabled !== false);
   const pick = (type) => enabled.find((s) => s.type === type) || null;
-  const quote = pick('quote');
+  // Estas dos no se pueden ocultar: sin pedido o sin tiendas no hay sitio.
+  const always = (type) => (content.sections || []).find((s) => s?.type === type) || null;
+  const quote = always('quote');
   const video = pick('video');
   const gallery = pick('gallery');
   const testimonialsRaw = pick('testimonials');
   const testimonials = testimonialsRaw ? { ...testimonialsRaw, items: (testimonialsRaw.items || []).slice(0, 3) } : null;
-  const stores = pick('facts')?.stores || null;
+  const stores = always('facts')?.stores || null;
   // La galería no se dibuja sin fotos: su enlace del menú tampoco.
   const hasGallery = Boolean(gallery && (gallery.items || []).some((it) => it.before || it.after || it.image));
   const hasOpinions = Boolean(testimonials && (testimonials.items || []).length > 0);
@@ -522,11 +505,11 @@ export function LandingContent({ content, preview = false }) {
         )}
         {newShop && <ShopIndex line={shopLine.line} hasOpinions={hasOpinions} />}
         {newShop
-          ? <Guide line={shopLine.line} sizeKeys={shopLine.sizes ? shopLine.sizes.split(',') : null} helpUrl={preview ? '' : whatsappUrl} />
-          : <Guide />}
+          ? <Guide guide={content.guide} line={shopLine.line} sizeKeys={shopLine.sizes ? shopLine.sizes.split(',') : null} helpUrl={preview ? '' : whatsappUrl} />
+          : <Guide guide={content.guide} />}
         {video && <Video section={video} {...shared} />}
         {gallery && <Gallery section={gallery} {...shared} />}
-        <Info stores={stores} />
+        <Info items={content.info} stores={stores} />
         {testimonials && <Testimonials section={testimonials} {...shared} />}
         {holiday && <HolidayGreeting holiday={holiday} />}
         {newShop && <ShopClosing units={cartUnits} onOpenQuote={() => setOpenQuoteTick((n) => n + 1)} helpUrl={whatsappUrl} preview={preview} />}

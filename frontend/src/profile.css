@@ -1,0 +1,29 @@
+/* Perfil (.pf-*): primero se lee, se edita por partes en el panel lateral. */
+.pf { max-width: 980px; margin: 0 auto; padding: 18px 20px 48px; color: var(--shell-ink); }
+.pf-head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
+.pf-face { position: relative; flex: 0 0 76px; width: 76px; height: 76px; padding: 0; border: 0; border-radius: 50%; background: var(--shell-dark); color: #fff; font: inherit; font-size: 1.5rem; font-weight: 700; }
+.pf-face > img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.pf-face > span { position: absolute; right: -2px; bottom: -2px; display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid #f5f7f9; border-radius: 50%; background: #e11d48; }
+.pf-face.is-busy { opacity: 0.5; }
+.pf-head h2 { margin: 0; font-size: 1.3rem; font-weight: 700; overflow-wrap: anywhere; }
+.pf-head p { margin: 2px 0 0; color: var(--shell-muted); font-size: 0.9rem; }
+.pf-head .stk-link { padding-left: 0; }
+.pf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; margin-top: 12px; }
+.pf-card { padding: 14px 16px 16px; border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; }
+.pf-card header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; }
+.pf-card h3 { margin: 0; font-size: 1rem; font-weight: 700; }
+.pf-card dl { margin: 4px 0 0; }
+.pf-card dl > div { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 10px; padding: 9px 0; border-top: 1px solid #eceff3; font-size: 0.9rem; }
+.pf-card dt { color: var(--shell-muted); }
+.pf-card dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
+.pf-card dd.is-empty { color: #92400e; font-weight: 400; }
+.pf-card dd small { display: block; color: var(--shell-muted); font-weight: 400; }
+.pf-card > p { margin: 4px 0 0; color: var(--shell-muted); font-size: 0.88rem; }
+.pf-qr { display: grid; justify-items: center; gap: 10px; margin: 10px 0 12px; }
+.pf-qr img { width: min(240px, 100%); border: 1px solid var(--shell-line); border-radius: 12px; }
+.pf-qr > div { display: flex; align-items: center; gap: 8px; }
+.pf-birth { display: grid; grid-template-columns: 1fr 1.6fr 1.2fr; gap: 8px; }
+@media (max-width: 760px) {
+  .pf { padding: 14px 12px 32px; }
+  .pf-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}

@@ -1,0 +1,54 @@
+/* Sitio web (.se-*): partes del sitio a la izquierda, el sitio a la derecha.
+   En el celular se ve una cosa o la otra. */
+.se { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--shell-ink); }
+.se :is(button, input, select, textarea, a):focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.se-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--shell-line); background: #fff; }
+.se-state { flex: 1 1 0; min-width: 0; }
+.se-state strong { display: block; font-size: 0.98rem; font-weight: 700; }
+.se-state small { color: var(--shell-muted); font-size: 0.82rem; }
+.se-state small.is-bad { color: var(--shell-danger); }
+.se-view { display: none; }
+.se-body { flex: 1 1 auto; display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); min-height: 0; }
+.se-edit { min-height: 0; padding: 14px 16px 40px 20px; overflow-y: auto; }
+.se-preview { display: flex; flex-direction: column; min-height: 0; padding: 14px 20px 14px 4px; }
+.se-device { align-self: center; margin-bottom: 10px; }
+.se-frame { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.se-frame iframe { display: block; border: 0; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--shell-line); transform-origin: 0 0; }
+.se-frame .ad-loading { position: absolute; inset: 0; text-align: center; }
+
+.se-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 58px; }
+.se-row > svg { grid-column: 3; color: var(--shell-muted); }
+.se-row .is-off strong { color: var(--shell-muted); }
+.se-else { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 18px; }
+.se-else h4 { flex: 1 0 100%; margin: 0; font-size: 0.88rem; font-weight: 600; color: var(--shell-muted); }
+.se-else a { display: inline-flex; align-items: center; min-height: 40px; color: #1d4ed8; font-size: 0.9rem; font-weight: 600; text-decoration: none; }
+.se-else a:hover { text-decoration: underline; }
+
+.se-back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: -6px 0 6px -4px; padding: 0 8px 0 0; border: 0; background: none; color: var(--shell-ink); font: inherit; font-size: 1.06rem; font-weight: 700; }
+.se-switch { display: flex; align-items: center; justify-content: space-between; min-height: 48px; margin-bottom: 14px; padding: 0 14px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; font-size: 0.92rem; font-weight: 600; }
+.se-block { margin-bottom: 12px; padding: 12px; border: 1px solid var(--shell-line); border-radius: 12px; background: #fff; }
+.se-items { margin-top: 20px; }
+.se-items h4 { margin: 0 0 6px; font-size: 0.96rem; font-weight: 700; }
+.se-items .ad-hint { margin-bottom: 8px; }
+.se-items > .crm-second-btn { margin-top: 4px; }
+.se-item { margin-bottom: 8px; border: 1px solid var(--shell-line); border-radius: 10px; background: #fff; }
+.se-item-head { display: flex; align-items: center; padding-right: 6px; }
+.se-item-head > button { flex: 1 1 auto; display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; min-height: 46px; padding: 6px 12px; border: 0; background: none; color: var(--shell-ink); font: inherit; font-size: 0.9rem; font-weight: 600; text-align: left; }
+.se-item-head > button svg { flex: 0 0 auto; color: var(--shell-muted); transition: transform 0.15s; }
+.se-item.is-open .se-item-head > button svg { transform: rotate(90deg); }
+.se-item-body { padding: 2px 12px 14px; }
+.se-photo { display: flex; align-items: center; gap: 10px; }
+.se-thumb { display: grid; place-items: center; flex: 0 0 72px; height: 56px; overflow: hidden; border-radius: 8px; background: #f0f2f5; color: var(--shell-muted); font-size: 0.74rem; font-weight: 400; }
+.se-thumb img { width: 100%; height: 100%; object-fit: contain; }
+
+@media (max-width: 900px) {
+  .se-bar { flex-wrap: wrap; padding: 8px 12px; }
+  .se-view { display: flex; order: 5; flex: 1 0 100%; }
+  .se-view button { flex: 1 1 0; }
+  .se-body { display: block; overflow-y: auto; }
+  .se-edit { padding: 12px 12px 32px; overflow: visible; }
+  .se.is-preview .se-edit, .se.is-edit .se-preview, .se-device { display: none; }
+  .se.is-preview .se-preview { height: 100%; padding: 0; }
+  .se-frame iframe { border-radius: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .se-item-head > button svg { transition: none; } }

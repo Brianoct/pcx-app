@@ -6,6 +6,7 @@ const { authenticateToken } = require('../lib/authMiddleware');
 const { passwordChangeMark, signSession } = require('../lib/session');
 const { buildUserPayload, loadUserContext, normalizeDisplayName } = require('../lib/users');
 const { decodeImageDataUrl } = require('../lib/imageAssets');
+const { ROLE_KEYS, normalizeRole } = require('../lib/rbac');
 
 const router = express.Router();
 
@@ -74,7 +75,10 @@ router.patch('/api/me', authenticateToken, async (req, res) => {
     push('birth_date', raw);
   }
 
-  if (has('city')) push('city', optionalText(body.city, 50));
+  // La ciudad decide qué almacén y qué pedidos ve cada quien, y la comisión de
+  // Almacén: la cambia Admin en Usuarios. Se ignora sin error porque los
+  // cambios guardados sin conexión todavía pueden traerla.
+  if (has('city') && normalizeRole(req.user.role || '') === ROLE_KEYS.admin) push('city', optionalText(body.city, 50));
   if (has('national_id')) push('national_id', optionalText(body.national_id, 30));
   if (has('emergency_contact_name')) push('emergency_contact_name', optionalText(body.emergency_contact_name, 80));
   if (has('payment_info')) push('payment_info', optionalText(body.payment_info, 200));
