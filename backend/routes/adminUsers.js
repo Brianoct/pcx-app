@@ -5,6 +5,8 @@ const { authenticateToken, requireRole } = require('../lib/authMiddleware');
 const { loadCommissionSettings, sanitizeCommissionSettings, saveCommissionSettings } = require('../lib/commission');
 const { DEFAULT_ROLE_ACCESS, ROLE_DEFAULT_ROLES, normalizeRole, normalizeText, sanitizePanelAccess } = require('../lib/rbac');
 const { cleanEmail, passwordChangeMark } = require('../lib/session');
+const { loadTurnBoard } = require('../lib/salesTurns');
+const { loadEligibleWhatsAppSalesUsers } = require('../lib/whatsapp');
 const { SECOND_ROLE, addAccess, alsoSells, canHaveSecondRole, onlyTrue, parseSecondRole, removeAccess } = require('../lib/secondRole');
 const { normalizeDisplayName, resolveUserDisplayName } = require('../lib/users');
 
@@ -398,6 +400,16 @@ router.delete('/api/users/:id', authenticateToken, requireRole(['admin']), async
 
 // Entra o sale del reparto de clientes nuevos (sitio y WhatsApp). No cambia
 // lo que ya tiene asignado.
+// Clientes de la semana por vendedor y a quién le toca el próximo.
+router.get('/api/users/turns', authenticateToken, requireRole(['admin']), async (_req, res) => {
+  try {
+    res.json(await loadTurnBoard(pool, await loadEligibleWhatsAppSalesUsers()));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'No se pudieron cargar los turnos' });
+  }
+});
+
 router.patch('/api/users/:id/round-robin', authenticateToken, requireRole(['admin']), async (req, res) => {
   if (typeof req.body?.in_round_robin !== 'boolean') return res.status(400).json({ error: 'Indica si entra al reparto' });
   try {

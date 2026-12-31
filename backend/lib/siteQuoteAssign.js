@@ -4,24 +4,18 @@
 // para que el reparto entre vendedores sea parejo sumando los dos canales:
 //   1. Si el cliente cambió una cotización suya, va a quien ya la atendía.
 //   2. Cartera: el vendedor que ya atiende ese número.
-//   3. El siguiente vendedor por turno (round robin).
+//   3. El siguiente vendedor por turno: quien menos clientes lleva en la
+//      semana (lib/salesTurns.js).
 // Devuelve { userId, vendorName, reason } o null si queda sin asignar
 // (interruptor apagado o nadie elegible). Corre dentro de la transacción que
 // guarda la cotización.
 const { loadEligibleWhatsAppSalesUsers } = require('./whatsapp');
 const { findCustomerOwnerByPhone } = require('./customers');
+const { takeTurn } = require('./salesTurns');
 const { resolveUserDisplayName } = require('./users');
 
 const SITE_QUOTE_AUTO_ASSIGN_FLAG = 'site_quote_auto_assign';
 const REASON_TEXT = { reemplazo: 'ya atendía este pedido', cartera: 'ya atiende a este cliente', turno: 'por turno' };
-
-// El que sigue en la lista después del último asignado; si el último ya no
-// está (desactivado, cambió de rol), el primero.
-const nextInRotation = (users, lastAssignedId) => {
-  if (!Array.isArray(users) || users.length === 0) return null;
-  const index = users.findIndex((row) => Number(row.id) === Number(lastAssignedId));
-  return index >= 0 ? users[(index + 1) % users.length] : users[0];
-};
 
 const isSiteQuoteAutoAssignEnabled = async (client) => {
   const res = await client.query('SELECT enabled FROM feature_flags WHERE key = $1', [SITE_QUOTE_AUTO_ASSIGN_FLAG]);
@@ -51,21 +45,14 @@ const assignSiteQuoteOwner = async (client, { phone, replaces = null } = {}) => 
     if (same) return same;
   }
 
-  // 2. Cartera. No mueve el turno.
+  // 2. Cartera. Gasta un turno igual: la cotización suma a su cuenta de la semana.
   const cartera = await findCustomerOwnerByPhone(phone, client);
   const owner = cartera?.owner_user_id ? pick(cartera.owner_user_id, 'cartera') : null;
   if (owner) return owner;
 
-  // 3. Turno compartido con WhatsApp. La fila se bloquea para que dos pedidos
-  //    simultáneos no vayan al mismo vendedor.
-  await client.query(
-    `INSERT INTO whatsapp_round_robin_state (singleton_id, last_assigned_user_id, updated_at)
-     VALUES (1, NULL, NOW()) ON CONFLICT (singleton_id) DO NOTHING`
-  );
-  const state = await client.query('SELECT last_assigned_user_id FROM whatsapp_round_robin_state WHERE singleton_id = 1 FOR UPDATE');
-  const next = nextInRotation(eligible, state.rows[0]?.last_assigned_user_id);
-  await client.query('UPDATE whatsapp_round_robin_state SET last_assigned_user_id = $1, updated_at = NOW() WHERE singleton_id = 1', [next.id]);
+  // 3. Turno compartido con WhatsApp.
+  const next = await takeTurn(client, eligible);
   return pick(next.id, 'turno');
 };
 
-module.exports = { REASON_TEXT, SITE_QUOTE_AUTO_ASSIGN_FLAG, assignSiteQuoteOwner, nextInRotation };
+module.exports = { REASON_TEXT, SITE_QUOTE_AUTO_ASSIGN_FLAG, assignSiteQuoteOwner };

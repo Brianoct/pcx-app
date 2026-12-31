@@ -89,6 +89,12 @@ export const secondRoleBody = (form) => (form.second
   ? { second_role: 'Ventas', second_role_percent: Number(form.second_role_percent), second_role_since: form.second_role_since }
   : { second_role: null });
 
+// Turnos de la semana, primero a quien le toca y luego de menos a más clientes.
+export const turnRows = (turns, users = []) => (turns?.rows || []).map((row) => {
+  const user = (users || []).find((item) => Number(item.id) === Number(row.user_id));
+  return { id: Number(row.user_id), name: user?.display_name || String(user?.email || '').split('@')[0] || 'Sin nombre', customers: Number(row.customers) || 0, next: Number(row.user_id) === Number(turns.next_user_id) };
+}).sort((a, b) => b.next - a.next || a.customers - b.customers || a.name.localeCompare(b.name, 'es'));
+
 export const LOGIN_VIEWS = [
   { key: 'todos', label: 'Todos' },
   { key: 'alerta', label: 'Con alerta' },

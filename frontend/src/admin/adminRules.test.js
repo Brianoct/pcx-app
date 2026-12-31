@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_GROUPS, ADMIN_TABS, adminView, commissionRows, commissionSource, equipmentCost, equipmentPayload, accessWithSales, hasOwnAccess, jobLabel, secondRoleBody, secondRoleForm, loginView, matchesText, materialPayload, nextToPay, productForm, productPayload } from './adminRules';
+import { ADMIN_GROUPS, ADMIN_TABS, adminView, commissionRows, commissionSource, equipmentCost, equipmentPayload, accessWithSales, hasOwnAccess, jobLabel, secondRoleBody, secondRoleForm, turnRows, loginView, matchesText, materialPayload, nextToPay, productForm, productPayload } from './adminRules';
 
 describe('secciones de Admin', () => {
   it('cada pestaña abre en su grupo, una sola vez', () => {
@@ -44,6 +44,12 @@ describe('secciones de Admin', () => {
     expect(accessWithSales(both, { a: true, b: true }, false, main)).toEqual(main);
     expect(secondRoleBody(secondRoleForm({}, '2027-01-10'))).toEqual({ second_role: null });
     expect(secondRoleBody({ ...secondRoleForm({}, '2027-01-10'), second: true })).toEqual({ second_role: 'Ventas', second_role_percent: 5, second_role_since: '2027-01-10' });
+  });
+  it('turnos: primero a quien le toca y luego quien lleva menos', () => {
+    const turns = { next_user_id: 2, rows: [{ user_id: 1, customers: 4 }, { user_id: 2, customers: 1 }, { user_id: 3, customers: 1 }] };
+    expect(turnRows(turns, [{ id: 1, display_name: 'Ana' }, { id: 2, display_name: 'Beto' }, { id: 3, email: 'caro@x.com' }]).map((row) => [row.name, row.customers, row.next]))
+      .toEqual([['Beto', 1, true], ['caro', 1, false], ['Ana', 4, false]]);
+    expect(turnRows(null, null)).toEqual([]);
   });
   it('busca sin tildes y por varias palabras', () => {
     const row = { name: 'Tablero Líder', sku: 'T1' };
