@@ -10,7 +10,7 @@ import { passwordMessage } from '../login/loginRules';
 import AdminSheet, { Field, Search } from './AdminSheet';
 import AccessGrid from './AccessGrid';
 import useAdminSave from './useAdminSave';
-import { accessWithSales, hasOwnAccess, jobLabel, matchesText, roleLabel, secondRoleBody, secondRoleForm } from './adminRules';
+import { accessWithSales, hasOwnAccess, jobLabel, matchesText, roleLabel, secondRoleBody, secondRoleForm, turnRows } from './adminRules';
 
 const EMPTY = { email: '', password: '', display_name: '', role: 'Ventas', city: 'Santa Cruz', phone: '' };
 // Contraseña fácil de dictar por WhatsApp, por ejemplo Pcx48213.
@@ -185,10 +185,26 @@ function UserSheet({ user, roleAccess, token, onClose, onSaved }) {
   );
 }
 
+// Cuántos clientes lleva cada uno esta semana y a quién le toca el próximo.
+function TurnBoard({ turns, users }) {
+  const rows = turnRows(turns, users);
+  if (rows.length === 0) return null;
+  return (
+    <section className="ad-turns" aria-labelledby="turnos-semana">
+      <h3 id="turnos-semana">Turnos de esta semana</h3>
+      <ul>
+        {rows.map((row) => <li key={row.id} className={row.next ? 'is-next' : ''}><strong>{row.name}</strong> {row.customers} {row.customers === 1 ? 'cliente' : 'clientes'}{row.next && <em>Le toca</em>}</li>)}
+      </ul>
+      <p className="ad-soft">Cada cliente que cotizan o reciben gasta un turno, en el sitio, WhatsApp o Cotizar. El próximo cliente nuevo va a quien lleva menos. Empieza de cero cada lunes.</p>
+    </section>
+  );
+}
+
 export default function UserManagement({ token }) {
   const { save, saving, toast } = useAdminSave(token);
   const [users, setUsers] = useState(null);
   const [roles, setRoles] = useState([]);
+  const [turns, setTurns] = useState(null);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(true);
   const [open, setOpen] = useState(null);
@@ -196,6 +212,7 @@ export default function UserManagement({ token }) {
   const wanted = Number(params.get('usuario')) || 0; // desde la campana
 
   const load = useCallback(async () => {
+    apiRequest('/api/users/turns', { token }).then(setTurns).catch(() => {});
     try {
       const data = await apiRequest('/api/users', { token });
       setUsers(Array.isArray(data) ? data : []);
@@ -225,7 +242,7 @@ export default function UserManagement({ token }) {
 
   const toggleTurn = async (user) => {
     const res = await save({ path: `/api/users/${user.id}/round-robin`, body: { in_round_robin: !user.in_round_robin }, queue: false, done: user.in_round_robin ? 'Ya no recibe clientes nuevos' : 'Recibe clientes nuevos por turno' });
-    if (res) setUsers((prev) => prev.map((row) => (row.id === user.id ? { ...row, in_round_robin: res.in_round_robin } : row)));
+    if (res) load();
   };
 
   if (!users) return <p className="ad-loading">Cargando equipo…</p>;
@@ -241,6 +258,7 @@ export default function UserManagement({ token }) {
         )}
         <button type="button" className="btn btn-primary ad-add" onClick={() => setOpen({ ...EMPTY })}>Agregar usuario</button>
       </div>
+      {active && !query && <TurnBoard turns={turns} users={users} />}
       <ul className="ad-list">
         {rows.map((user) => (
           <li key={user.id}>

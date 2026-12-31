@@ -5,6 +5,7 @@ const multer = require('multer');
 const { pool } = require('../db');
 const { isSandboxRequest } = require('./requestContext');
 const { ROLE_KEYS, normalizeRole } = require('./rbac');
+const { takeTurn } = require('./salesTurns');
 const { alsoSells } = require('./secondRole');
 const { isSessionCurrent } = require('./session');
 const { createHttpError, parseJsonInput, parseOptionalBoolean } = require('./util');
@@ -624,21 +625,6 @@ const assignConversationRoundRobin = async (client, conversationId, { reason = '
   const salesUsers = await loadEligibleWhatsAppSalesUsers(client);
   if (salesUsers.length === 0) return null;
 
-  const lockRes = await client.query(
-    `SELECT singleton_id, last_assigned_user_id
-     FROM whatsapp_round_robin_state
-     WHERE singleton_id = 1
-     FOR UPDATE`
-  );
-  let lastAssigned = lockRes.rows[0]?.last_assigned_user_id
-    ? Number(lockRes.rows[0].last_assigned_user_id)
-    : null;
-  const currentIndex = salesUsers.findIndex((row) => Number(row.id) === lastAssigned);
-  const nextUser = currentIndex >= 0
-    ? salesUsers[(currentIndex + 1) % salesUsers.length]
-    : salesUsers[0];
-  const nextUserId = Number(nextUser.id);
-
   const previousRes = await client.query(
     `SELECT assigned_user_id
      FROM whatsapp_conversations
@@ -647,6 +633,8 @@ const assignConversationRoundRobin = async (client, conversationId, { reason = '
     [conversationId]
   );
   if (previousRes.rowCount === 0) return null;
+  // El turno es el mismo del sitio: ver lib/salesTurns.js.
+  const nextUserId = Number((await takeTurn(client, salesUsers)).id);
   const previousUserId = previousRes.rows[0]?.assigned_user_id ? Number(previousRes.rows[0].assigned_user_id) : null;
 
   await client.query(
@@ -655,13 +643,6 @@ const assignConversationRoundRobin = async (client, conversationId, { reason = '
          updated_at = NOW()
      WHERE id = $1`,
     [conversationId, nextUserId]
-  );
-  await client.query(
-    `UPDATE whatsapp_round_robin_state
-     SET last_assigned_user_id = $1,
-         updated_at = NOW()
-     WHERE singleton_id = 1`,
-    [nextUserId]
   );
   await client.query(
     `INSERT INTO whatsapp_assignment_logs (
@@ -677,8 +658,8 @@ const assignConversationRoundRobin = async (client, conversationId, { reason = '
 };
 
 // Cartera routing: assign an unowned conversation to the rep who already
-// attends this customer. Does NOT advance round-robin state, so distribution
-// of genuinely new customers stays even. Returns the user id or null.
+// attends this customer. It costs that rep a turn: the assignment counts in
+// their week (lib/salesTurns.js). Returns the user id or null.
 const assignConversationToCustomerOwner = async (client, conversationId, waPhone) => {
   try {
     const { findCustomerOwnerByPhone } = require('./customers');
@@ -727,8 +708,8 @@ const autoAssignInboundConversation = async (client, conversationId, fromPhone, 
 } = {}) => {
   if (!(await isEnabled(client))) return null;
   // Cartera first: if this number belongs to a known customer with an
-  // owning rep, assign the conversation straight to that rep WITHOUT
-  // touching round-robin state — new-customer distribution stays even.
+  // owning rep, assign the conversation straight to that rep. The week count
+  // in lib/salesTurns.js charges them the turn.
   const ownerAssigned = await assignToOwner(client, conversationId, fromPhone);
   if (ownerAssigned) return ownerAssigned;
   return assignRoundRobin(client, conversationId, { reason: 'auto_round_robin_inbound', changedBy: null });

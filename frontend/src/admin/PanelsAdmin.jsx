@@ -6,8 +6,8 @@ import { Switch } from './AdminSheet';
 
 const FEATURES = [
   { title: 'Clientes nuevos', rows: [
-    { key: 'site_quote_auto_assign', label: 'Repartir las cotizaciones del sitio', detail: 'Cada una llega ya con vendedor: quien atiende a ese cliente o, si es nuevo, el siguiente por turno. Apagado, las asigna Admin en Historial.' },
-    { key: 'whatsapp_auto_assign', label: 'Repartir las conversaciones de WhatsApp', detail: 'Igual que el sitio y con el mismo turno. Apagado, entran sin asignar. Las ya asignadas no cambian.' }
+    { key: 'site_quote_auto_assign', label: 'Repartir las cotizaciones del sitio', detail: 'Cada una llega ya con vendedor: quien atiende a ese cliente o, si es nuevo, el vendedor con menos clientes esta semana. Apagado, las asigna Admin en Historial.' },
+    { key: 'whatsapp_auto_assign', label: 'Repartir las conversaciones de WhatsApp', detail: 'Igual que el sitio y con la misma cuenta de turnos. Apagado, entran sin asignar. Las ya asignadas no cambian.' }
   ] },
   { title: 'WhatsApp en la app', rows: [
     { key: 'whatsapp_inbox_ventas', label: 'Los vendedores usan la bandeja', detail: 'Cada uno ve y responde solo lo suyo. Incluye a Ventas Líder. Ver todo y reasignar es solo de Admin.' },

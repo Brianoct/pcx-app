@@ -231,17 +231,6 @@ test('un reintento del mismo envío no vuelve a repartir', async () => {
   assert.equal(calls, 1);
 });
 
-test('el turno pasa al siguiente y vuelve al primero', () => {
-  const { nextInRotation } = require('../lib/siteQuoteAssign');
-  const users = [{ id: 3 }, { id: 5 }, { id: 9 }];
-  assert.equal(nextInRotation(users, null).id, 3);
-  assert.equal(nextInRotation(users, 3).id, 5);
-  assert.equal(nextInRotation(users, 9).id, 3);
-  // El último asignado ya no vende: empieza de nuevo.
-  assert.equal(nextInRotation(users, 4).id, 3);
-  assert.equal(nextInRotation([], 3), null);
-});
-
 test('entrega local con ubicación: el servidor calcula el envío y lo suma al total', async () => {
   const db = fakeDb();
   const calls = [];
