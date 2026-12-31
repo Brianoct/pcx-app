@@ -35,7 +35,7 @@ test('permisos: suma los de Ventas y al quitarlo respeta los de su puesto', () =
 test('su parte de Ventas: solo lo suyo, desde su fecha', async () => {
   const calls = [];
   const db = { query: async (sql, params) => { calls.push({ sql, params }); return { rows: [{ total: '1000.00' }] }; } };
-  assert.deepEqual(await secondCommission(db, mixed, 1, 2027), { base: 1000, percent: 5, base_label: 'sus ventas', commission: 50 });
+  assert.deepEqual(await secondCommission(db, mixed, 1, 2027), { base: 1000, percent: 5, base_label: 'sus ventas', commission: 50, since: '2027-01-10' });
   assert.deepEqual(calls[0].params, [5, ['venta'], '2027-01-10', 1, 2027]);
   assert.equal(await secondCommission(db, { id: 6, role: 'Almacen' }, 1, 2027), null);
   assert.equal(calls.length, 1);

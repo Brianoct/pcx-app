@@ -26,6 +26,7 @@ const HINTS = {
   '/gastos': ['finanzas', 'egresos'],
   '/comprar': ['proveedor', 'materiales', 'finanzas'],
   '/dashboard': ['ventas', 'rentabilidad', 'reportes', 'margen'],
+  '/mi-comision': ['cuanto gano', 'pago', 'porcentaje', 'sueldo'],
   '/perfil': ['contrasena', 'mi cuenta', 'foto'],
   '/admin/comisiones': ['pagos', 'sueldos', 'nomina', 'cierre de mes', 'qr', 'admin'],
   '/admin/equipo': ['personal', 'empleados', 'admin'],

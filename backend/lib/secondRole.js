@@ -65,7 +65,7 @@ const secondCommission = async (db, user, month, year) => {
   if (!alsoSells(user)) return null;
   const base = await loadSecondSales(db, user, month, year);
   const percent = secondPercent(user);
-  return { base: Math.round(base * 100) / 100, percent, base_label: 'sus ventas', commission: Math.round(base * percent) / 100 };
+  return { base: Math.round(base * 100) / 100, percent, base_label: 'sus ventas', commission: Math.round(base * percent) / 100, since: user.second_role_since || null };
 };
 
 module.exports = {

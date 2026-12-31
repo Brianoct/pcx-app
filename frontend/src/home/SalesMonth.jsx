@@ -97,8 +97,9 @@ export default function SalesMonth({ token, user, panel }) {
       <div className="hm-cards">
         <Stat icon="cash" label="Ventas" value={bs(sums.sales)} detail={versus('sales')} goal={!team && goals ? goalOf(sums.sales, goals.monthly_target_bs, bs(goals.monthly_target_bs)) : null} />
         <Stat
-          icon="wallet" label={team ? 'Comisiones del equipo' : 'Mi comisión'} value={bs(sums.commission)}
-          detail={team ? (data.me ? `La tuya: ${bs(data.me.commission)}` : versus('commission')) : data.me?.rule}
+          icon="wallet" label={team ? 'Comisiones del equipo' : data.me?.is_second ? 'Comisión por mis ventas' : 'Mi comisión'} value={bs(sums.commission)}
+          detail={team ? (data.me ? `La tuya: ${bs(data.me.commission)}` : versus('commission')) : `${data.me?.rule || ''}. Ver la cuenta`}
+          onClick={team ? undefined : () => navigate(`/mi-comision?mes=${period.year}-${String(period.month).padStart(2, '0')}`)}
         />
         <Stat icon="check" label="Ventas cerradas" value={sums.closed} detail={versus('closed')} goal={!team && goals ? goalOf(sums.closed, goals.monthly_units_expected, goals.monthly_units_expected) : null} />
         {newCustomers && <Stat icon="users" label="Clientes nuevos" value={panel.funnel.nuevos_mes} goal={!team ? goalOf(panel.funnel.nuevos_mes, goals.monthly_new_customers, goals.monthly_new_customers) : null} detail={team ? 'este mes' : ''} />}

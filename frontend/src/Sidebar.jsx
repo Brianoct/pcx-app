@@ -43,7 +43,11 @@ function UserMenu({ displayName, roleName, commission, onLogout, onNavigate }) {
 
   return (
     <div className="sidebar-footer" ref={root}>
-      {commission && <div className="sidebar-commission"><span>Mi comisión</span><strong>{commission}</strong></div>}
+      {commission && (
+        <button type="button" className="sidebar-commission" onClick={() => { onNavigate?.(); navigate('/mi-comision'); }}>
+          <span>Mi comisión</span><strong>{commission}</strong><NavIcon name="chevron" size={16} />
+        </button>
+      )}
       {open && (
         <div className="sidebar-user-menu">
           <button type="button" onClick={() => { setOpen(false); onNavigate?.(); navigate('/perfil'); }}>

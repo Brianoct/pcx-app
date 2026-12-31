@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { API_BASE } from './apiClient';
 import { useAuth } from './authContext';
 import AdminSheet, { Field } from './admin/AdminSheet';
@@ -178,6 +179,7 @@ export default function ProfilePanel({ token, user, onUserUpdated }) {
             </>
           )}
           <input ref={qrInput} type="file" accept="image/*" hidden aria-label="QR de pago" onChange={(event) => upload('qr', event)} />
+          <p><Link className="stk-link" to="/mi-comision">Ver mi comisión y cómo se calcula</Link></p>
           <header><h3>Datos de la cuenta</h3>{edit('pago')}</header>
           <p style={{ whiteSpace: 'pre-line' }}>{user?.payment_info || 'Opcional, por si el QR no funciona.'}</p>
         </section>

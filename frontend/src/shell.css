@@ -171,7 +171,8 @@
   .bell { position: static; }
   .bell-panel { position: fixed; top: 60px; right: 12px; left: 12px; width: auto; }
 
-  .sidebar-commission { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 0 10px 10px; font-size: 0.82rem; color: #aeb8c8; }
+  .sidebar-commission { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 44px; margin-bottom: 6px; padding: 0 10px; border: 0; border-radius: 10px; background: rgb(255 255 255 / 7%); font: inherit; font-size: 0.86rem; color: #c9d2df; }
+  .sidebar-commission strong { margin-left: auto; }
   .sidebar-commission strong { font-size: 0.95rem; color: #6ee7b7; }
   .sidebar-user-menu { bottom: calc(100% - 40px); }
 

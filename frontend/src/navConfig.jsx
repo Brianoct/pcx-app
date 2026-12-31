@@ -21,6 +21,7 @@ const ProductionReception = lazy(() => import('./warehouse/Reception'));
 const Expenses = lazy(() => import('./finance/Expenses'));
 const Finance = lazy(() => import('./finance/Finance'));
 const ProfilePanel = lazy(() => import('./ProfilePanel'));
+const MyCommission = lazy(() => import('./commission/MyCommission'));
 const Purchases = lazy(() => import('./finance/Purchases'));
 const Campaigns = lazy(() => import('./marketing/Campaigns'));
 const Results = lazy(() => import('./marketing/Results'));
@@ -203,6 +204,12 @@ export const NAV_ITEMS = [
     render: (ctx) => <Calendar token={ctx.token} user={ctx.user} />
   },
   {
+    path: '/mi-comision',
+    label: 'Mi comisión',
+    routeAccess: null,
+    render: (ctx) => <MyCommission token={ctx.token} seesTeam={allowsAny(ctx.access, ['admin'])} />
+  },
+  {
     path: '/perfil',
     label: 'Perfil',
     routeAccess: null,
@@ -306,7 +313,7 @@ export const getSearchItems = (sections) => {
   const items = sections.flatMap((section) => section.items);
   const isAdmin = items.some((item) => item.to === '/dashboard');
   const tabs = ADMIN_TABS.filter((tab) => !ADMIN_GROUPS.some((group) => group.key === tab.key));
-  return [...items, { to: '/perfil', label: 'Perfil' }, ...(isAdmin ? tabs.map((tab) => ({ to: `/admin?tab=${tab.key}`, label: tab.label })) : [])];
+  return [...items, { to: '/mi-comision', label: 'Mi comisión' }, { to: '/perfil', label: 'Perfil' }, ...(isAdmin ? tabs.map((tab) => ({ to: `/admin?tab=${tab.key}`, label: tab.label })) : [])];
 };
 
 export function getNavLabel(pathname) {
