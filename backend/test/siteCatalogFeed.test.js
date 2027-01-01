@@ -46,3 +46,15 @@ test('medida del tablero a partir del nombre', () => {
   assert.equal(sizeLabel('Tablero 94×95 Negro'), '94x95');
   assert.equal(sizeLabel('Repisa Grande'), null);
 });
+
+test('la dirección de Santa Cruz es la misma en el sitio, el catálogo público y los datos para buscadores', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const address = 'Calle Río Apere, Local N° 8, al lado de Western Union';
+  for (const file of ['backend/lib/site.js', 'backend/lib/siteCatalogFeed.js', 'frontend/index.html', 'frontend/public/contacto/index.html']) {
+    const text = fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
+    assert.ok(text.includes(address), file);
+    // site.js nombra la anterior solo para corregir el contenido ya guardado.
+    if (file !== 'backend/lib/site.js') assert.ok(!text.includes('Prefecto Rivas'), file);
+  }
+});
