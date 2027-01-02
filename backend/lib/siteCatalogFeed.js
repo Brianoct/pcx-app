@@ -78,7 +78,7 @@ const buildCatalogFeed = ({ products = [], combos = [], delivery = [], campaign 
       contact: { whatsapp: `https://wa.me/${WHATSAPP_NUMBER}`, phone: '+591 696 18264', page: `${SITE_URL}/contacto/` },
       locations: [
         { city: 'Cochabamba', kind: 'fábrica y tienda', address: 'Av. Elías Meneses y Llaunquenquiri, El Paso' },
-        { city: 'Santa Cruz', kind: 'tienda', address: 'Av. Prefecto Rivas y Lagunillas, Alto San Pedro' }
+        { city: 'Santa Cruz', kind: 'tienda', address: 'Calle Río Apere, Local N° 8, al lado de Western Union' }
       ],
       privacy: `${SITE_URL}/privacidad/`
     },
